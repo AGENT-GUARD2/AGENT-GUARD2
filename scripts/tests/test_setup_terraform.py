@@ -1,6 +1,7 @@
 import hashlib
 import io
 import os
+import re
 import sys
 import urllib.error
 import zipfile
@@ -10,6 +11,24 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import setup_terraform
+
+
+@pytest.mark.parametrize(
+    "workflow,job,command",
+    [
+        ("ci", "infra", "python3 scripts/setup_terraform.py"),
+        ("terraform", "plan", "python3 scripts/setup_terraform.py"),
+        ("terraform", "apply", "python3 scripts/setup_terraform.py"),
+        ("terraform", "apply", "python3 source/scripts/artifacts.py restore"),
+    ],
+)
+def test_workflow_sets_up_python_before_using_it(workflow, job, command):
+    root = Path(__file__).resolve().parents[2]
+    workflow_text = (root / ".github/workflows" / f"{workflow}.yml").read_text()
+    block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", workflow_text)
+    assert block is not None
+    steps = block.group(1)
+    assert steps.index("uses: actions/setup-python@v5") < steps.index(command)
 
 
 @pytest.fixture

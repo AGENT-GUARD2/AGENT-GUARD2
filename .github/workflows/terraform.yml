@@ -110,14 +110,14 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           test -f source/infra/.terraform.lock.hcl
           test -f "source/infra/environments/$TARGET.tfvars"
-      - name: Install Terraform
-        run: python3 scripts/setup_terraform.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Install Terraform
+        run: python3 scripts/setup_terraform.py
       - name: Build selected deployment source
         working-directory: source
         run: |
@@ -207,6 +207,9 @@ jobs:
           ref: ${{ needs.authorize.outputs.sha }}
           path: source
           persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Restore approved deployment
         env:
           ROLE: ${{ vars.AWS_ROLE_ARN }}
