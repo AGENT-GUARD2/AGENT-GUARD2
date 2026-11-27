@@ -1,8 +1,7 @@
 name: Terraform
 on:
-  workflow_run:
-    workflows: [Terraform source push]
-    types: [completed]
+  push:
+    branches: ['**']
   workflow_dispatch:
     inputs:
       operation:
@@ -28,10 +27,7 @@ permissions:
 
 jobs:
   prepare:
-    if: >-
-      github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' &&
-      github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
       targets: ${{ steps.source.outputs.targets }}
@@ -42,19 +38,18 @@ jobs:
           persist-credentials: false
       - id: source
         env:
-          GH_TOKEN: ${{ github.token }}
-          PUSH_RUN_ID: ${{ github.event.workflow_run.id }}
-          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
         run: |
-          target=dev
           targets='["dev"]'
-          if [[ "$BRANCH" == main ]]; then target=prod; targets='["dev","prod"]'; fi
-          sha=$(bash .github/ci/deployment.sh source "$target" "$PUSH_RUN_ID")
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [[ "$BRANCH" == main ]]; then targets='["dev","prod"]'; fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
           echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
   authorize:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
+      (inputs.environment == 'dev' || (inputs.environment == 'prod' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
     outputs:
       sha: ${{ steps.source.outputs.sha }}
@@ -72,6 +67,8 @@ jobs:
           OPERATION: ${{ inputs.operation }}
           TARGET: ${{ inputs.environment }}
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+          APPROVAL_SHA: ${{ github.sha }}
+          APPROVAL_BRANCH: ${{ github.ref_name }}
         run: |
           bash .github/ci/deployment.sh operation "$OPERATION"
           bash .github/ci/deployment.sh plan "$PLAN_RUN_ID" "$TARGET" "$RUNNER_TEMP/plan" "$OPERATION" >> "$GITHUB_OUTPUT"
@@ -93,7 +90,8 @@ jobs:
     env:
       TARGET: ${{ matrix.target }}
       OPERATION: ${{ matrix.operation }}
-      PUSH_RUN_ID: ${{ github.event.workflow_run.id }}
+      PUSH_RUN_ID: ${{ github.run_id }}
+      BRANCH: ${{ github.ref_name }}
       TF_IN_AUTOMATION: 'true'
     steps:
       - uses: actions/checkout@v4
@@ -159,9 +157,9 @@ jobs:
           python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
           age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/plan-artifact/plan.age" "$plan_dir/bundle.tar"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
-          jq -n --arg operation "$OPERATION" --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" \
+          jq -n --arg operation "$OPERATION" --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" --arg branch "$BRANCH" \
             --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)" \
-            '{operation: $operation, environment: $environment, push_run: $push_run, sha: $sha, checksum: $checksum, backend: $backend}' \
+            '{operation: $operation, environment: $environment, push_run: $push_run, sha: $sha, branch: $branch, checksum: $checksum, backend: $backend}' \
             > "$RUNNER_TEMP/plan-artifact/manifest.json"
           {
             printf '### Terraform %s\n\nEnvironment **%s** · Commit **%s** · Run **%s**\n\n' \
@@ -169,7 +167,7 @@ jobs:
             cat "$plan_dir/table"
             approval=apply
             if [[ "$OPERATION" == plan-destroy ]]; then approval=destroy; fi
-            printf '\nAfter review, manually run:\n\n~~~sh\ngh workflow run terraform.yml --repo %s --ref main -f operation=%s -f environment=%s -f plan_run_id=%s\n~~~\n' "$GITHUB_REPOSITORY" "$approval" "$TARGET" "$GITHUB_RUN_ID"
+            printf '\nAfter review, manually run:\n\n~~~sh\ngh workflow run terraform.yml --repo %q --ref %q -f operation=%s -f environment=%s -f plan_run_id=%s\n~~~\n' "$GITHUB_REPOSITORY" "$BRANCH" "$approval" "$TARGET" "$GITHUB_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:

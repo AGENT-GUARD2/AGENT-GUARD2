@@ -3,14 +3,12 @@ set -euo pipefail
 
 api() { gh api --method GET "repos/$GITHUB_REPOSITORY/$1"; }
 
-workflow_run() {
-  local run=$1 event=$2 workflow
+plan_run() {
+  local run=$1 workflow
   [[ "$run" =~ ^[1-9][0-9]*$ ]] || { echo "Invalid run ID." >&2; return 1; }
-  local file=terraform.yml
-  if [[ "$event" == push ]]; then file=terraform-push.yml; fi
-  workflow=$(api "actions/workflows/$file" | jq -er .id)
-  api "actions/runs/$run" | jq -ce --argjson workflow "$workflow" --arg event "$event" --arg repo "$GITHUB_REPOSITORY" '
-    select(.workflow_id == $workflow and .event == $event and .conclusion == "success"
+  workflow=$(api actions/workflows/terraform.yml | jq -er .id)
+  api "actions/runs/$run" | jq -ce --argjson workflow "$workflow" --arg repo "$GITHUB_REPOSITORY" '
+    select(.workflow_id == $workflow and .event == "push" and .conclusion == "success"
       and .head_repository.full_name == $repo and (.head_sha | test("^[0-9a-f]{40}$"))
       and (.head_branch | type == "string" and length > 0))'
 }
@@ -21,47 +19,39 @@ on_main() {
   api "compare/$1...$tip" | jq -e '.status == "ahead" or .status == "identical"' >/dev/null
 }
 
-source_sha() (
-  set -e
-  local target=$1 push=$2 metadata sha
-  metadata=$(workflow_run "$push" push)
-  sha=$(jq -er .head_sha <<< "$metadata")
-  case "$target" in
-    dev) ;;
-    prod)
-      jq -e '.head_branch == "main"' <<< "$metadata" >/dev/null
-      on_main "$sha" ;;
-    *) echo "Unknown deployment environment." >&2; return 1 ;;
-  esac
-  printf '%s\n' "$sha"
-)
-
 resolve_plan() {
-  local run=$1 target=$2 directory=$3 operation=$4 expected metadata attempt name manifest push sha checksum
+  local run=$1 target=$2 directory=$3 operation=$4 expected metadata attempt name manifest sha branch checksum
   case "$operation" in
     apply) expected=plan ;;
     destroy) expected=plan-destroy ;;
     *) return 1 ;;
   esac
-  metadata=$(workflow_run "$run" workflow_run)
-  jq -e '.head_branch == "main"' <<< "$metadata" >/dev/null
-  on_main "$(jq -er .head_sha <<< "$metadata")"
+  metadata=$(plan_run "$run")
+  sha=$(jq -er .head_sha <<< "$metadata")
+  branch=$(jq -er .head_branch <<< "$metadata")
+  if [[ "$sha" != "${APPROVAL_SHA:?}" || "$branch" != "${APPROVAL_BRANCH:?}" ]]; then
+    echo "Approve from the plan's branch at the same commit. Generate a fresh plan if the branch has moved." >&2
+    return 1
+  fi
+  case "$target" in
+    dev) ;;
+    prod) [[ "$branch" == main ]] && on_main "$sha" || return 1 ;;
+    *) echo "Unknown deployment environment." >&2; return 1 ;;
+  esac
   attempt=$(jq -er .run_attempt <<< "$metadata")
   name="terraform-$expected-$target-$attempt"
   gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$directory"
   manifest="$directory/manifest.json"
-  jq -e --arg target "$target" --arg expected "$expected" '
-    .environment == $target and (if has("operation") then .operation else "plan" end) == $expected' "$manifest" >/dev/null
-  push=$(jq -er .push_run "$manifest")
-  sha=$(source_sha "$target" "$push")
   checksum=$(sha256sum "$directory/plan.age" | cut -d ' ' -f 1)
-  jq -e --arg sha "$sha" --arg checksum "$checksum" '
-    .sha == $sha and .checksum == $checksum and (.backend | test("^[0-9a-f]{64}$"))' "$manifest" >/dev/null
+  jq -e --arg target "$target" --arg expected "$expected" --arg run "$run" \
+    --arg sha "$sha" --arg branch "$branch" --arg checksum "$checksum" '
+    .environment == $target and .operation == $expected and .push_run == $run
+      and .sha == $sha and .branch == $branch and .checksum == $checksum
+      and (.backend | test("^[0-9a-f]{64}$"))' "$manifest" >/dev/null
   printf 'sha=%s\nartifact=%s\nchecksum=%s\nbackend=%s\n' "$sha" "$name" "$checksum" "$(jq -er .backend "$manifest")"
 }
 
 case "$1" in
-  source) source_sha "$2" "$3" ;;
   operation)
     case "$2" in
       apply) ;;

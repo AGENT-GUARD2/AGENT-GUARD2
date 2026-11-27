@@ -79,8 +79,9 @@ mkdir bin
 export PATH="$scratch/bin:$PATH" GITHUB_REPOSITORY=owner/repo
 
 export fixture_sha=1111111111111111111111111111111111111111
-export fixture_branch=topic/nested/example fixture_event=push fixture_ancestry=ahead
+export fixture_branch=main fixture_event=push fixture_ancestry=identical
 export fixture_environment=prod
+export APPROVAL_SHA=$fixture_sha APPROVAL_BRANCH=$fixture_branch
 cat > bin/gh <<'MOCK'
 #!/usr/bin/env bash
 set -eu
@@ -89,21 +90,18 @@ if [[ $1 == run && $2 == download && $3 == 200 && $7 == "terraform-${fixture_ope
   echo encrypted > "${9}/plan.age"
   hash=$(sha256sum "${9}/plan.age" | cut -d ' ' -f 1)
   jq -n --arg sha "$fixture_sha" --arg hash "$hash" --arg env "$fixture_environment" \
-    '{$sha,environment:$env,push_run:"100",checksum:$hash,backend:$hash}' > "${9}/manifest.json"
-  if [[ -n ${fixture_operation:-} ]]; then
-    jq --arg op "$fixture_operation" '.operation = $op' "${9}/manifest.json" > "${9}/new.json"
-    mv "${9}/new.json" "${9}/manifest.json"
-  fi
+    --arg branch "$fixture_branch" --arg operation "${fixture_operation:-plan}" --arg run "${fixture_manifest_run:-200}" \
+    '{$sha,branch:$branch,operation:$operation,environment:$env,push_run:$run,checksum:$hash,backend:$hash}' > "${9}/manifest.json"
+  if [[ ${fixture_corrupt:-false} == true ]]; then echo altered >> "${9}/plan.age"; fi
   exit
 fi
 case "$4" in
-  */actions/workflows/terraform-push.yml) echo '{"id":1}' ;;
   */actions/workflows/terraform.yml) echo '{"id":2}' ;;
-  */actions/runs/100|*/actions/runs/200)
-    branch=$fixture_branch event=$fixture_event workflow=1
-    if [[ $4 == */200 ]]; then branch=main event=workflow_run workflow=2; fi
-    jq -n --arg branch "$branch" --arg event "$event" --arg sha "$fixture_sha" --argjson workflow "$workflow" \
-      '{workflow_id:$workflow,$event,conclusion:"success",head_repository:{full_name:"owner/repo"},
+  */actions/runs/200)
+    jq -n --arg branch "$fixture_branch" --arg event "$fixture_event" --arg sha "$fixture_sha" \
+      --arg repo "${fixture_repo:-owner/repo}" --arg conclusion "${fixture_conclusion:-success}" \
+      --argjson workflow "${fixture_workflow:-2}" \
+      '{workflow_id:$workflow,$event,$conclusion,head_repository:{full_name:$repo},
         head_branch:$branch,head_sha:$sha,run_attempt:1}' ;;
   */git/ref/heads/main) jq -n --arg sha "$fixture_sha" '{object:{$sha}}' ;;
   */compare/*) jq -n --arg status "$fixture_ancestry" '{$status}' ;;
@@ -119,16 +117,27 @@ reject() {
   fi
 }
 for fixture_branch in topic/nested/example develop main; do
-  [[ $(deploy source dev 100) == "$fixture_sha" ]] || exit 1
-  if [[ "$fixture_branch" != main ]]; then reject source prod 100; fi
+  APPROVAL_BRANCH=$fixture_branch fixture_environment=dev \
+    deploy plan 200 dev "$scratch/download" apply | grep -qx "sha=$fixture_sha"
+  if [[ "$fixture_branch" != main ]]; then
+    APPROVAL_BRANCH=$fixture_branch reject plan 200 prod "$scratch/download" apply
+  fi
 done
-[[ $(deploy source prod 100) == "$fixture_sha" ]] || exit 1
 deploy plan 200 prod "$scratch/download" apply | grep -qx "sha=$fixture_sha"
 reject plan 200 dev "$scratch/download" apply
-fixture_branch=feature/example reject plan 200 prod "$scratch/download" apply
-fixture_ancestry=diverged reject source prod 100
-fixture_event=pull_request reject source dev 100
-reject source dev invalid
+APPROVAL_BRANCH=feature/other reject plan 200 prod "$scratch/download" apply
+APPROVAL_SHA=2222222222222222222222222222222222222222 reject plan 200 prod "$scratch/download" apply
+fixture_ancestry=diverged reject plan 200 prod "$scratch/download" apply
+fixture_event=pull_request reject plan 200 prod "$scratch/download" apply
+fixture_event=workflow_run reject plan 200 prod "$scratch/download" apply
+fixture_event=workflow_dispatch reject plan 200 prod "$scratch/download" apply
+fixture_repo=other/repo reject plan 200 prod "$scratch/download" apply
+fixture_workflow=99 reject plan 200 prod "$scratch/download" apply
+fixture_conclusion=failure reject plan 200 prod "$scratch/download" apply
+fixture_manifest_run=100 reject plan 200 prod "$scratch/download" apply
+fixture_corrupt=true reject plan 200 prod "$scratch/download" apply
+reject plan invalid prod "$scratch/download" apply
+reject plan 200 invalid "$scratch/download" apply
 
 reject operation plan
 reject operation plan-destroy
@@ -138,7 +147,8 @@ ENABLE_DESTROY=true deploy operation destroy
 reject plan 200 prod "$scratch/download" destroy
 fixture_operation=plan-destroy reject plan 200 prod "$scratch/download" apply
 fixture_operation=plan-destroy deploy plan 200 prod "$scratch/download" destroy | grep -qx "sha=$fixture_sha"
-fixture_operation=plan-destroy fixture_branch=feature/example reject plan 200 prod "$scratch/download" destroy
+fixture_operation=plan-destroy fixture_branch=feature/example APPROVAL_BRANCH=feature/example \
+  reject plan 200 prod "$scratch/download" destroy
 
 # Streaming manifests select the Node checks and scan without selecting Python.
 touch backend/streaming/package-lock.json
