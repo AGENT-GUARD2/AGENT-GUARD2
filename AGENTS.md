@@ -1,0 +1,43 @@
+# Repository rules
+
+These rules apply throughout this repository.
+
+## Ponytail coding rules
+
+Apply these rules to all coding tasks in this repository. They implement [Ponytail's full mode](https://github.com/DietrichGebert/ponytail/blob/main/skills/ponytail/SKILL.md).
+
+- Before editing, trace affected callers, tests, fixtures, configuration, and exports. Check for compatibility breaks, data loss, and data exposure. For a bug fix, search for every caller and fix the root cause in the shared code.
+- Drop unrequested features, options, and flexibility. For an underspecified feature, implement the smallest version that serves its purpose. Touch every file needed for a complete change and leave unrelated code alone.
+- Reuse an existing project helper, component, service, or pattern first. Then consider the standard library or platform, then an installed dependency. Write new code only where needed. Avoid adding a dependency for work a few readable lines can do.
+- Keep the existing layers, interfaces, and conventions. Preserve native value types where possible. Skip unnecessary wrappers, conversions, configuration, boilerplate, and fallbacks. Prefer deletion when it solves the problem. Use a single line only when it reads clearly, and favor correct edge-case behavior when equally simple options exist.
+- Use a one-line comment only for a reason the code cannot convey. Document a deliberate shortcut with a known limit as `shortcut: <limit>, <when to revisit>`.
+- Preserve trust-boundary validation, error handling that prevents data loss, security, accessibility, hardware calibration where applicable, and required behavior when editing, moving, or merging code.
+- Add a focused test or assert-based self-check for new nontrivial logic such as a branch, loop, parser, financial calculation, security decision, or new script. Add a regression test for a bug fix when needed. Trivial changes need no new tests.
+- Close the handoff with any relevant work skipped, checks left unrun, or risks the user needs to know.
+
+## Test locally before using CI
+
+- Run the relevant tests and checks locally after each change, including docs checks for docs-only changes when available. Use the same commands and configuration as CI. Fix failures locally before any authorized commit, push, or CI run. Batch related changes to minimize commits and runner usage.
+- Enforce at least **85% line coverage** across the project's Python application code with pytest and pytest-cov. Fail the local coverage check and CI below 85%. Never narrow the measured source or add exclusions to make the gate pass.
+- Require the applicable checks in GitHub Actions. Use pytest and pytest-cov for tests and coverage, Ruff for linting and formatting, Bandit for Python security, Checkov for Terraform and other supported infrastructure-as-code checks, Gitleaks for secrets, and Trivy for dependency and container image vulnerabilities where applicable.
+- Use mutmut for targeted mutation testing when useful. Keep it optional and outside the required CI checks.
+- Report failures and checks you could not run. All required CI checks must pass before merge. Never bypass or weaken a check to pass it.
+
+## Terraform and AWS access
+
+- Manage infrastructure through Terraform code. Run Terraform operations that can change infrastructure or Terraform state only on a GitHub Actions runner, after explicit manual approval. This includes apply, destroy, import, and state changes. The restriction applies to the local terminal, scripts, MCP tools, and any other execution path. Never make direct infrastructure changes outside Terraform.
+- Edit Terraform files locally and run non-mutating checks such as `terraform fmt -check`, `terraform validate`, and static scans. Local plans may use read-only access if they leave remote state and backend locks untouched. Review the runner-generated plan before approving an apply.
+- Read-only AWS operations are permitted without asking the user. Every AWS operation that modifies resources, data, permissions, or configuration requires explicit manual approval for that operation. Approval does not override the runner requirement for Terraform.
+
+## Information sources and remote actions
+
+- Always prefer the CLI for direct service access. Use `gh` for GitHub, including GitHub Actions, and `aws` for AWS. Use another access method only when the CLI is unavailable or cannot perform the required operation. The same approval requirements apply regardless of access method.
+- Prefer the Strands MCP server for Strands Agents and AgentCore guidance when it covers the topic. Prefer the Terraform MCP server for Terraform providers, resources, and modules. Use official AWS or HashiCorp documentation when the relevant MCP server is unavailable or does not answer the question. Inspect the repository and deployed configuration for project-specific facts.
+- Read-only GitHub Actions operations are permitted without asking the user. Get explicit manual approval before any CI write, including dispatching, rerunning, cancelling, approving, or deleting a run, or editing remote workflow settings, secrets, variables, or environments.
+- Never commit or push without explicit user authorization for that action. Authorization to commit does not authorize a push.
+
+## Public repository and secrets
+
+- Treat repository content, commits, pull requests, and CI output as public. Keep secrets, credentials, personal data, and other sensitive information out of all of them.
+- Use GitHub Actions secrets or an appropriate external secrets manager. Keep sensitive values out of Terraform configuration, examples, and logs. Never commit Terraform state.
+- If sensitive information is exposed, stop and report it without repeating the value. Removing it from the latest commit leaves it in Git history.
