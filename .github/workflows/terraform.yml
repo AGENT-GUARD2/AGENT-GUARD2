@@ -103,16 +103,13 @@ jobs:
           path: source
           persist-credentials: false
       - env:
-          AGE_RECIPIENT: ${{ vars.PLAN_AGE_RECIPIENT }}
           ROLE: ${{ vars.AWS_ROLE_ARN }}
           REGION: ${{ vars.AWS_REGION }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          : "${AGE_RECIPIENT:?}" "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
+          : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           test -f source/infra/.terraform.lock.hcl
           test -f "source/infra/environments/$TARGET.tfvars"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq age
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.12.2'
@@ -133,13 +130,12 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
-      - working-directory: source/infra
+      - name: Create Terraform plan
+        working-directory: source/infra
         env:
           SHA: ${{ needs.prepare.outputs.sha }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
-          AGE_RECIPIENT: ${{ vars.PLAN_AGE_RECIPIENT }}
         run: |
-          umask 077
           plan_dir=$(mktemp -d)
           trap 'rm -rf "$plan_dir"' EXIT
           mkdir "$RUNNER_TEMP/plan-artifact"
@@ -154,11 +150,10 @@ jobs:
             { echo "::error::Terraform plan failed. Reproduce in an authorized private session."; exit 1; }
           terraform show -json "$plan_dir/plan" 2>"$plan_dir/show.log" |
             jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
-          python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
-          age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/plan-artifact/plan.age" "$plan_dir/bundle.tar"
+          python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$RUNNER_TEMP/plan-artifact/bundle.tar"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           jq -n --arg operation "$OPERATION" --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" --arg branch "$BRANCH" \
-            --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)" \
+            --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.tar" | cut -d ' ' -f 1)" \
             '{operation: $operation, environment: $environment, push_run: $push_run, sha: $sha, branch: $branch, checksum: $checksum, backend: $backend}' \
             > "$RUNNER_TEMP/plan-artifact/manifest.json"
           {
@@ -208,28 +203,21 @@ jobs:
           backend=$(printf '%s\n' "${BUCKET:?}" "${REGION:?}" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           test "$backend" = "$EXPECTED_BACKEND"
           gh run download "$PLAN_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$RUNNER_TEMP/plan-artifact"
-          test "$CHECKSUM" = "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)"
+          test "$CHECKSUM" = "$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.tar" | cut -d ' ' -f 1)"
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.authorize.outputs.sha }}
           path: source
           persist-credentials: false
-      - env:
-          AGE_IDENTITY: ${{ secrets.PLAN_AGE_IDENTITY }}
+      - name: Restore approved deployment
+        env:
           ROLE: ${{ vars.AWS_ROLE_ARN }}
           REGION: ${{ vars.AWS_REGION }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          : "${AGE_IDENTITY:?}" "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq age
-          umask 077
-          identity=$(mktemp)
-          trap 'rm -f "$identity"' EXIT
-          printf '%s\n' "$AGE_IDENTITY" > "$identity"
-          age -d -i "$identity" -o "$RUNNER_TEMP/bundle.tar" "$RUNNER_TEMP/plan-artifact/plan.age"
-          python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/bundle.tar"
-          rm -f "$RUNNER_TEMP/bundle.tar"
+          : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
+          python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/plan-artifact/bundle.tar"
+          rm -f "$RUNNER_TEMP/plan-artifact/bundle.tar"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.12.2'
@@ -239,11 +227,11 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
-      - working-directory: source/infra
+      - name: Apply approved Terraform plan
+        working-directory: source/infra
         env:
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          umask 077
           log=$(mktemp)
           trap 'rm -f "$log" "$RUNNER_TEMP/approved.tfplan"' EXIT
           terraform init -input=false -lockfile=readonly \

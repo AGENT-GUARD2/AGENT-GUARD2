@@ -9,9 +9,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build
-from build import zip_tree
-
 from artifacts import pack, restore
+from build import zip_tree
 
 
 def test_plan_roundtrip_and_tampering(tmp_path):

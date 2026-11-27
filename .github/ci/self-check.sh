@@ -87,12 +87,12 @@ cat > bin/gh <<'MOCK'
 set -eu
 if [[ $1 == run && $2 == download && $3 == 200 && $7 == "terraform-${fixture_operation:-plan}-$fixture_environment-1" ]]; then
   mkdir -p "${9}"
-  echo encrypted > "${9}/plan.age"
-  hash=$(sha256sum "${9}/plan.age" | cut -d ' ' -f 1)
+  echo bundle > "${9}/bundle.tar"
+  hash=$(sha256sum "${9}/bundle.tar" | cut -d ' ' -f 1)
   jq -n --arg sha "$fixture_sha" --arg hash "$hash" --arg env "$fixture_environment" \
     --arg branch "$fixture_branch" --arg operation "${fixture_operation:-plan}" --arg run "${fixture_manifest_run:-200}" \
     '{$sha,branch:$branch,operation:$operation,environment:$env,push_run:$run,checksum:$hash,backend:$hash}' > "${9}/manifest.json"
-  if [[ ${fixture_corrupt:-false} == true ]]; then echo altered >> "${9}/plan.age"; fi
+  if [[ ${fixture_corrupt:-false} == true ]]; then echo altered >> "${9}/bundle.tar"; fi
   exit
 fi
 case "$4" in

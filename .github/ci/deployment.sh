@@ -42,7 +42,7 @@ resolve_plan() {
   name="terraform-$expected-$target-$attempt"
   gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$directory"
   manifest="$directory/manifest.json"
-  checksum=$(sha256sum "$directory/plan.age" | cut -d ' ' -f 1)
+  checksum=$(sha256sum "$directory/bundle.tar" | cut -d ' ' -f 1)
   jq -e --arg target "$target" --arg expected "$expected" --arg run "$run" \
     --arg sha "$sha" --arg branch "$branch" --arg checksum "$checksum" '
     .environment == $target and .operation == $expected and .push_run == $run
