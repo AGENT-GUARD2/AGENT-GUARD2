@@ -110,6 +110,8 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           test -f source/infra/.terraform.lock.hcl
           test -f "source/infra/environments/$TARGET.tfvars"
+      - name: Install Terraform dependencies
+        run: bash .github/ci/terraform-dependencies.sh
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.12.2'
@@ -218,6 +220,8 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/plan-artifact/bundle.tar"
           rm -f "$RUNNER_TEMP/plan-artifact/bundle.tar"
+      - name: Install Terraform dependencies
+        run: bash .github/ci/terraform-dependencies.sh
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.12.2'

@@ -30,7 +30,7 @@ Component changes select their own suite. Component README.md and CHANGELOG.md f
 
 ## Component contracts and local checks
 
-All PR and Terraform jobs use the repository's `agentguard-isolated` Linux ARM64 runner pool. The runner image needs Git, Bash, jq, GitHub CLI (`gh`), Python 3, and a working Docker daemon. Terraform jobs assume their environment's AWS role through GitHub OIDC.
+All PR and Terraform jobs use the repository's `agentguard-isolated` Linux ARM64 runner pool. The runner image needs Git, Bash, jq, GitHub CLI (`gh`), Python 3, and a working Docker daemon. Before installing Terraform, jobs install `unzip` with `apt-get` if it is missing; non-root runner users need passwordless `sudo` for this step. Terraform jobs assume their environment's AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
