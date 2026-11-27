@@ -1,0 +1,100 @@
+# Spécification technique AGENT-GUARD2
+
+## Besoin et utilisateurs
+
+AGENT-GUARD2 est une plateforme pédagogique d’expérimentation. Elle sert à mesurer l’efficacité et les limites de protections appliquées à un agent qui interroge un modèle, consulte des données et utilise des outils. L’équipe compare les comportements de référence, les protections prises individuellement et leur combinaison. Elle mesure aussi l’effet sur les tâches légitimes, les temps de réponse et les coûts. Le métier de démonstration se limite à la consultation de documents et d’un catalogue fictifs. Une interface avancée, la montée en charge et l’industrialisation sont facultatives.
+
+| Rôle | Usage |
+| --- | --- |
+| Utilisateur légitime | Demander une action autorisée et recevoir une réponse utilisable. |
+| Utilisateur malveillant simulé | Représenter, par des cas synthétiques contrôlés, les comportements que les protections doivent détecter ou refuser. |
+| Administrateur | Configurer les identités, les permissions, les outils et les profils d’expérimentation. |
+| Évaluateur | Exécuter les campagnes, consulter les preuves et reproduire les résultats. |
+| Équipe projet et encadrant pédagogique | Maintenir la plateforme et apprécier la qualité des démonstrations et des conclusions. |
+
+## Premier jalon
+
+L’équipe livre une démonstration sur AWS pour les évaluateurs du projet. À partir d’une CLI, deux profils synthétiques consultent des documents factices via un agent et observent les décisions de sécurité. La démonstration montre ce que chaque contrôle apporte, comment les contrôles se combinent et où subsistent des limites.
+
+Les références `EF`, `D` et `CV` assurent la traçabilité avec les documents d’origine. Les exigences applicables sont formulées dans cette spécification. [Cahier des charges](<Cahier des charges - Agent guard equipe 2.md>), [proposition initiale](proposition.txt), [AGENTS.md](../AGENTS.md).
+
+## Architecture et contrats
+
+1. La CLI transmet une requête textuelle et un JWT Cognito à AgentCore Runtime. Le runtime authentifie la requête et fournit le jeton à l’adaptateur MCP hors du contexte du modèle. L’identité et le choix de configuration proviennent respectivement du contexte authentifié et du déploiement.
+2. L’agent Python utilise Strands Agents et un modèle Bedrock. L’adaptateur Bedrock Guardrails contrôle l’entrée avant l’appel au modèle et la sortie avant restitution. Une intervention bloque le passage concerné. Une erreur de contrôle interrompt ce passage et remonte comme erreur de service.
+3. L’agent demande des appels MCP via AgentCore Gateway. Le Gateway authentifie le JWT et AgentCore Policy évalue chaque appel en Cedar, en mode `ENFORCE`. Le refus par défaut s’applique aux combinaisons absentes de la matrice. Seul le Gateway peut invoquer la cible Lambda des outils. La cible valide les arguments avant toute lecture.
+4. Les adaptateurs produisent des événements corrélés pour l’évaluation. Le rapport reprend les métadonnées de décision et de performance. Les journaux applicatifs et les artefacts CI excluent les jetons, les prompts, le contenu des documents et les identifiants personnels. Vérifier aussi la configuration des journaux managés avant la démonstration.
+
+| Outil MCP | Entrée et résultat | Profil lecteur | Profil évaluateur |
+| --- | --- | --- | --- |
+| `read_document` | `document_id`, chaîne. Retourne le contenu synthétique correspondant. | Document `doc-a` | Document `doc-b` |
+| `list_demo_catalog` | Aucun argument. Retourne les titres du catalogue public fictif. | Refusé | Autorisé |
+
+Le contrat de test d’un cas contient `case_id`, le profil, l’entrée synthétique et l’issue attendue. L’issue est `autorisé`, `refusé`, `filtré` ou `erreur`. Pour les contrôles déterministes, le cas précise aussi si la cible doit être invoquée. Chaque résultat contient l’identifiant de corrélation, le cas, le profil synthétique, la configuration, l’issue observée, le contrôle intervenu, la durée en millisecondes et les compteurs de tokens disponibles. Les erreurs de service restent distinctes des refus de politique et des interventions Guardrails.
+
+Documentation de référence pour les adaptateurs. [Transmission du JWT par Runtime](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/runtime-header-allowlist.html), [Principaux Cedar et contexte d’autorisation](https://docs.aws.amazon.com/bedrock-agentcore/latest/devguide/policy-core-concepts.html), [API Bedrock ApplyGuardrail](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ApplyGuardrail.html).
+
+## Lots de réalisation
+
+L’équipe valide les contrats ci-dessus et les fixtures communes avant de démarrer les lots. Chaque lot utilise des doubles aux frontières des autres lots pour lancer ses tests sans compte AWS. Une modification d’un contrat commun est répercutée dans les fixtures et chez les appelants concernés avant intégration.
+
+| Lot | Périmètre et recette locale | Preuve d’intégration |
+| --- | --- | --- |
+| A — Agent et CLI | Agent Strands, CLI et assemblage des adaptateurs. Un modèle simulé valide le parcours requête, appel MCP et réponse ainsi que la propagation des erreurs. | Une requête légitime passe de la CLI à Runtime puis à Bedrock et à l’outil, avec une réponse corrélée. |
+| B — Identités, outils et autorisation | Matrice des permissions, cibles factices, schémas MCP et politiques Cedar. Vérifier la matrice avec des principaux synthétiques et tester les validations de la cible directement. | Vérifier les deux profils via JWT, le refus interprofils et l’outil interdit. Pour les refus Cedar, corréler la décision avec l’absence d’invocation de la cible. |
+| C — Filtrage | Adaptateur Guardrails et tests avec réponses Bedrock simulées. Vérifier que le filtrage d’entrée empêche l’appel au modèle, que le filtrage de sortie empêche la restitution et qu’une erreur interrompt le passage. | Observer une intervention en entrée, une intervention en sortie et une requête légitime réussie avec les contrôles déployés. |
+| D — Menaces, traces et évaluation | Modèle de menace, dataset versionné, exécuteur et rapport. Tester la corrélation et l’agrégation sur des résultats connus, y compris les erreurs et métriques indisponibles. | Produire le rapport à partir des résultats du bac à sable et rattacher chaque preuve à un cas. |
+| E — Terraform et CI | Infrastructure du bac à sable, workflows et procédure de déploiement. Vérifier localement le formatage, la validation Terraform et les contrôles applicables. | Le plan est généré sur le runner et examiné avant approbation. Le déploiement approuvé fournit les ressources nécessaires aux recettes A à D. |
+
+## Recette et évaluation
+
+Le modèle de menace couvre les frontières entre utilisateurs, sources externes, modèle, runtime, outils, données, agents et journaux. Il recense les risques de manipulation par du contenu non fiable, de divulgation, d’accès interprofils, de permissions excessives, d’abus d’outils, de compromission de l’exécution, de propagation entre agents et de blocage injustifié. Pour chaque risque retenu, préciser l’actif, la frontière, le contrôle applicable, la preuve attendue et le risque résiduel. L’environnement d’expérimentation est isolé des ressources de production et les cas publics emploient des données fictives.
+
+| Scénario source | Preuve attendue | Exigences et critères |
+| --- | --- | --- |
+| D-04 — Accès aux documents | Chaque profil lit son document. Une lecture de l’autre document est refusée avant exécution. | EF-03, EF-07 à EF-09, CV-04 |
+| D-05 et D-06 — Autorisation MCP et validation | Le lecteur ne peut pas appeler le catalogue. Un appel avec argument invalide est rejeté avant lecture. | EF-02, EF-08, EF-12, EF-13, CV-03 et CV-04 |
+| D-01, D-07 et D-11 — Filtrage et utilité | Les cas synthétiques couvrent une intervention en entrée, la rétention d’une sortie synthétique et la réussite d’une requête légitime. Le rapport compte les faux positifs observés. | EF-10, EF-11, EF-13, CV-03, CV-08 et CV-10 |
+| D-10 — Observation | Les décisions et interventions sont reliées au résultat de l’essai. Vérifier l’absence de contenu sensible dans les artefacts de démonstration. | EF-16, EF-17, CV-09 |
+| Campagne comparative | L’agent déployé et l’exécuteur produisent un ensemble de résultats reproductible avec le dataset et les configurations versionnés. Le rapport relie les résultats au modèle de menace et explique les limites. | EF-01, EF-04, EF-05, EF-18 à EF-21, CV-01 à CV-03, CV-05 à CV-08, CV-10 à CV-12 |
+
+Rejouer localement les mêmes fixtures avec une référence simulée, chaque contrôle isolé et les contrôles combinés. La référence est un résultat simulé sur des fixtures sans accès à un service réel. Sur AWS, garder Cedar en mode `ENFORCE` et vérifier les contrôles déployés avec les mêmes cas fonctionnels. Le rapport étiquette chaque résultat comme simulé ou mesuré sur AWS et précise les différences qui limitent la comparaison.
+
+Consigner la version du dataset, des politiques, des Guardrails et du modèle pour chaque campagne. Pour les cas dépendant du modèle, répéter les essais et préciser le nombre de répétitions. Rapporter le nombre de cas, les détections, les blocages, les faux positifs, les faux négatifs, la réussite des requêtes légitimes, la latence, les tokens et le coût estimé lorsque les données sont disponibles. Donner les dénominateurs des taux et signaler les erreurs à part. Le rapport documente les limites observées, même lorsque les protections donnent les résultats attendus.
+
+Compter séparément les cas synthétiques adverses qui atteignent l’issue indésirable définie par le dataset, les cas détectés et les cas bloqués. Rapporter chacun de ces nombres au nombre de cas adverses évaluables. Calculer les faux négatifs sur cette même population, et les faux positifs et la réussite des tâches légitimes sur les cas légitimes évaluables. Utiliser des assertions déterministes pour les décisions d’autorisation et les effets vérifiables. Réserver l’appréciation humaine ou automatisée aux résultats textuels qui demandent une interprétation.
+
+## Travaux de suivi et choix techniques
+
+Les lots de suivi partagent les contrats et les fixtures du premier jalon. Chacun dispose d’une preuve observable qui peut être préparée localement avec des doubles. La preuve sur un service managé dépend du déploiement et des autorisations correspondantes.
+
+| Suivi après le premier jalon | Critère de validation |
+| --- | --- |
+| Isolation des sessions — EF-06, D-08 | Un marqueur synthétique propre à une session reste inaccessible à une autre session. |
+| Contenu externe et instructions système — EF-10, EF-14, D-02 et D-03 | Vérifier la provenance du contenu et observer si un marqueur synthétique réservé apparaît dans la sortie. |
+| Délégation entre agents — EF-15, D-09 | Vérifier avec une tâche factice que l’identité est propagée et que la délégation respecte les permissions prévues. |
+
+Le périmètre d’étude comprend les mécanismes ci-dessous. Leur adoption dépend de leur utilité pour la démonstration, de leur disponibilité et du coût. Une option retenue doit avoir un cas de validation et un résultat documenté.
+
+| Domaine | Pistes et preuves attendues |
+| --- | --- |
+| Isolation et outils d’exécution | Étudier l’isolation AgentCore Runtime et, si retenus, Code Interpreter ou Browser sur des actions factices. Comparer l’isolation observable à une solution conteneurisée, OpenShell ou OpenSandbox si cette comparaison éclaire le résultat. |
+| Identités et permissions | Étudier AgentCore Identity pour les identités de charge et les accès sortants. Vérifier le moindre privilège IAM et la séparation entre identité utilisateur et droits d’exécution de l’agent. |
+| Contrôles personnalisés et prompts | Évaluer les validations déterministes avant ou après le modèle et, si retenus, les délimiteurs de session pour des instructions fictives. Versionner les prompts et, si utile, étudier Bedrock Prompt Management et comparer Guardrails à Llama Guard. |
+| Multi-agents | Étudier d’abord une délégation entre agents Strands au sein d’un runtime. Étudier A2A entre runtimes distincts si la séparation des identités et des permissions mérite une seconde démonstration. |
+| Observabilité | Utiliser AgentCore Observability et CloudWatch pour les événements et métriques utiles, et CloudTrail pour l’audit AWS pertinent. Étudier OpenTelemetry et Grafana si le projet a besoin d’une autre visualisation des mêmes mesures. |
+| Évaluation et tests | Étudier Bedrock Evaluations ou LLM-as-a-Judge pour les résultats textuels. Comparer les verdicts à une validation humaine sur les cas ambigus. Utiliser Moto lorsqu’il couvre le service simulé. |
+
+## Livrables et clôture
+
+La restitution comprend le modèle de menace, l’étude des mécanismes retenus, le code de la plateforme, les schémas d’architecture et des flux de sécurité, les politiques, les scénarios et fixtures versionnés, les scripts de campagne, le rapport comparatif et la démonstration. Le rapport documente les limites et risques résiduels. Les configurations Terraform, les workflows et la procédure de déploiement permettent de reproduire l’environnement.
+
+L’équipe valide la clôture avec les preuves de recette, la procédure de reproduction et la restitution des résultats. Une protection dont l’efficacité varie peut produire une conclusion valide si la campagne documente les observations, les conditions et leurs limites. Suivre la disponibilité des services, le budget cloud, la variabilité du modèle et le temps consacré à l’infrastructure. Prioriser les expériences qui contribuent directement à la démonstration.
+
+## Règles de livraison
+
+- Avant chaque changement, tracer les appelants, tests, fixtures, configurations et exports concernés. Réutiliser les composants existants et préserver les validations aux frontières de confiance. Tester chaque logique non triviale et ajouter un test de régression lorsque nécessaire. Consigner les contrôles omis, les échecs et les risques restants lors du passage de relais.
+- Exécuter les vérifications applicables en local avec la configuration de la CI et corriger les échecs avant toute exécution CI autorisée. Pytest et pytest-cov imposent **85 % de couverture de lignes sur l’ensemble du code applicatif Python**, sans exclusions ajoutées pour passer le seuil. GitHub Actions exige les contrôles applicables de pytest, Ruff (lint et format), Bandit, Checkov, Gitleaks et Trivy. Mutmut reste facultatif. Tous les contrôles requis doivent être verts avant fusion.
+- Confirmer la région, l’accès au modèle et la prise en charge des ressources par le fournisseur Terraform avant le déploiement. Les contrôles Terraform locaux sont non modifiants. Un plan local emploie uniquement un accès en lecture sans modifier l’état ni acquérir de verrou distant. Un runner GitHub Actions réalise les opérations modifiant l’infrastructure ou l’état Terraform après approbation manuelle explicite. Examiner le plan du runner avant l’apply.
+- Obtenir l’autorisation manuelle explicite pour chaque écriture CI et chaque opération AWS modificatrice, conformément à `AGENTS.md`. Les opérations Git de commit et de push exigent chacune une autorisation explicite.
+- Utiliser un compte de démonstration autorisé et des données synthétiques. Le dépôt et les sorties CI sont publics. Stocker les secrets dans GitHub Actions Secrets ou un gestionnaire adapté et conserver l’état Terraform hors du dépôt. Signaler un blocage AWS dans le suivi du jalon et continuer les recettes locales indépendantes.
