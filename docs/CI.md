@@ -46,6 +46,8 @@ Once GitHub supports branch protection for this private repository, get approval
 
 Every branch push starts **Terraform** directly from the pushed branch, using that branch’s workflow definition and exact commit. All branches generate a dev plan; `main` also generates a production plan. Runs appear under their triggering branch in Actions. An open PR continues to run its separate CI checks. The former source-push/workflow-run handoff is removed.
 
+Terraform init, plan, and apply stream their output directly to the Actions step logs, including failures. Terraform show errors are logged too; its JSON output feeds the resource summary. Temporary plan files are cleaned up after the step without deleting diagnostic logs.
+
 Review the resource table in the plan summary. To approve the saved plan, run the command in that summary or dispatch **Terraform** from the same branch with operation `apply`, the target environment, and the **Terraform plan run ID**. The dispatch must use the same commit as the plan; if the branch has moved, generate and review a fresh plan. Each environment has its own deployment artifact, which expires after one day. Production approvals require `main` and verify its history. To refresh expired plans, rerun all jobs in the automatic planning run. Plans from the former `workflow_run` handoff must be regenerated. Manual dispatch requires the workflow to be registered on the default branch, but `--ref` selects the branch version to execute; see [GitHub’s manual workflow guidance](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
 ### Optional destroy

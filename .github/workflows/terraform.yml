@@ -141,14 +141,14 @@ jobs:
           mkdir "$RUNNER_TEMP/plan-artifact"
           terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
-            -backend-config="region=$AWS_REGION" > "$plan_dir/init.log" 2>&1 ||
+            -backend-config="region=$AWS_REGION" ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
           flags=()
           if [[ "$OPERATION" == plan-destroy ]]; then flags+=(-destroy); fi
           terraform plan "${flags[@]}" -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
-            -out="$plan_dir/plan" > "$plan_dir/plan.log" 2>&1 ||
-            { echo "::error::Terraform plan failed. Reproduce in an authorized private session."; exit 1; }
-          terraform show -json "$plan_dir/plan" 2>"$plan_dir/show.log" |
+            -out="$plan_dir/plan" ||
+            { echo "::error::Terraform plan failed. See the Terraform output above."; exit 1; }
+          terraform show -json "$plan_dir/plan" |
             jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
           python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$RUNNER_TEMP/plan-artifact/bundle.tar"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
@@ -232,11 +232,10 @@ jobs:
         env:
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          log=$(mktemp)
-          trap 'rm -f "$log" "$RUNNER_TEMP/approved.tfplan"' EXIT
+          trap 'rm -f "$RUNNER_TEMP/approved.tfplan"' EXIT
           terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
-            -backend-config="region=$AWS_REGION" > "$log" 2>&1 ||
+            -backend-config="region=$AWS_REGION" ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
-          terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan" > "$log" 2>&1 ||
+          terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan" ||
             { echo "::error::Terraform apply failed. Inspect the environment before generating a fresh plan."; exit 1; }
