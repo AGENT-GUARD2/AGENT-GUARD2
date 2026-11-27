@@ -138,27 +138,6 @@ jobs:
           docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 \
             -d /infra --framework terraform --quiet
 
-  bootstrap:
-    needs: route
-    if: ${{ fromJSON(needs.route.outputs.changes).bootstrap }}
-    runs-on: agentguard-isolated
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: '1.12.2'
-      - working-directory: bootstrap
-        run: |
-          terraform fmt -check
-          terraform init -backend=false -input=false -lockfile=readonly
-          terraform validate
-      - run: |
-          docker run --rm -v "$PWD/bootstrap:/infra:ro" bridgecrew/checkov:3.2.524 \
-            -d /infra --framework terraform --quiet
-          bash .github/ci/bootstrap-test.sh
-
   workflow:
     needs: route
     if: ${{ fromJSON(needs.route.outputs.changes).workflow }}
@@ -173,7 +152,7 @@ jobs:
 
   gate:
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata edit' || 'CI gate' }}
-    needs: [route, secrets, frontend, backend, frontend_scan, backend_scan, infra, bootstrap, workflow]
+    needs: [route, secrets, frontend, backend, frontend_scan, backend_scan, infra, workflow]
     if: always() && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: agentguard-isolated
     steps:

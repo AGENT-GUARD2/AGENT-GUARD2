@@ -1,27 +1,23 @@
 name: Terraform
 on:
-  push:
-    branches: ['**']
+  workflow_run:
+    workflows: [Terraform source push]
+    types: [completed]
   workflow_dispatch:
     inputs:
       operation:
-        type: choice
-        options: [plan, apply]
-        required: true
-        default: plan
-      plan_run_id:
-        description: Successful plan run ID (apply only)
+        description: Operation to approve (defaults to apply)
         type: string
-        required: false
+        required: true
+        default: apply
+      plan_run_id:
+        description: Automatic plan run ID
+        type: string
+        required: true
       environment:
         type: choice
         options: [dev, prod]
         required: true
-      push_run_id:
-        description: Terraform push run ID (plan only)
-        type: string
-        required: false
-
 defaults:
   run:
     shell: bash
@@ -30,29 +26,32 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: terraform-${{ inputs.environment || github.run_id }}
-  cancel-in-progress: false
-
 jobs:
-  options:
-    name: Manual deployment options
-    if: github.event_name == 'push' && !github.event.deleted
+  prepare:
+    if: >-
+      github.event_name == 'workflow_run' && github.ref == 'refs/heads/main' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
-    permissions: {}
+    outputs:
+      targets: ${{ steps.source.outputs.targets }}
+      sha: ${{ steps.source.outputs.sha }}
     steps:
-      - run: |
-          targets=(dev)
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then targets+=(prod); fi
-          {
-            printf '### Deploy commit %s\n\n' "$GITHUB_SHA"
-            printf '[Open Terraform](%s/%s/actions/workflows/terraform.yml) and select **Run workflow**, or run one of these plan commands.\n\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY"
-            echo '~~~sh'
-            for target in "${targets[@]}"; do
-              printf 'gh workflow run terraform.yml --repo %s --ref main -f operation=plan -f environment=%s -f push_run_id=%s\n' "$GITHUB_REPOSITORY" "$target" "$GITHUB_RUN_ID"
-            done
-            echo '~~~'
-          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_RUN_ID: ${{ github.event.workflow_run.id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          target=dev
+          targets='["dev"]'
+          if [[ "$BRANCH" == main ]]; then target=prod; targets='["dev","prod"]'; fi
+          sha=$(bash .github/ci/deployment.sh source "$target" "$PUSH_RUN_ID")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
 
   authorize:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -69,32 +68,32 @@ jobs:
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          ENABLE_DESTROY: ${{ vars.ENABLE_TERRAFORM_DESTROY }}
           OPERATION: ${{ inputs.operation }}
           TARGET: ${{ inputs.environment }}
-          PUSH_RUN_ID: ${{ inputs.push_run_id }}
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
         run: |
-          case "$OPERATION" in
-            plan)
-              sha=$(bash .github/ci/deployment.sh source "$TARGET" "$PUSH_RUN_ID")
-              echo "sha=$sha" >> "$GITHUB_OUTPUT" ;;
-            apply)
-              bash .github/ci/deployment.sh plan "$PLAN_RUN_ID" "$TARGET" "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT" ;;
-            *) exit 1 ;;
-          esac
+          bash .github/ci/deployment.sh operation "$OPERATION"
+          bash .github/ci/deployment.sh plan "$PLAN_RUN_ID" "$TARGET" "$RUNNER_TEMP/plan" "$OPERATION" >> "$GITHUB_OUTPUT"
 
   plan:
-    needs: authorize
-    if: inputs.operation == 'plan'
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.prepare.outputs.targets) }}
+        operation: ${{ fromJSON(vars.ENABLE_TERRAFORM_DESTROY == 'true' && '["plan","plan-destroy"]' || '["plan"]') }}
+    name: ${{ matrix.operation }} (${{ matrix.target }})
     runs-on: ubuntu-24.04
-    environment: ${{ format('{0}-plan', inputs.environment) }}
+    environment: ${{ format('{0}-plan', matrix.target) }}
     permissions:
       contents: read
       actions: read
       id-token: write
     env:
-      TARGET: ${{ inputs.environment }}
-      PUSH_RUN_ID: ${{ inputs.push_run_id }}
+      TARGET: ${{ matrix.target }}
+      OPERATION: ${{ matrix.operation }}
+      PUSH_RUN_ID: ${{ github.event.workflow_run.id }}
       TF_IN_AUTOMATION: 'true'
     steps:
       - uses: actions/checkout@v4
@@ -102,7 +101,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.authorize.outputs.sha }}
+          ref: ${{ needs.prepare.outputs.sha }}
           path: source
           persist-credentials: false
       - env:
@@ -127,7 +126,7 @@ jobs:
           mask-aws-account-id: true
       - working-directory: source/infra
         env:
-          SHA: ${{ needs.authorize.outputs.sha }}
+          SHA: ${{ needs.prepare.outputs.sha }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           AGE_RECIPIENT: ${{ vars.PLAN_AGE_RECIPIENT }}
         run: |
@@ -139,32 +138,41 @@ jobs:
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" > "$plan_dir/init.log" 2>&1 ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
-          terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
+          flags=()
+          if [[ "$OPERATION" == plan-destroy ]]; then flags+=(-destroy); fi
+          terraform plan "${flags[@]}" -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
             -out="$plan_dir/plan" > "$plan_dir/plan.log" 2>&1 ||
             { echo "::error::Terraform plan failed. Reproduce in an authorized private session."; exit 1; }
           terraform show -json "$plan_dir/plan" 2>"$plan_dir/show.log" |
             jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
           age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/plan-artifact/plan.age" "$plan_dir/plan"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
-          jq -n --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" \
+          jq -n --arg operation "$OPERATION" --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" \
             --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)" \
-            '{environment: $environment, push_run: $push_run, sha: $sha, checksum: $checksum, backend: $backend}' \
+            '{operation: $operation, environment: $environment, push_run: $push_run, sha: $sha, checksum: $checksum, backend: $backend}' \
             > "$RUNNER_TEMP/plan-artifact/manifest.json"
           {
-            printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s** · Run **%s**\n\n' \
-              "$TARGET" "$SHA" "$GITHUB_RUN_ID"
+            printf '### Terraform %s\n\nEnvironment **%s** · Commit **%s** · Run **%s**\n\n' \
+              "$OPERATION" "$TARGET" "$SHA" "$GITHUB_RUN_ID"
             cat "$plan_dir/table"
+            approval=apply
+            if [[ "$OPERATION" == plan-destroy ]]; then approval=destroy; fi
+            printf '\nAfter review, manually run:\n\n~~~sh\ngh workflow run terraform.yml --repo %s --ref main -f operation=%s -f environment=%s -f plan_run_id=%s\n~~~\n' "$GITHUB_REPOSITORY" "$approval" "$TARGET" "$GITHUB_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: terraform-plan-${{ github.run_attempt }}
+          name: terraform-${{ matrix.operation }}-${{ matrix.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/plan-artifact/
           retention-days: 1
           if-no-files-found: error
 
   apply:
+    concurrency:
+      group: terraform-${{ inputs.environment }}
+      cancel-in-progress: false
     needs: authorize
-    if: github.run_attempt == 1 && inputs.operation == 'apply'
+    name: ${{ inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true' && 'Destroy' || 'Apply' }}
+    if: github.run_attempt == 1 && (inputs.operation == 'apply' || (inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true'))
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     permissions:

@@ -36,7 +36,7 @@ needs=$(jq -cn --arg changes "$changes" '{
   route:{result:"success",outputs:{$changes}}, secrets:{result:"success"},
   frontend:{result:"skipped"},backend:{result:"skipped"},
   frontend_scan:{result:"skipped"},backend_scan:{result:"skipped"},
-  infra:{result:"skipped"},bootstrap:{result:"skipped"},workflow:{result:"success"}
+  infra:{result:"skipped"},workflow:{result:"success"}
 }')
 bash "$helpers/checks.sh" gate <<< "$needs"
 for result in failure cancelled skipped; do
@@ -83,21 +83,26 @@ export fixture_environment=prod
 cat > bin/gh <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == run && $2 == download && $3 == 200 && $7 == terraform-plan-1 ]]; then
+if [[ $1 == run && $2 == download && $3 == 200 && $7 == "terraform-${fixture_operation:-plan}-$fixture_environment-1" ]]; then
   mkdir -p "${9}"
   echo encrypted > "${9}/plan.age"
   hash=$(sha256sum "${9}/plan.age" | cut -d ' ' -f 1)
   jq -n --arg sha "$fixture_sha" --arg hash "$hash" --arg env "$fixture_environment" \
     '{$sha,environment:$env,push_run:"100",checksum:$hash,backend:$hash}' > "${9}/manifest.json"
+  if [[ -n ${fixture_operation:-} ]]; then
+    jq --arg op "$fixture_operation" '.operation = $op' "${9}/manifest.json" > "${9}/new.json"
+    mv "${9}/new.json" "${9}/manifest.json"
+  fi
   exit
 fi
 case "$4" in
+  */actions/workflows/terraform-push.yml) echo '{"id":1}' ;;
   */actions/workflows/terraform.yml) echo '{"id":2}' ;;
   */actions/runs/100|*/actions/runs/200)
-    branch=$fixture_branch event=$fixture_event
-    if [[ $4 == */200 ]]; then branch=main event=workflow_dispatch; fi
-    jq -n --arg branch "$branch" --arg event "$event" --arg sha "$fixture_sha" \
-      '{workflow_id:2,$event,conclusion:"success",head_repository:{full_name:"owner/repo"},
+    branch=$fixture_branch event=$fixture_event workflow=1
+    if [[ $4 == */200 ]]; then branch=main event=workflow_run workflow=2; fi
+    jq -n --arg branch "$branch" --arg event "$event" --arg sha "$fixture_sha" --argjson workflow "$workflow" \
+      '{workflow_id:$workflow,$event,conclusion:"success",head_repository:{full_name:"owner/repo"},
         head_branch:$branch,head_sha:$sha,run_attempt:1}' ;;
   */git/ref/heads/main) jq -n --arg sha "$fixture_sha" '{object:{$sha}}' ;;
   */compare/*) jq -n --arg status "$fixture_ancestry" '{$status}' ;;
@@ -117,9 +122,19 @@ for fixture_branch in topic/nested/example develop main; do
   if [[ "$fixture_branch" != main ]]; then reject source prod 100; fi
 done
 [[ $(deploy source prod 100) == "$fixture_sha" ]] || exit 1
-deploy plan 200 prod "$scratch/download" | grep -qx "sha=$fixture_sha"
-reject plan 200 dev "$scratch/download"
-fixture_branch=feature/example reject plan 200 prod "$scratch/download"
+deploy plan 200 prod "$scratch/download" apply | grep -qx "sha=$fixture_sha"
+reject plan 200 dev "$scratch/download" apply
+fixture_branch=feature/example reject plan 200 prod "$scratch/download" apply
 fixture_ancestry=diverged reject source prod 100
 fixture_event=pull_request reject source dev 100
 reject source dev invalid
+
+reject operation plan
+reject operation plan-destroy
+ENABLE_DESTROY='' reject operation destroy
+ENABLE_DESTROY=false reject operation destroy
+ENABLE_DESTROY=true deploy operation destroy
+reject plan 200 prod "$scratch/download" destroy
+fixture_operation=plan-destroy reject plan 200 prod "$scratch/download" apply
+fixture_operation=plan-destroy deploy plan 200 prod "$scratch/download" destroy | grep -qx "sha=$fixture_sha"
+fixture_operation=plan-destroy fixture_branch=feature/example reject plan 200 prod "$scratch/download" destroy

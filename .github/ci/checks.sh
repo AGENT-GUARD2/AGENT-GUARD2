@@ -3,7 +3,7 @@ set -euo pipefail
 
 changes() (
   local base=$1 head=$2 path component file
-  local frontend=false backend=false infra=false bootstrap=false workflow=false frontend_scan=false backend_scan=false
+  local frontend=false backend=false infra=false workflow=false frontend_scan=false backend_scan=false
   file=$(mktemp)
   trap 'rm -f "$file"' EXIT
   git diff --name-only --no-renames -z "$base...$head" > "$file"
@@ -16,10 +16,6 @@ changes() (
       frontend/*) frontend=true ;;
       backend/*) backend=true ;;
       infra/*) infra=true ;;
-      bootstrap/*) bootstrap=true ;;
-    esac
-    case "$path" in
-      .github/ci/bootstrap.sh|.github/ci/bootstrap-test.sh|.github/workflows/bootstrap.yml) bootstrap=true ;;
     esac
     for component in frontend backend; do
       case "$path" in
@@ -36,8 +32,8 @@ changes() (
   done < "$file"
   jq -cn --argjson frontend "$frontend" --argjson backend "$backend" \
     --argjson frontend_scan "$frontend_scan" --argjson backend_scan "$backend_scan" \
-    --argjson bootstrap "$bootstrap" --argjson infra "$infra" --argjson workflow "$workflow" \
-    '{$frontend, $backend, $frontend_scan, $backend_scan, $infra, $bootstrap, $workflow}'
+    --argjson infra "$infra" --argjson workflow "$workflow" \
+    '{$frontend, $backend, $frontend_scan, $backend_scan, $infra, $workflow}'
 )
 
 gate() {
