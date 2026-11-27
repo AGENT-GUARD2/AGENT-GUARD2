@@ -1,0 +1,197 @@
+name: Terraform
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [plan, apply]
+        required: true
+        default: plan
+      plan_run_id:
+        description: Successful plan run ID (apply only)
+        type: string
+        required: false
+      environment:
+        type: choice
+        options: [dev, prod]
+        required: true
+      ci_run:
+        description: Successful PR CI run ID/attempt (plan only)
+        type: string
+        required: false
+      revision:
+        description: Tested PR preview or merged target branch (plan only)
+        type: choice
+        options: [preview, merged]
+        default: preview
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: terraform-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main' && inputs.operation == 'plan'
+    runs-on: ubuntu-24.04
+    environment: ${{ format('{0}-plan', inputs.environment) }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    env:
+      TARGET: ${{ inputs.environment }}
+      CI_RUN: ${{ inputs.ci_run }}
+      REVISION: ${{ inputs.revision }}
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGE_RECIPIENT: ${{ vars.PLAN_AGE_RECIPIENT }}
+          ROLE: ${{ vars.AWS_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          : "${AGE_RECIPIENT:?}" "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
+          sha=$(bash .github/ci/deployment.sh source "$TARGET" "$REVISION" "$CI_RUN")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - run: |
+          test -f source/infra/.terraform.lock.hcl
+          test -f "source/infra/environments/$TARGET.tfvars"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.12.2'
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - working-directory: source/infra
+        env:
+          SHA: ${{ steps.source.outputs.sha }}
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AGE_RECIPIENT: ${{ vars.PLAN_AGE_RECIPIENT }}
+        run: |
+          umask 077
+          plan_dir=$(mktemp -d)
+          trap 'rm -rf "$plan_dir"' EXIT
+          mkdir "$RUNNER_TEMP/plan-artifact"
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" > "$plan_dir/init.log" 2>&1 ||
+            { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
+          terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
+            -out="$plan_dir/plan" > "$plan_dir/plan.log" 2>&1 ||
+            { echo "::error::Terraform plan failed. Reproduce in an authorized private session."; exit 1; }
+          terraform show -json "$plan_dir/plan" 2>"$plan_dir/show.log" |
+            jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
+          age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/plan-artifact/plan.age" "$plan_dir/plan"
+          backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
+          jq -n --arg backend "$backend" --arg environment "$TARGET" --arg ci "$CI_RUN" --arg revision "$REVISION" --arg sha "$SHA" \
+            --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)" \
+            '{environment: $environment, ci: $ci, revision: $revision, sha: $sha, checksum: $checksum, backend: $backend}' \
+            > "$RUNNER_TEMP/plan-artifact/manifest.json"
+          {
+            printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s** · Run **%s**\n\n' \
+              "$TARGET" "$SHA" "$GITHUB_RUN_ID"
+            cat "$plan_dir/table"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan-artifact/
+          retention-days: 1
+          if-no-files-found: error
+
+  apply:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.operation == 'apply'
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    env:
+      TARGET: ${{ inputs.environment }}
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REGION: ${{ vars.AWS_REGION }}
+        run: |
+          bash .github/ci/deployment.sh fetch "$PLAN_RUN_ID" "$RUNNER_TEMP/plan-artifact" > "$RUNNER_TEMP/plan-outputs"
+          manifest="$RUNNER_TEMP/plan-artifact/manifest.json"
+          test "$(jq -er .environment "$manifest")" = "$TARGET"
+          test "$(jq -er .checksum "$manifest")" = "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)"
+          backend=$(printf '%s\n' "${BUCKET:?}" "${REGION:?}" "$TARGET" | sha256sum | cut -d ' ' -f 1)
+          test "$(jq -er .backend "$manifest")" = "$backend"
+          cat "$RUNNER_TEMP/plan-outputs" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.plan.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - env:
+          AGE_IDENTITY: ${{ secrets.PLAN_AGE_IDENTITY }}
+          ROLE: ${{ vars.AWS_ROLE_ARN }}
+          REGION: ${{ vars.AWS_REGION }}
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          : "${AGE_IDENTITY:?}" "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age
+          umask 077
+          identity=$(mktemp)
+          trap 'rm -f "$identity"' EXIT
+          printf '%s\n' "$AGE_IDENTITY" > "$identity"
+          age -d -i "$identity" -o "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/plan-artifact/plan.age"
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.12.2'
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          mask-aws-account-id: true
+      - working-directory: source/infra
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+        run: |
+          umask 077
+          log=$(mktemp)
+          trap 'rm -f "$log" "$RUNNER_TEMP/approved.tfplan"' EXIT
+          terraform init -input=false -lockfile=readonly \
+            -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" > "$log" 2>&1 ||
+            { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
+          terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan" > "$log" 2>&1 ||
+            { echo "::error::Terraform apply failed. Inspect the environment before generating a fresh plan."; exit 1; }

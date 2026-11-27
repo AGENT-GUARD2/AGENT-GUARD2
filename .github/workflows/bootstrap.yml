@@ -1,0 +1,39 @@
+name: Bootstrap Terraform state bucket
+on:
+  workflow_dispatch:
+    inputs:
+      approved_plan:
+        description: Leave empty to plan. To apply, enter the digest from the reviewed plan.
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: bootstrap-state-bucket
+  cancel-in-progress: false
+
+jobs:
+  bootstrap:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.12.2'
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.TF_BOOTSTRAP_ROLE_ARN }}
+          aws-region: eu-west-3
+          mask-aws-account-id: true
+      - name: Plan or apply the state bucket
+        env:
+          APPROVED_PLAN: ${{ inputs.approved_plan }}
+          TF_IN_AUTOMATION: 'true'
+        run: bash .github/ci/bootstrap.sh

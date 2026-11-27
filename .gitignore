@@ -282,7 +282,6 @@ dmypy.json
 cython_debug/
 
 # Terraform
-.terraform.lock.hcl
 .terraform-cache/
 .terraform/
 artifacts/
@@ -293,3 +292,7 @@ tfplan-*.binary
 
 # Ruff cache
 .ruff_cache/
+
+# Terraform state and backups
+*.tfstate
+*.tfstate.*
