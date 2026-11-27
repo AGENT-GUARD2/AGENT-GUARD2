@@ -76,44 +76,31 @@ table=$(jq -n '{
 
 mkdir bin
 export PATH="$scratch/bin:$PATH" GITHUB_REPOSITORY=owner/repo
-export fixture_tested=1111111111111111111111111111111111111111
-export fixture_merged=2222222222222222222222222222222222222222
-export fixture_branch=feature/example fixture_base=develop pr_state=open current_head=newer
-export linked_pr=42 ci_workflow=1 ci_result=success merged_tree=tested-tree ancestry=ahead plan_result=success
+
+export fixture_sha=1111111111111111111111111111111111111111
+export fixture_branch=topic/nested/example fixture_event=push fixture_ancestry=ahead
+export fixture_environment=prod
 cat > bin/gh <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == run && $2 == download ]]; then
+if [[ $1 == run && $2 == download && $3 == 200 && $7 == terraform-plan-1 ]]; then
   mkdir -p "${9}"
-  case "$3:$7" in
-    100:ci-source-2) jq -n --arg sha "$fixture_tested" '{pr:42,$sha}' > "${9}/ci-source.json" ;;
-    200:terraform-plan-1)
-      jq -n --arg sha "$fixture_merged" '{environment:"prod",revision:"merged",ci:"100/2",$sha}' > "${9}/manifest.json" ;;
-    *) exit 1 ;;
-  esac
+  echo encrypted > "${9}/plan.age"
+  hash=$(sha256sum "${9}/plan.age" | cut -d ' ' -f 1)
+  jq -n --arg sha "$fixture_sha" --arg hash "$hash" --arg env "$fixture_environment" \
+    '{$sha,environment:$env,push_run:"100",checksum:$hash,backend:$hash}' > "${9}/manifest.json"
   exit
 fi
 case "$4" in
-  repos/owner/repo/actions/workflows/ci.yml) echo '{"id":1}' ;;
-  repos/owner/repo/actions/workflows/terraform.yml) echo '{"id":2}' ;;
-  repos/owner/repo/actions/runs/100/attempts/2)
-    jq -n --arg branch "$fixture_branch" --arg base "$fixture_base" --arg result "$ci_result" \
-      --argjson linked "$linked_pr" --argjson workflow "$ci_workflow" '{
-      workflow_id:$workflow,event:"pull_request",conclusion:$result,head_repository:{full_name:"owner/repo"},
-      head_sha:"tested-head",head_branch:$branch,pull_requests:[$linked | numbers | {number:.,base:{ref:$base}}]}' ;;
-  repos/owner/repo/pulls/42)
-    jq -n --arg branch "$fixture_branch" --arg base "$fixture_base" --arg state "$pr_state" --arg head "$current_head" --arg merged "$fixture_merged" '{
-      state:$state,merged:($state=="closed"),merge_commit_sha:$merged,base:{ref:$base,repo:{full_name:"owner/repo"}},
-      head:{ref:$branch,sha:$head,repo:{full_name:"owner/repo"}}}' ;;
-  "repos/owner/repo/git/commits/$fixture_tested")
-    echo '{"parents":[{},{"sha":"tested-head"}],"tree":{"sha":"tested-tree"}}' ;;
-  "repos/owner/repo/git/commits/$fixture_merged")
-    jq -n --arg tree "$merged_tree" '{tree:{sha:$tree}}' ;;
-  "repos/owner/repo/compare/$fixture_merged...$fixture_base")
-    jq -n --arg status "$ancestry" '{$status}' ;;
-  repos/owner/repo/actions/runs/200)
-    jq -n --arg result "$plan_result" '{workflow_id:2,event:"workflow_dispatch",
-      head_branch:"main",conclusion:$result,run_attempt:1}' ;;
+  */actions/workflows/terraform.yml) echo '{"id":2}' ;;
+  */actions/runs/100|*/actions/runs/200)
+    branch=$fixture_branch event=$fixture_event
+    if [[ $4 == */200 ]]; then branch=main event=workflow_dispatch; fi
+    jq -n --arg branch "$branch" --arg event "$event" --arg sha "$fixture_sha" \
+      '{workflow_id:2,$event,conclusion:"success",head_repository:{full_name:"owner/repo"},
+        head_branch:$branch,head_sha:$sha,run_attempt:1}' ;;
+  */git/ref/heads/main) jq -n --arg sha "$fixture_sha" '{object:{$sha}}' ;;
+  */compare/*) jq -n --arg status "$fixture_ancestry" '{$status}' ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -125,27 +112,14 @@ reject() {
     exit 1
   fi
 }
-[[ $(deploy source dev preview 100/2) == "$fixture_tested" ]] || exit 1
-reject source prod preview 100/2
-reject source prod merged 100/2
-ci_result=failure reject source dev preview 100/2
-ci_workflow=2 reject source dev preview 100/2
-linked_pr=43 reject source dev preview 100/2
-linked_pr=null reject source dev preview 100/2
-fixture_branch=develop fixture_base=main
-[[ $(deploy source dev preview 100/2) == "$fixture_tested" ]] || exit 1
-reject source prod merged 100/2
-pr_state=closed current_head=tested-head linked_pr=null
-[[ $(deploy source prod merged 100/2) == "$fixture_merged" ]] || exit 1
-fixture_branch=feature/example fixture_base=develop
-[[ $(deploy source dev merged 100/2) == "$fixture_merged" ]] || exit 1
-reject source prod merged 100/2
-fixture_branch=develop fixture_base=main
-reject source dev merged 100/2
-reject source dev preview 100/2
-current_head=other reject source prod merged 100/2
-fixture_branch=feature/wrong reject source prod merged 100/2
-[[ $(deploy fetch 200 "$scratch/download") == "sha=$fixture_merged" ]] || exit 1
-merged_tree=different reject fetch 200 "$scratch/download"
-ancestry=diverged reject fetch 200 "$scratch/download"
-plan_result=failure reject fetch 200 "$scratch/download"
+for fixture_branch in topic/nested/example develop main; do
+  [[ $(deploy source dev 100) == "$fixture_sha" ]] || exit 1
+  if [[ "$fixture_branch" != main ]]; then reject source prod 100; fi
+done
+[[ $(deploy source prod 100) == "$fixture_sha" ]] || exit 1
+deploy plan 200 prod "$scratch/download" | grep -qx "sha=$fixture_sha"
+reject plan 200 dev "$scratch/download"
+fixture_branch=feature/example reject plan 200 prod "$scratch/download"
+fixture_ancestry=diverged reject source prod 100
+fixture_event=pull_request reject source dev 100
+reject source dev invalid

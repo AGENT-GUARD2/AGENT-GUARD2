@@ -1,6 +1,6 @@
 # CI and deployment
 
-Use `feature/*` branches for work. Open a PR into `develop` for integration, then promote `develop` to `main` through a PR. Dev can deploy a feature directly while its PR is open. Production deploys from `main`.
+Use `feature/*` branches for work. Open a PR into `develop` for integration, then promote `develop` to `main` through a PR. Pushing to any branch starts the Terraform deployment workflow. Every branch can deploy to dev, and `main` can also deploy to production.
 
 ## Pull request workflow
 
@@ -54,33 +54,16 @@ Use this bucket as `TF_STATE_BUCKET` for the project’s Terraform environments.
 
 ## Manual Terraform deployment
 
-```mermaid
-flowchart TD
-    Dev["Dev source · feature/* or develop"] --> Dispatch["Manually dispatch Terraform from main · plan"]
-    Prod["Prod source · main"] --> Dispatch
-    Dispatch --> CI{"Passing CI for the selected source tree?"}
-    CI -->|Yes| Plan["Generate Terraform plan with read-only AWS role"]
-    CI -->|No| Update["Update the source or rerun PR CI"]
-    Plan --> Summary["Review resource type, action, and count in Actions"]
-    Plan --> Saved["Encrypted saved plan · expires after one day"]
-    Summary --> Apply["Manually dispatch Terraform from main · apply with plan run ID"]
-    Apply --> Verify{"Verify plan, source, environment, and integrity"}
-    Saved --> Verify
-    Verify -->|Valid| Deploy["Apply the exact saved plan with the environment write role"]
-    Verify -->|Invalid| Stop["Stop and generate a fresh plan"]
-```
+Each branch push creates a Terraform run for the pushed tip. Its summary lists the manual plan commands for that commit. A push with an open PR also triggers the separate PR checks.
 
-Start a deployment from **Actions → Terraform → Run workflow**. Select `main`, choose **plan**, and enter the successful PR check’s run ID and attempt as `ID/attempt`. The run ID is in the Actions run URL and the attempt is the number in its `ci-source-<attempt>` artifact name.
+| Source branch of the push | Available environments |
+| --- | --- |
+| `main` | `dev`, `prod` |
+| Any other branch | `dev` |
 
-| CI run | Revision | Environment | Commit deployed |
-| --- | --- | --- | --- |
-| Open `feature/* → develop` or `develop → main` PR | preview | dev | The exact integration commit checked by that CI attempt, including its base changes |
-| Merged `feature/* → develop` PR | merged | dev | The merge result on `develop` with the tested tree |
-| Merged `develop → main` PR | merged | prod | The merge result on `main` with the tested tree |
+To plan, use the command in the push summary, or select **Actions → Terraform → Run workflow**, choose workflow branch `main`, operation **plan**, the environment, and the push run ID. The manual workflow reads the source branch and SHA from GitHub and validates eligibility before entering a deployment environment. The selected commit stays pinned if the branch advances. Production additionally requires that commit to remain in the history of `main`.
 
-The plan verifies the successful attempt, PR route and source revision. New pushes leave the selected preview SHA pinned while the PR is open. Merged deployments require the CI run for the final PR head, an identical merged tree, and a commit still in the target branch history. An older eligible run can therefore deploy an earlier revision.
-
-Review the plan summary and its commit. To approve that exact change, manually dispatch **apply** from `main` with the same environment and the plan run ID. Apply rechecks eligibility, verifies the encrypted plan and backend, and takes the Terraform state lock. Plans expire after one day and CI artifacts after 30 days. Generate a fresh plan if eligibility or state changes.
+Review the plan summary, then manually dispatch **apply** from `main` with the same environment and the successful plan run ID. Apply verifies the push, environment, backend and encrypted plan before using the saved plan. Plans expire after one day. Generate a fresh plan for artifacts created under the earlier PR-based workflow.
 
 Configure the GitHub environments `dev-plan`, `prod-plan`, `dev`, and `prod` to allow deployments only from `main`. Set `AWS_ROLE_ARN`, `AWS_REGION`, and `TF_STATE_BUCKET` in each. Plan and apply for the same environment must target the same state location. The key is `dev/terraform.tfstate` or `prod/terraform.tfstate`. Restrict each AWS OIDC role to its repository and GitHub environment. Plan roles can read state and managed resources. Apply roles can update only their environment, including its state and lock. Use a different age key pair per environment, with `PLAN_AGE_RECIPIENT` in the plan environment variables and `PLAN_AGE_IDENTITY` in the corresponding apply environment secrets.
 

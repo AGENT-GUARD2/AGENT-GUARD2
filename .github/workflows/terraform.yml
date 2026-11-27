@@ -1,5 +1,7 @@
 name: Terraform
 on:
+  push:
+    branches: ['**']
   workflow_dispatch:
     inputs:
       operation:
@@ -15,15 +17,10 @@ on:
         type: choice
         options: [dev, prod]
         required: true
-      ci_run:
-        description: Successful PR CI run ID/attempt (plan only)
+      push_run_id:
+        description: Terraform push run ID (plan only)
         type: string
         required: false
-      revision:
-        description: Tested PR preview or merged target branch (plan only)
-        type: choice
-        options: [preview, merged]
-        default: preview
 
 defaults:
   run:
@@ -32,27 +29,39 @@ defaults:
 permissions:
   contents: read
   actions: read
-  pull-requests: read
 
 concurrency:
-  group: terraform-${{ inputs.environment }}
+  group: terraform-${{ inputs.environment || github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  plan:
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'plan'
+  options:
+    name: Manual deployment options
+    if: github.event_name == 'push' && !github.event.deleted
     runs-on: ubuntu-24.04
-    environment: ${{ format('{0}-plan', inputs.environment) }}
-    permissions:
-      contents: read
-      actions: read
-      pull-requests: read
-      id-token: write
-    env:
-      TARGET: ${{ inputs.environment }}
-      CI_RUN: ${{ inputs.ci_run }}
-      REVISION: ${{ inputs.revision }}
-      TF_IN_AUTOMATION: 'true'
+    permissions: {}
+    steps:
+      - run: |
+          targets=(dev)
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then targets+=(prod); fi
+          {
+            printf '### Deploy commit %s\n\n' "$GITHUB_SHA"
+            printf '[Open Terraform](%s/%s/actions/workflows/terraform.yml) and select **Run workflow**, or run one of these plan commands.\n\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY"
+            echo '~~~sh'
+            for target in "${targets[@]}"; do
+              printf 'gh workflow run terraform.yml --repo %s --ref main -f operation=plan -f environment=%s -f push_run_id=%s\n' "$GITHUB_REPOSITORY" "$target" "$GITHUB_RUN_ID"
+            done
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  authorize:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      artifact: ${{ steps.source.outputs.artifact }}
+      checksum: ${{ steps.source.outputs.checksum }}
+      backend: ${{ steps.source.outputs.backend }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -60,20 +69,49 @@ jobs:
       - id: source
         env:
           GH_TOKEN: ${{ github.token }}
+          OPERATION: ${{ inputs.operation }}
+          TARGET: ${{ inputs.environment }}
+          PUSH_RUN_ID: ${{ inputs.push_run_id }}
+          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+        run: |
+          case "$OPERATION" in
+            plan)
+              sha=$(bash .github/ci/deployment.sh source "$TARGET" "$PUSH_RUN_ID")
+              echo "sha=$sha" >> "$GITHUB_OUTPUT" ;;
+            apply)
+              bash .github/ci/deployment.sh plan "$PLAN_RUN_ID" "$TARGET" "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT" ;;
+            *) exit 1 ;;
+          esac
+
+  plan:
+    needs: authorize
+    if: inputs.operation == 'plan'
+    runs-on: ubuntu-24.04
+    environment: ${{ format('{0}-plan', inputs.environment) }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      TARGET: ${{ inputs.environment }}
+      PUSH_RUN_ID: ${{ inputs.push_run_id }}
+      TF_IN_AUTOMATION: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.authorize.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - env:
           AGE_RECIPIENT: ${{ vars.PLAN_AGE_RECIPIENT }}
           ROLE: ${{ vars.AWS_ROLE_ARN }}
           REGION: ${{ vars.AWS_REGION }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
           : "${AGE_RECIPIENT:?}" "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
-          sha=$(bash .github/ci/deployment.sh source "$TARGET" "$REVISION" "$CI_RUN")
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ steps.source.outputs.sha }}
-          path: source
-          persist-credentials: false
-      - run: |
           test -f source/infra/.terraform.lock.hcl
           test -f "source/infra/environments/$TARGET.tfvars"
           sudo apt-get update -qq
@@ -89,7 +127,7 @@ jobs:
           mask-aws-account-id: true
       - working-directory: source/infra
         env:
-          SHA: ${{ steps.source.outputs.sha }}
+          SHA: ${{ needs.authorize.outputs.sha }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           AGE_RECIPIENT: ${{ vars.PLAN_AGE_RECIPIENT }}
         run: |
@@ -108,9 +146,9 @@ jobs:
             jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
           age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/plan-artifact/plan.age" "$plan_dir/plan"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
-          jq -n --arg backend "$backend" --arg environment "$TARGET" --arg ci "$CI_RUN" --arg revision "$REVISION" --arg sha "$SHA" \
+          jq -n --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" \
             --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)" \
-            '{environment: $environment, ci: $ci, revision: $revision, sha: $sha, checksum: $checksum, backend: $backend}' \
+            '{environment: $environment, push_run: $push_run, sha: $sha, checksum: $checksum, backend: $backend}' \
             > "$RUNNER_TEMP/plan-artifact/manifest.json"
           {
             printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s** · Run **%s**\n\n' \
@@ -125,13 +163,13 @@ jobs:
           if-no-files-found: error
 
   apply:
-    if: github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.operation == 'apply'
+    needs: authorize
+    if: github.run_attempt == 1 && inputs.operation == 'apply'
     runs-on: ubuntu-24.04
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
       actions: read
-      pull-requests: read
       id-token: write
     env:
       TARGET: ${{ inputs.environment }}
@@ -140,23 +178,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - id: plan
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+          ARTIFACT: ${{ needs.authorize.outputs.artifact }}
+          CHECKSUM: ${{ needs.authorize.outputs.checksum }}
+          EXPECTED_BACKEND: ${{ needs.authorize.outputs.backend }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           REGION: ${{ vars.AWS_REGION }}
         run: |
-          bash .github/ci/deployment.sh fetch "$PLAN_RUN_ID" "$RUNNER_TEMP/plan-artifact" > "$RUNNER_TEMP/plan-outputs"
-          manifest="$RUNNER_TEMP/plan-artifact/manifest.json"
-          test "$(jq -er .environment "$manifest")" = "$TARGET"
-          test "$(jq -er .checksum "$manifest")" = "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)"
           backend=$(printf '%s\n' "${BUCKET:?}" "${REGION:?}" "$TARGET" | sha256sum | cut -d ' ' -f 1)
-          test "$(jq -er .backend "$manifest")" = "$backend"
-          cat "$RUNNER_TEMP/plan-outputs" >> "$GITHUB_OUTPUT"
+          test "$backend" = "$EXPECTED_BACKEND"
+          gh run download "$PLAN_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$RUNNER_TEMP/plan-artifact"
+          test "$CHECKSUM" = "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ steps.plan.outputs.sha }}
+          ref: ${{ needs.authorize.outputs.sha }}
           path: source
           persist-credentials: false
       - env:

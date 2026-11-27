@@ -182,13 +182,4 @@ jobs:
           persist-credentials: false
       - env:
           NEEDS: ${{ toJSON(needs) }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          bash .github/ci/checks.sh gate <<< "$NEEDS"
-          jq -n --argjson pr "$PR" --arg sha "$GITHUB_SHA" '{$pr, $sha}' > ci-source.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ci-source-${{ github.run_attempt }}
-          path: ci-source.json
-          if-no-files-found: error
-          retention-days: 30
+        run: bash .github/ci/checks.sh gate <<< "$NEEDS"
