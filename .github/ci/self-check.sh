@@ -8,7 +8,7 @@ cd "$scratch"
 git init -q
 git config user.name CI
 git config user.email ci@example.invalid
-mkdir -p frontend/docs backend docs
+mkdir -p frontend/docs backend/streaming docs
 touch frontend/app backend/app
 git add .
 git commit -qm base
@@ -36,6 +36,7 @@ needs=$(jq -cn --arg changes "$changes" '{
   route:{result:"success",outputs:{$changes}}, secrets:{result:"success"},
   frontend:{result:"skipped"},backend:{result:"skipped"},
   frontend_scan:{result:"skipped"},backend_scan:{result:"skipped"},
+  streaming:{result:"skipped"},streaming_scan:{result:"skipped"},
   infra:{result:"skipped"},workflow:{result:"success"}
 }')
 bash "$helpers/checks.sh" gate <<< "$needs"
@@ -138,3 +139,10 @@ reject plan 200 prod "$scratch/download" destroy
 fixture_operation=plan-destroy reject plan 200 prod "$scratch/download" apply
 fixture_operation=plan-destroy deploy plan 200 prod "$scratch/download" destroy | grep -qx "sha=$fixture_sha"
 fixture_operation=plan-destroy fixture_branch=feature/example reject plan 200 prod "$scratch/download" destroy
+
+# Streaming manifests select the Node checks and scan without selecting Python.
+touch backend/streaming/package-lock.json
+git add .
+git commit -qm streaming
+bash "$helpers/checks.sh" changes HEAD^ HEAD |
+  jq -e '.streaming and .streaming_scan and (.backend or .backend_scan | not)' >/dev/null

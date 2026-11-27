@@ -4,3 +4,7 @@ Un agent IA peut consulter des fichiers et appeler des services. Sans règles d�
 ## CI et déploiement
 
 Les conventions du monorepo, les commandes locales et la procédure de planification et d’application Terraform sont décrites dans le [guide CI et déploiement](docs/CI.md).
+
+## Web demonstration
+
+The React workspace, Python API, Node streaming service, and Terraform infrastructure are described in [the web foundation guide](docs/WEB.md). The interface’s visual system is recorded in [DESIGN.md](DESIGN.md). Deployment remains subject to the repository’s manual approval process.

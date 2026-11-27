@@ -1,0 +1,47 @@
+import json
+from unittest.mock import patch
+
+from main import lambda_handler
+
+
+def call(path, claims=None, method="GET"):
+    event = {"httpMethod": method, "path": path}
+    if claims is not None:
+        event["requestContext"] = {"authorizer": {"claims": claims}}
+    return lambda_handler(event, None)
+
+
+def test_health():
+    response = call("/api/v1/healthz")
+    assert response["statusCode"] == 200
+    assert json.loads(response["body"]) == {"status": "ok"}
+    assert response["headers"]["Cache-Control"] == "no-store"
+
+
+def test_identity_uses_only_authorizer_claims():
+    response = call(
+        "/api/v1/me",
+        {"sub": "user", "email": "demo@example.invalid", "secret": "hidden"},
+    )
+    assert json.loads(response["body"]) == {
+        "id": "user",
+        "email": "demo@example.invalid",
+    }
+
+
+def test_missing_or_malformed_claims():
+    for claims in [None, {}, "invalid"]:
+        assert call("/api/v1/me", claims)["statusCode"] == 401
+    assert json.loads(call("/api/v1/me", {"sub": "user"})["body"])["email"] == ""
+
+
+def test_unknown_route_and_method():
+    assert call("/missing")["statusCode"] == 404
+    assert call("/api/v1/me", method="POST")["statusCode"] == 404
+
+
+def test_sanitized_errors(capsys):
+    with patch("main.route", side_effect=ValueError("private conversation")):
+        response = call("/api/v1/healthz")
+    assert response["statusCode"] == 500
+    assert "private conversation" not in response["body"] + capsys.readouterr().out

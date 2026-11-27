@@ -296,3 +296,6 @@ tfplan-*.binary
 # Terraform state and backups
 *.tfstate
 *.tfstate.*
+
+# Design tooling caches
+.impeccable/cache/

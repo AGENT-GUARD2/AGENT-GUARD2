@@ -75,6 +75,7 @@ jobs:
           npm run lint
           npm exec --no -- vitest run
           npm run typecheck
+          npm run build
         working-directory: frontend
 
   backend:
@@ -85,6 +86,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -95,7 +99,38 @@ jobs:
           uv run --locked ruff check .
           uv run --locked ruff format --check .
           uv run --locked pytest --cov=src --cov-fail-under=85
+          uv run --locked pytest ../scripts/tests
+          uv run --locked ruff check ../scripts
+          uv run --locked ruff format --check ../scripts
+          uv run --locked bandit -r ../scripts -x ../scripts/tests
         working-directory: backend
+
+  streaming:
+    needs: route
+    if: ${{ fromJSON(needs.route.outputs.changes).streaming }}
+    runs-on: agentguard-isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm ci
+          npm run lint
+          npm test
+        working-directory: backend/streaming
+
+  streaming_scan:
+    needs: route
+    if: ${{ fromJSON(needs.route.outputs.changes).streaming_scan }}
+    runs-on: agentguard-isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash .github/ci/trivy.sh streaming
 
   frontend_scan:
     needs: route
@@ -125,6 +160,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install uv==0.8.17
+          bash .github/ci/build.sh
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.12.2'
@@ -133,6 +177,7 @@ jobs:
           terraform fmt -check -recursive
           terraform init -backend=false -input=false -lockfile=readonly
           terraform validate
+          terraform test
         working-directory: infra
       - run: |
           docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 \
@@ -152,7 +197,7 @@ jobs:
 
   gate:
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata edit' || 'CI gate' }}
-    needs: [route, secrets, frontend, backend, frontend_scan, backend_scan, infra, workflow]
+    needs: [route, secrets, frontend, backend, frontend_scan, backend_scan, streaming, streaming_scan, infra, workflow]
     if: always() && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: agentguard-isolated
     steps:

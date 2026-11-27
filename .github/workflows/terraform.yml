@@ -119,6 +119,17 @@ jobs:
         with:
           terraform_version: '1.12.2'
           terraform_wrapper: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build selected deployment source
+        working-directory: source
+        run: |
+          python -m pip install uv==0.8.17
+          bash .github/ci/build.sh
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
@@ -145,7 +156,8 @@ jobs:
             { echo "::error::Terraform plan failed. Reproduce in an authorized private session."; exit 1; }
           terraform show -json "$plan_dir/plan" 2>"$plan_dir/show.log" |
             jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
-          age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/plan-artifact/plan.age" "$plan_dir/plan"
+          python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
+          age -r "$AGE_RECIPIENT" -o "$RUNNER_TEMP/plan-artifact/plan.age" "$plan_dir/bundle.tar"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           jq -n --arg operation "$OPERATION" --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" \
             --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/plan.age" | cut -d ' ' -f 1)" \
@@ -217,7 +229,9 @@ jobs:
           identity=$(mktemp)
           trap 'rm -f "$identity"' EXIT
           printf '%s\n' "$AGE_IDENTITY" > "$identity"
-          age -d -i "$identity" -o "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/plan-artifact/plan.age"
+          age -d -i "$identity" -o "$RUNNER_TEMP/bundle.tar" "$RUNNER_TEMP/plan-artifact/plan.age"
+          python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/bundle.tar"
+          rm -f "$RUNNER_TEMP/bundle.tar"
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.12.2'
