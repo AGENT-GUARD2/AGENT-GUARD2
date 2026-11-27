@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+# This documentation token decodes to {"offset":100}. Merge commits change fingerprints.
+description = "AWS context graph pagination example"
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^eyJvZmZzZXQiOjEwMH0=$''']
+paths = ['''^\.agents/skills/aws-observability/references/cloudwatch-omni/context-graph\.md$''']

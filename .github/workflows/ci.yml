@@ -57,7 +57,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/repo:ro" -e GIT_CONFIG_COUNT=1 \
             -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks:v8.24.3 \
-            git --redact=100 --log-opts="--diff-merges=first-parent $BASE..$GITHUB_SHA" /repo
+            git --redact=100 --config=/repo/.gitleaks.toml --gitleaks-ignore-path=/repo/.gitleaksignore --log-opts="--diff-merges=first-parent $BASE..$GITHUB_SHA" /repo
 
   frontend:
     needs: route

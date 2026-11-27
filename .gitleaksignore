@@ -1,0 +1,4 @@
+# AWS documentation nextToken example decodes to {"offset":100}, a pagination offset falsely flagged as an API key in these three commits.
+c6824c2d83e95b3f0ce8528fdd40d3c52faef12f:.agents/skills/aws-observability/references/cloudwatch-omni/context-graph.md:generic-api-key:410
+a7d34ca1df90b241c2e64b6ea25fc53191fc2927:.agents/skills/aws-observability/references/cloudwatch-omni/context-graph.md:generic-api-key:410
+58ab16fd9ca35170fc451cdd87b575b059c2b062:.agents/skills/aws-observability/references/cloudwatch-omni/context-graph.md:generic-api-key:410
