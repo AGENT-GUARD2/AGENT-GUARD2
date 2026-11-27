@@ -28,7 +28,7 @@ permissions:
 jobs:
   prepare:
     if: github.event_name == 'push' && !github.event.deleted
-    runs-on: agentguard-isolated
+    runs-on: terraform-arm64
     outputs:
       targets: ${{ steps.source.outputs.targets }}
       sha: ${{ steps.source.outputs.sha }}
@@ -50,7 +50,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
       (inputs.environment == 'dev' || (inputs.environment == 'prod' && github.ref == 'refs/heads/main'))
-    runs-on: agentguard-isolated
+    runs-on: terraform-arm64
     outputs:
       sha: ${{ steps.source.outputs.sha }}
       artifact: ${{ steps.source.outputs.artifact }}
@@ -81,7 +81,7 @@ jobs:
         target: ${{ fromJSON(needs.prepare.outputs.targets) }}
         operation: ${{ fromJSON(vars.ENABLE_TERRAFORM_DESTROY == 'true' && '["plan","plan-destroy"]' || '["plan"]') }}
     name: ${{ matrix.operation }} (${{ matrix.target }})
-    runs-on: agentguard-isolated
+    runs-on: terraform-arm64
     environment: ${{ format('{0}-plan', matrix.target) }}
     permissions:
       contents: read
@@ -110,12 +110,8 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           test -f source/infra/.terraform.lock.hcl
           test -f "source/infra/environments/$TARGET.tfvars"
-      - name: Install Terraform dependencies
-        run: bash .github/ci/terraform-dependencies.sh
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: '1.12.2'
-          terraform_wrapper: false
+      - name: Install Terraform
+        run: python3 scripts/setup_terraform.py
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -180,7 +176,7 @@ jobs:
     needs: authorize
     name: ${{ inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true' && 'Destroy' || 'Apply' }}
     if: github.run_attempt == 1 && (inputs.operation == 'apply' || (inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true'))
-    runs-on: agentguard-isolated
+    runs-on: terraform-arm64
     environment: ${{ inputs.environment }}
     permissions:
       contents: read
@@ -220,12 +216,8 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/plan-artifact/bundle.tar"
           rm -f "$RUNNER_TEMP/plan-artifact/bundle.tar"
-      - name: Install Terraform dependencies
-        run: bash .github/ci/terraform-dependencies.sh
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: '1.12.2'
-          terraform_wrapper: false
+      - name: Install Terraform
+        run: python3 scripts/setup_terraform.py
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
