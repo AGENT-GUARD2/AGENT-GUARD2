@@ -28,7 +28,7 @@ permissions:
 jobs:
   prepare:
     if: github.event_name == 'push' && !github.event.deleted
-    runs-on: ubuntu-24.04
+    runs-on: agentguard-isolated
     outputs:
       targets: ${{ steps.source.outputs.targets }}
       sha: ${{ steps.source.outputs.sha }}
@@ -50,7 +50,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
       (inputs.environment == 'dev' || (inputs.environment == 'prod' && github.ref == 'refs/heads/main'))
-    runs-on: ubuntu-24.04
+    runs-on: agentguard-isolated
     outputs:
       sha: ${{ steps.source.outputs.sha }}
       artifact: ${{ steps.source.outputs.artifact }}
@@ -81,7 +81,7 @@ jobs:
         target: ${{ fromJSON(needs.prepare.outputs.targets) }}
         operation: ${{ fromJSON(vars.ENABLE_TERRAFORM_DESTROY == 'true' && '["plan","plan-destroy"]' || '["plan"]') }}
     name: ${{ matrix.operation }} (${{ matrix.target }})
-    runs-on: ubuntu-24.04
+    runs-on: agentguard-isolated
     environment: ${{ format('{0}-plan', matrix.target) }}
     permissions:
       contents: read
@@ -178,7 +178,7 @@ jobs:
     needs: authorize
     name: ${{ inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true' && 'Destroy' || 'Apply' }}
     if: github.run_attempt == 1 && (inputs.operation == 'apply' || (inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true'))
-    runs-on: ubuntu-24.04
+    runs-on: agentguard-isolated
     environment: ${{ inputs.environment }}
     permissions:
       contents: read

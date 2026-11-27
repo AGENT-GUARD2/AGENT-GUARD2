@@ -30,7 +30,7 @@ Component changes select their own suite. Component README.md and CHANGELOG.md f
 
 ## Component contracts and local checks
 
-PR jobs use the repository's `agentguard-isolated` runner pool. The runner image needs Git, Bash, jq, and a working Docker daemon. The Terraform workflow uses GitHub-hosted Ubuntu runners so their AWS credentials are isolated from machines that execute PR code.
+All PR and Terraform jobs use the repository's `agentguard-isolated` Linux ARM64 runner pool. The runner image needs Git, Bash, jq, GitHub CLI (`gh`), Python 3, and a working Docker daemon. Terraform jobs assume their environment's AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
@@ -39,6 +39,8 @@ PR jobs use the repository's `agentguard-isolated` runner pool. The runner image
 | `infra/` | Terraform 1.12.2 root, committed `.terraform.lock.hcl`, S3 backend with locking configured, and `environments/dev.tfvars` and `environments/prod.tfvars` with non-secret values. | `terraform fmt -check -recursive`, `terraform init -backend=false -input=false -lockfile=readonly`, `terraform validate`. From the repo root, run `docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 -d /infra --framework terraform --quiet`. |
 
 Run component commands in their directory. From the repo root, use `RUNNER_TEMP="${TMPDIR:-/tmp}" bash .github/ci/trivy.sh frontend` or substitute `backend`. A component Dockerfile uses its component directory as the build context. For CI changes, run `actionlint` 1.7.7 and `bash .github/ci/self-check.sh`. Gitleaks scans every PR, including secrets removed in later commits. To reproduce it locally on the PR merge commit, use the CI command with the same base and merge SHAs.
+
+When updating Terraform providers, run `terraform -chdir=infra providers lock -platform=linux_arm64 -platform=darwin_arm64` and include the lock file changes. This records package hashes for the Linux ARM64 CI runners and Apple Silicon development machines so `init -lockfile=readonly` and subsequent commands can verify the installed providers.
 
 Once GitHub supports branch protection for this private repository, get approval to enable the ruleset for `main` and `develop`. Require a PR and the `CI gate` status from GitHub Actions. Block force pushes and deletion and leave the bypass list empty. Introduce the workflows via the branch promotion PR before requiring a check that GitHub has yet to see.
 
