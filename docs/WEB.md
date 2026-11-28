@@ -18,6 +18,8 @@ Submit JSON `{"message":"Hello"}` with 1–4,000 Unicode code points and non-whi
 
 The streaming integration uses AWS's response-streaming invocation URI and `responseTransferMode: STREAM`. `awslambda.HttpResponseStream.from` writes the HTTP metadata and eight-byte delimiter required by API Gateway. See [AWS streaming integration requirements](https://docs.aws.amazon.com/apigateway/latest/developerguide/response-transfer-mode-lambda.html).
 
+The OpenAPI response declares `text/event-stream` without a response model because API Gateway rejects primitive string response models during import. The Lambda still sends the SSE content type and event payloads; Terraform keeps import warnings fatal.
+
 ## Local development and deployment
 
 Run `uv sync --locked` in `backend/` and `npm ci` in `frontend/` and `backend/streaming/`. From the repository root, `bash .github/ci/build.sh` builds ARM64 Python wheels, deterministic Lambda ZIPs, the frontend, and the single OpenAPI template into ignored `artifacts/`. Python 3.11, Node 22, and uv are required. Use `npm run dev` in `frontend/` with a locally provided public runtime config to connect to an approved environment.
@@ -31,5 +33,7 @@ Each branch push starts **Deploy dev**; `main` also starts **Deploy prod**. Both
 ## Observability and verification after deployment
 
 Gateway access logs contain request ID, status, latency, and X-Ray trace ID only. Execution body logging is disabled. Powertools captures neither responses nor errors, and application logs omit request events, identities, tokens, credentials, and conversation content. Lambdas use active X-Ray; streaming logs include only request ID, service name, and duration. CloudWatch alarms cover gateway 4XX/5XX errors, a dedicated access-log metric for HTTP 429 throttles, and each Lambda's errors/throttles. Alarms have no notification destination in this foundation.
+
+The application logging role permits log-group creation and log delivery under `/aws/apigateway/agent-guard-*`, covering dev and prod. It grants `logs:DescribeLogGroups` separately on `*` because that discovery action does not support resource-level permissions. API Gateway requires both actions when configuring account logging; the role and its existing inline policy are updated in place through Terraform.
 
 After an approved deployment, verify direct S3 access is denied, unauthenticated `/me` and streaming calls fail, temporary-password and reset flows work, authorized streaming arrives incrementally through CloudFront, cancellation works, unknown API paths do not return the SPA, and gateway/Lambda X-Ray traces correlate. These require a deployed environment and administrator-created user.

@@ -10,9 +10,9 @@ def test_single_openapi_contract():
     assert len(spec["paths"]) == 3
     assert spec["security"] == [{"Cognito": []}]
     assert spec["paths"]["/api/v1/healthz"]["get"]["security"] == []
-    stream = spec["paths"]["/api/v1/chat/messages/stream"]["post"][
-        "x-amazon-apigateway-integration"
-    ]
+    operation = spec["paths"]["/api/v1/chat/messages/stream"]["post"]
+    assert operation["responses"]["200"]["content"] == {"text/event-stream": {}}
+    stream = operation["x-amazon-apigateway-integration"]
     assert stream["responseTransferMode"] == "STREAM"
     assert stream["uri"].endswith(
         "2021-11-15/functions/${stream_arn}/response-streaming-invocations"

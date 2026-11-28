@@ -77,8 +77,12 @@ resource "aws_iam_role" "gateway_logs" {
 }
 
 resource "aws_iam_role_policy" "gateway_logs" {
-  role   = aws_iam_role.gateway_logs.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Action = ["logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents", "logs:GetLogEvents", "logs:FilterLogEvents"], Resource = "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/agent-guard-*:*" }] })
+  role = aws_iam_role.gateway_logs.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents", "logs:GetLogEvents", "logs:FilterLogEvents"], Resource = "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/agent-guard-*:*" },
+    # DescribeLogGroups does not support resource-level permissions.
+    { Effect = "Allow", Action = ["logs:DescribeLogGroups"], Resource = "*" }
+  ] })
 }
 # API Gateway uses one logging role per account/region; share this across dev/prod.
 resource "aws_api_gateway_account" "logs" {
