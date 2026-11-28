@@ -299,3 +299,6 @@ tfplan-*.binary
 
 # Design tooling caches
 .impeccable/cache/
+
+# Local runner configuration reference
+/.local/runner-config/

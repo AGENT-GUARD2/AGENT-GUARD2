@@ -37,7 +37,7 @@ needs=$(jq -cn --arg changes "$changes" '{
   frontend:{result:"skipped"},backend:{result:"skipped"},
   frontend_scan:{result:"skipped"},backend_scan:{result:"skipped"},
   streaming:{result:"skipped"},streaming_scan:{result:"skipped"},
-  infra:{result:"skipped"},workflow:{result:"success"}
+  infra:{result:"skipped"},infra_scan:{result:"skipped"},workflow:{result:"success"}
 }')
 bash "$helpers/checks.sh" gate <<< "$needs"
 for result in failure cancelled skipped; do
@@ -129,3 +129,12 @@ deploy decrypt "$scratch/encrypted" "$scratch/restored"
 cmp "$scratch/plain" "$scratch/restored"
 TF_PLAN_PASSPHRASE=wrong reject decrypt "$scratch/encrypted" "$scratch/rejected"
 TF_PLAN_PASSPHRASE='' reject encrypt "$scratch/plain" "$scratch/rejected"
+
+infra_needs=$(jq '.route.outputs.changes |= (fromjson | .infra = true | tojson) | .infra.result = "success" | .infra_scan.result = "success"' <<< "$needs")
+bash "$helpers/checks.sh" gate <<< "$infra_needs"
+for result in failure cancelled skipped; do
+  if jq --arg result "$result" '.infra_scan.result = $result' <<< "$infra_needs" | bash "$helpers/checks.sh" gate; then
+    echo "Gate accepted infrastructure scan result: $result" >&2
+    exit 1
+  fi
+done

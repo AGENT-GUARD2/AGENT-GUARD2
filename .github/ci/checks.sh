@@ -47,7 +47,8 @@ changes() (
 gate() {
   jq -e '
     . as $jobs
-    | (($jobs.route.outputs.changes | fromjson) + {route:true, secrets:true}) as $expected
+    | ($jobs.route.outputs.changes | fromjson) as $changes
+    | ($changes + {route:true, secrets:true, infra_scan:$changes.infra}) as $expected
     | ($jobs | keys) == ($expected | keys)
       and all($expected | to_entries[]; $jobs[.key].result == (if .value then "success" else "skipped" end))
   ' >/dev/null

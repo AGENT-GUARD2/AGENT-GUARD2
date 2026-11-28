@@ -3,7 +3,7 @@
 ###############################
 
 terraform {
-  required_version = "~> 1.12.2"
+  required_version = "~> 1.13.5"
   backend "s3" {
     encrypt      = true
     use_lockfile = true

@@ -19,6 +19,7 @@ def test_terraform_jobs_use_preinstalled_runner_tools(workflow, job, python_comm
     assert block is not None
     steps = block.group(1)
     assert "runs-on: terraform-arm64" in steps
+    assert "docker run" not in steps
     assert "terraform version -json" in steps
     assert "setup_terraform" not in steps
     assert "hashicorp/setup-terraform" not in steps

@@ -17,17 +17,25 @@ Changes select whole component suites, rather than individual test files: fronte
 
 ## Component contracts and local checks
 
-Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Other PR checks use `agentguard-isolated`. The runner image needs Git, Bash, jq, curl, Python 3, OpenSSL with PBKDF2 support, and a working Docker daemon. The `terraform-arm64` image supplies Terraform 1.12.2 on PATH. Jobs verify that version and use it directly; they do not download or install Terraform. Terraform jobs assume their environment's AWS role through GitHub OIDC.
+Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Checkov and other Docker-based PR checks use `agentguard-isolated`; the Terraform runner has no Docker access. The runner image needs Git, Bash, jq, curl, Python 3, OpenSSL with PBKDF2 support, and, on `agentguard-isolated` only, a working Docker daemon. The `terraform-arm64` image supplies Terraform 1.13.5 on PATH. Jobs verify that version and use it directly; they do not download or install Terraform. Terraform jobs assume their environment's AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
 | `frontend/` | Node 22, `package.json`, `package-lock.json`, and npm scripts for `lint` and `typecheck`. Include Vitest in the lockfile. | `npm ci`, `npm run lint`, `npm exec --no -- vitest run`, `npm run typecheck` |
 | `backend/` | Python 3.11, uv `pyproject.toml` and `uv.lock`, application code under `src/`, tests under `tests/`, and Bandit, Ruff, pytest and pytest-cov in the dev dependencies. | `uv sync --locked`, `uv run --locked bandit -r src`, `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, `uv run --locked pytest --cov=src --cov-fail-under=85` |
-| `infra/` | Terraform 1.12.2 root, committed `.terraform.lock.hcl`, S3 backend with locking configured, and `environments/dev.tfvars` and `environments/prod.tfvars` with non-secret values. | `terraform fmt -check -recursive`, `terraform init -backend=false -input=false -lockfile=readonly`, `terraform validate`. From the repo root, run `docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 -d /infra --framework terraform --quiet`. |
+| `infra/` | Terraform 1.13.5 root, committed `.terraform.lock.hcl`, S3 backend with locking configured, and `environments/dev.tfvars` and `environments/prod.tfvars` with non-secret values. | `terraform fmt -check -recursive`, `terraform init -backend=false -input=false -lockfile=readonly`, `terraform validate`. From the repo root, run `docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 -d /infra --framework terraform --quiet`. |
 
 Run component commands in their directory. From the repo root, use `RUNNER_TEMP="${TMPDIR:-/tmp}" bash .github/ci/trivy.sh frontend` or substitute `backend`. A component Dockerfile uses its component directory as the build context. For CI changes, run `actionlint` 1.7.7 and `bash .github/ci/self-check.sh`. Gitleaks scans every PR, including secrets removed in later commits. To reproduce it locally on the PR merge commit, use the CI command with the same base and merge SHAs.
 
 When updating Terraform providers, run `terraform -chdir=infra providers lock -platform=linux_arm64 -platform=darwin_arm64` and include the lock file changes. This records package hashes for the Linux ARM64 CI runners and Apple Silicon development machines so `init -lockfile=readonly` and subsequent commands can verify the installed providers.
+
+## Caching
+
+Node runtimes and npm's download cache are restored on Node jobs. npm still performs a clean, lockfile-based install; `--prefer-offline` reuses cached packages and Trivy remains the required dependency vulnerability scan. The Python-only job no longer downloads Node. `setup-uv` installs pinned uv directly, removing the repeated pip installation, and caches downloaded wheels against `uv.lock`. Wheel pruning is disabled so deployment builds retain their prebuilt ARM64 wheels.
+
+Terraform caches only provider packages, keyed by runner OS, architecture, and `.terraform.lock.hcl`; init still verifies the committed lockfile. Plans, state, credentials, build outputs, and `.terraform` backend metadata are not cached. Cache directories live under the job's writable runner directories, not the container root. Node and provider caches are separate for ARM64 and x64. Python is still installed by setup-python; baking Python 3.11 into the images would remove that remaining cold-start cost. Docker images already persist in the usual runner's host Docker daemon.
+
+GitHub caches are branch-scoped. The first run for a key is cold, and feature branches can reuse default-branch caches once that branch has populated them. Cache hits reduce downloads but do not skip installs, integrity checks, or tests.
 
 ## Review and apply in the same run
 
