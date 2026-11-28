@@ -226,7 +226,7 @@ jobs:
           persist-credentials: false
       - run: |
           docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 \
-            -d /infra --framework terraform --quiet
+            -d /infra --framework terraform --config-file /infra/.checkov.yaml --quiet
 
   workflow:
     needs: route
