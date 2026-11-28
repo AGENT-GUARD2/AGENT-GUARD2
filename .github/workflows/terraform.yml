@@ -5,6 +5,9 @@ on:
       target:
         type: string
         required: true
+    secrets:
+      TF_PLAN_PASSPHRASE:
+        required: true
 
 defaults:
   run:
@@ -33,6 +36,10 @@ jobs:
       TARGET: ${{ inputs.target }}
       TF_IN_AUTOMATION: 'true'
     steps:
+      - name: Check plan encryption secret
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: ': "${TF_PLAN_PASSPHRASE:?Set TF_PLAN_PASSPHRASE in this GitHub environment.}"'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -148,6 +155,10 @@ jobs:
       TARGET: ${{ inputs.target }}
       TF_IN_AUTOMATION: 'true'
     steps:
+      - name: Check plan encryption secret
+        env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
+        run: ': "${TF_PLAN_PASSPHRASE:?Set TF_PLAN_PASSPHRASE in this GitHub environment.}"'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

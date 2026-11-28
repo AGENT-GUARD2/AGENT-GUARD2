@@ -15,3 +15,5 @@ jobs:
     uses: ./.github/workflows/terraform.yml
     with:
       target: dev
+    secrets:
+      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}

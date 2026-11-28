@@ -47,7 +47,7 @@ Each apply restores the exact saved plan and build outputs. It verifies the bund
 
 Plan artifacts expire after one day. If expired or stale, rerun all jobs (or start a new deployment run), review the new plan, and approve again. Do not rerun only apply to refresh a plan. The optional manual run is for creating a fresh plan, not for approving one. Old cross-run plans are no longer supported. The optional destroy operation has been removed from the normal deployment workflow.
 
-Saved plans can contain sensitive state. Public Actions artifacts therefore contain an encrypted `bundle.enc`, not the plaintext plan. OpenSSL AES-256-CBC with PBKDF2 encrypts the archive; the checksum passed directly from the plan job is verified before decryption. The existing archive validation also checks every restored file. Keep the encryption secret unchanged while an approval is pending. The summary lists only resource types and action counts; Terraform logs must continue to respect sensitive values.
+Saved plans can contain sensitive state. Public Actions artifacts therefore contain an encrypted `bundle.enc`, not the plaintext plan. OpenSSL AES-256-CBC with PBKDF2 encrypts the archive; the checksum passed directly from the plan job is verified before decryption. The existing archive validation also checks every restored file. The dev/prod callers explicitly pass the encryption secret to the shared workflow, whose environment selects the value. Both jobs verify it is present before setup or downloads. Keep the encryption secret unchanged while an approval is pending. The summary lists only resource types and action counts; Terraform logs must continue to respect sensitive values.
 
 ## GitHub settings required before rollout
 

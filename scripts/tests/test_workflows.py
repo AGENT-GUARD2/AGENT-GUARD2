@@ -24,3 +24,23 @@ def test_terraform_jobs_use_preinstalled_runner_tools(workflow, job, python_comm
     assert "setup_terraform" not in steps
     assert "hashicorp/setup-terraform" not in steps
     assert steps.index("uses: actions/setup-python@v5") < steps.index(python_command)
+
+
+@pytest.mark.parametrize("target", ["dev", "prod"])
+def test_deployment_callers_pass_environment_encryption_secret(target):
+    root = Path(__file__).resolve().parents[2] / ".github/workflows"
+    caller = (root / f"deploy-{target}.yml").read_text()
+    assert (
+        "    secrets:\n      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}"
+        in caller
+    )
+    shared = (root / "terraform.yml").read_text()
+    assert "    secrets:\n      TF_PLAN_PASSPHRASE:\n        required: true" in shared
+    for job in ("plan", "apply"):
+        block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", shared)
+        assert block is not None
+        steps = block.group(1)
+        assert steps.index("Check plan encryption secret") < steps.index(
+            "actions/checkout"
+        )
+        assert "TF_PLAN_PASSPHRASE:?" in steps
