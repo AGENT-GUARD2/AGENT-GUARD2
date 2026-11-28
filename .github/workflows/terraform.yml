@@ -121,6 +121,7 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
+          managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess
       - name: Create Terraform plan
         id: plan
         working-directory: source/infra

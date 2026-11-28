@@ -44,3 +44,15 @@ def test_deployment_callers_pass_environment_encryption_secret(target):
             "actions/checkout"
         )
         assert "TF_PLAN_PASSPHRASE:?" in steps
+
+
+def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/terraform.yml").read_text()
+    for job in ("plan", "apply"):
+        block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
+        assert block is not None
+        steps = block.group(1)
+        assert "role-to-assume: ${{ vars.AWS_ROLE_ARN }}" in steps
+        policy = "managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess"
+        assert (policy in steps) == (job == "plan")
