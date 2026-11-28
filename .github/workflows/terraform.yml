@@ -150,9 +150,11 @@ jobs:
           python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
           bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/bundle.tar" "$RUNNER_TEMP/plan-artifact/bundle.enc"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
-          echo "artifact=terraform-$TARGET-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-          echo "backend=$backend" >> "$GITHUB_OUTPUT"
-          echo "checksum=$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.enc" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          {
+            echo "artifact=terraform-$TARGET-$GITHUB_RUN_ATTEMPT"
+            echo "backend=$backend"
+            echo "checksum=$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.enc" | cut -d ' ' -f 1)"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
           name: terraform-${{ inputs.target }}-${{ github.run_attempt }}
