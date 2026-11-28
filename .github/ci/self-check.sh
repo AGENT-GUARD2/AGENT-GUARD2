@@ -78,14 +78,18 @@ table=$(jq -n '{
 mkdir bin
 export PATH="$scratch/bin:$PATH" GITHUB_REPOSITORY=owner/repo
 
-export GITHUB_REF=refs/heads/main
-cat > bin/gh <<'MOCK'
+export GITHUB_REF=refs/heads/main GH_TOKEN=fixture-token GITHUB_API_URL=https://api.github.com
+cat > bin/curl <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-[[ $1 == api && $2 == --method && $3 == GET ]]
+[[ $1 == --fail && $2 == --silent && $3 == --show-error ]]
+[[ $4 == -H && $5 == 'Authorization: Bearer fixture-token' ]]
+[[ $6 == -H && $7 == 'Accept: application/vnd.github+json' ]]
+[[ $8 == https://api.github.com/repos/owner/repo/environments/dev || $8 == https://api.github.com/repos/owner/repo/environments/prod ]]
+[[ ${fixture_http_failure:-false} != true ]] || exit 22
 printf '%s\n' "${fixture_protection:?}"
 MOCK
-chmod +x bin/gh
+chmod +x bin/curl
 export fixture_protection='{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","reviewers":[{"type":"User"}]}]}'
 deploy() { bash "$helpers/deployment.sh" "$@"; }
 reject() {
@@ -106,6 +110,8 @@ fixture_protection='{"protection_rules":[]}' reject protection dev
 fixture_protection='{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","reviewers":[]}]}' reject protection dev
 fixture_protection='{"can_admins_bypass":true,"protection_rules":[{"type":"required_reviewers","reviewers":[{}]}]}' reject protection dev
 fixture_protection='not-json' reject protection dev
+fixture_http_failure=true reject protection dev
+GH_TOKEN='' reject protection dev
 reject operation destroy
 
 # Streaming manifests select the Node checks and scan without selecting Python.

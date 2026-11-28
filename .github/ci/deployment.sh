@@ -9,7 +9,10 @@ case "${1:-}" in
       prod) [[ ${GITHUB_REF:?} == refs/heads/main ]] || exit 1 ;;
       *) exit 2 ;;
     esac
-    gh api --method GET "repos/${GITHUB_REPOSITORY:?}/environments/$2" |
+    curl --fail --silent --show-error \
+      -H "Authorization: Bearer ${GH_TOKEN:?}" \
+      -H 'Accept: application/vnd.github+json' \
+      "${GITHUB_API_URL:?}/repos/${GITHUB_REPOSITORY:?}/environments/$2" |
       jq -e 'any(.protection_rules[]?;
         .type == "required_reviewers" and (.reviewers | length > 0))
         and .can_admins_bypass == false' >/dev/null || {

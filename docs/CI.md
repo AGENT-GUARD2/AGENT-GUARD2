@@ -17,7 +17,7 @@ Changes select whole component suites, rather than individual test files: fronte
 
 ## Component contracts and local checks
 
-Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Other PR checks use `agentguard-isolated`. The runner image needs Git, Bash, jq, GitHub CLI (`gh`), Python 3, OpenSSL with PBKDF2 support, and a working Docker daemon. Terraform setup downloads the pinned release, verifies its SHA-256 checksum, and extracts it with Python into `RUNNER_TEMP`; it does not require `sudo`, `apt-get`, or `unzip`. Terraform jobs assume their environment's AWS role through GitHub OIDC.
+Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Other PR checks use `agentguard-isolated`. The runner image needs Git, Bash, jq, curl, Python 3, OpenSSL with PBKDF2 support, and a working Docker daemon. Terraform setup downloads the pinned release, verifies its SHA-256 checksum, and extracts it with Python into `RUNNER_TEMP`; it does not require `sudo`, `apt-get`, or `unzip`. Terraform jobs assume their environment's AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
