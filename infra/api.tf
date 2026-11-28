@@ -79,7 +79,16 @@ resource "aws_iam_role" "gateway_logs" {
 resource "aws_iam_role_policy" "gateway_logs" {
   role = aws_iam_role.gateway_logs.id
   policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents", "logs:GetLogEvents", "logs:FilterLogEvents"], Resource = "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/agent-guard-*:*" },
+    {
+      Effect = "Allow"
+      Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents", "logs:GetLogEvents", "logs:FilterLogEvents"]
+      Resource = [
+        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/agent-guard-*",
+        # API Gateway creates this group to validate the account logging role.
+        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/welcome",
+        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/welcome:*"
+      ]
+    },
     # DescribeLogGroups does not support resource-level permissions.
     { Effect = "Allow", Action = ["logs:DescribeLogGroups"], Resource = "*" }
   ] })

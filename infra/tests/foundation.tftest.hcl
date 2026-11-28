@@ -26,12 +26,20 @@ run "dev_security_boundaries" {
   }
   assert {
     condition = (
-      contains(jsondecode(aws_iam_role_policy.gateway_logs.policy).Statement[0].Action, "logs:CreateLogGroup") &&
-      endswith(jsondecode(aws_iam_role_policy.gateway_logs.policy).Statement[0].Resource, ":log-group:/aws/apigateway/agent-guard-*:*") &&
+      toset(jsondecode(aws_iam_role_policy.gateway_logs.policy).Statement[0].Action) == toset([
+        "logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams",
+        "logs:PutLogEvents", "logs:GetLogEvents", "logs:FilterLogEvents"
+      ]) &&
+      jsondecode(aws_iam_role_policy.gateway_logs.policy).Statement[0].Effect == "Allow" &&
+      toset(jsondecode(aws_iam_role_policy.gateway_logs.policy).Statement[0].Resource) == toset([
+        "arn:aws:logs:eu-west-3:000000000000:log-group:/aws/apigateway/agent-guard-*",
+        "arn:aws:logs:eu-west-3:000000000000:log-group:/aws/apigateway/welcome",
+        "arn:aws:logs:eu-west-3:000000000000:log-group:/aws/apigateway/welcome:*"
+      ]) &&
       jsondecode(aws_iam_role_policy.gateway_logs.policy).Statement[1].Action == ["logs:DescribeLogGroups"] &&
       jsondecode(aws_iam_role_policy.gateway_logs.policy).Statement[1].Resource == "*"
     )
-    error_message = "API Gateway needs scoped log-group creation and account-wide log-group discovery."
+    error_message = "Allow API Gateway's welcome setup group and app log groups, including bare group ARNs used by CreateLogGroup."
   }
   assert {
     condition     = aws_s3_bucket_public_access_block.web.block_public_acls && aws_s3_bucket_public_access_block.web.block_public_policy && aws_s3_bucket_public_access_block.web.ignore_public_acls && aws_s3_bucket_public_access_block.web.restrict_public_buckets
