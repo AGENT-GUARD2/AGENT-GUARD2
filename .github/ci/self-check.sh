@@ -26,7 +26,7 @@ bash "$helpers/checks.sh" changes "$base" HEAD |
   jq -e '.frontend and .backend and (.infra or .workflow | not)' >/dev/null
 
 mkdir -p .github/ci
-touch .github/ci/plan-table.jq
+touch .github/ci/deployment.sh
 git add .
 git commit -qm workflow
 changes=$(bash "$helpers/checks.sh" changes HEAD^ HEAD)
@@ -63,17 +63,6 @@ git add .
 git commit -qm image
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
   jq -e '.frontend_scan and (.frontend or .backend or .backend_scan or .workflow or .infra | not)' >/dev/null
-
-table=$(jq -n '{
-  resource_changes: ([
-    ["create"], ["create"], ["update"], ["delete"],
-    ["create","delete"], ["delete","create"], ["no-op"]
-  ] | map({mode:"managed", type:"aws_example",address:"private",change:{actions: .,after:"private"}}))
-}' | jq -r -f "$helpers/plan-table.jq")
-[[ "$table" == *'Create | 2 |'* && "$table" == *'Update | 1 |'* &&
-   "$table" == *'Delete | 1 |'* && "$table" == *'Replace (delete first) | 1 |'* &&
-   "$table" == *'Replace (create first) | 1 |'* && "$table" != *private* ]]
-[[ $(jq -nr -f "$helpers/plan-table.jq") == "No managed resource changes." ]]
 
 mkdir bin
 export PATH="$scratch/bin:$PATH" GITHUB_REPOSITORY=owner/repo

@@ -60,6 +60,25 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           test -f source/infra/.terraform.lock.hcl
           test -f "source/infra/environments/$TARGET.tfvars"
+      - name: Cache tf-summarize archive
+        id: summary_cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tf-summarize/tf-summarize.tar.gz
+          key: tf-summarize-0.3.20-linux-arm64
+      - name: Download tf-summarize
+        if: steps.summary_cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/tf-summarize"
+          curl --fail --silent --show-error --location \
+            https://github.com/dineshba/tf-summarize/releases/download/v0.3.20/tf-summarize_linux_arm64.tar.gz \
+            --output "$RUNNER_TEMP/tf-summarize/tf-summarize.tar.gz"
+      - name: Verify and install tf-summarize
+        working-directory: ${{ runner.temp }}/tf-summarize
+        run: |
+          echo 'c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854  tf-summarize.tar.gz' | sha256sum -c -
+          tar -xzf tf-summarize.tar.gz tf-summarize
+          echo "$PWD" >> "$GITHUB_PATH"
       - name: Cache Node runtime
         uses: actions/cache@v4
         with:
@@ -121,18 +140,18 @@ jobs:
             -out="$plan_dir/plan" ||
             { echo "::error::Terraform plan failed. See the Terraform output above."; exit 1; }
           terraform show -json "$plan_dir/plan" |
-            jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
+            tf-summarize -md > "$plan_dir/table"
+          {
+            printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s**\n\n' "$TARGET" "$SHA"
+            cat "$plan_dir/table"
+            printf '\nReview this plan, then choose **Review deployments** in this run to approve apply. Approval expires with the artifact after one day.\n'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
           bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/bundle.tar" "$RUNNER_TEMP/plan-artifact/bundle.enc"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           echo "artifact=terraform-$TARGET-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "backend=$backend" >> "$GITHUB_OUTPUT"
           echo "checksum=$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.enc" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-          {
-            printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s**\n\n' "$TARGET" "$SHA"
-            cat "$plan_dir/table"
-            printf '\nReview this plan, then choose **Review deployments** in this run to approve apply. Approval expires with the artifact after one day.\n'
-          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: terraform-${{ inputs.target }}-${{ github.run_attempt }}
