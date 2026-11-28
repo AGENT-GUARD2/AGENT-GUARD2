@@ -26,7 +26,7 @@ Terraform 1.12.2 manages separate dev/prod states, defaulting to Paris (`eu-west
 
 API Gateway has one CloudWatch role per account and region. The dev state owns that account setting, and its policy accepts both environments' access log groups. Provision dev before prod in a shared account; do not use this root alongside another owner of that account setting. Cognito deletion protection intentionally prevents accidental removal.
 
-Each branch push runs that branch’s workflow and builds its exact SHA before planning. Manual apply must use the same branch and commit; production remains restricted to `main`. The deployment artifact (`bundle.tar`) contains the saved plan, exact deployment files, and their SHA-256 hashes. Approved apply verifies the bundle hash, validates every member and file hash, and restores those exact files without rebuilding. Source SHA and backend checks and manual approval gates remain required. No local apply, infrastructure mutation, CI dispatch, commit, or push is part of implementation.
+Each branch push starts **Deploy dev**; `main` also starts **Deploy prod**. Both call the shared Terraform workflow, build the exact SHA, and wait for **Review deployments** before applying the saved plan in the same run. The encrypted deployment artifact contains the plan and exact build files; apply verifies the checksum and backend and restores those files without rebuilding. Configure the environment reviewers and encryption secrets described in [CI and deployment](CI.md) before rollout.
 
 ## Observability and verification after deployment
 

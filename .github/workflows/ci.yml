@@ -1,7 +1,6 @@
 name: Pull request CI
 on:
   pull_request:
-    branches: [develop, main]
     types: [opened, synchronize, reopened, edited]
 
 defaults:
@@ -18,7 +17,7 @@ concurrency:
 jobs:
   route:
     if: github.event.action != 'edited' || github.event.changes.base
-    name: Branch routing and changed paths
+    name: Changed paths
     runs-on: agentguard-isolated
     outputs:
       changes: ${{ steps.paths.outputs.changes }}
@@ -31,15 +30,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-          BASE_BRANCH: ${{ github.base_ref }}
-          HEAD_BRANCH: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
-          case "$BASE_BRANCH:$HEAD_BRANCH" in
-            main:develop|develop:feature/?*) ;;
-            *) echo "Open feature PRs into develop and promote develop into main."; exit 1 ;;
-          esac
           changes=$(bash .github/ci/checks.sh changes "$BASE" "$HEAD")
           echo "changes=$changes" >> "$GITHUB_OUTPUT"
 

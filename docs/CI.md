@@ -1,36 +1,23 @@
 # CI and deployment
 
-Use `feature/*` branches for work. Open a PR into `develop` for integration, then promote `develop` to `main` through a PR. Pushing to any branch starts the Terraform deployment workflow. Every branch can deploy to dev, and `main` can also deploy to production.
+## Workflows
 
-## Pull request workflow
+| Workflow | Trigger | Purpose |
+| --- | --- | --- |
+| Pull request CI (`ci.yml`) | PR opened, updated, reopened, or retargeted, into any branch | Run checks for changed components and report `CI gate`. |
+| Deploy dev (`deploy-dev.yml`) | Push to any branch, including `main`; optional manual run | Plan dev, then wait for manual approval in the same run. |
+| Deploy prod (`deploy-prod.yml`) | Push to `main`; optional manual run on `main` | Plan prod, then wait for manual approval in the same run. |
+| Terraform deployment (`terraform.yml`) | Called by either deployment workflow | Shared build, saved plan, and protected apply jobs. |
 
-```mermaid
-flowchart TD
-    Feature["feature/* → develop PR"] --> CI["Pull request CI · custom runners"]
-    Promote["develop → main PR"] --> CI
-    CI --> Route["Validate branch routing and detect changed paths"]
-    CI --> Secrets["Gitleaks · every PR"]
-    Route -->|frontend changes| Frontend["Frontend · Trivy, lint, Vitest, type-check"]
-    Route -->|backend changes| Backend["Backend · Trivy, Bandit, Ruff, pytest, 85% coverage"]
-    Route -->|infra changes| Infra["Terraform · format, validate, Checkov"]
-    Route -->|shared CI changes| Workflow["Workflow lint and self-checks"]
-    Route --> Gate{"CI gate"}
-    Secrets --> Gate
-    Frontend --> Gate
-    Backend --> Gate
-    Infra --> Gate
-    Workflow --> Gate
-    Gate -->|Applicable checks pass| Green["CI requirement satisfied"]
-    Gate -->|Any required check fails| Failure["Merge blocked when branch protection is active"]
-```
+There is no required branch naming or promotion sequence. Fork PRs are rejected by the routing job because checks use the repository's custom runners. A title or body edit skips checks and preserves the existing gate. No test or lint suite runs on push: deployment builds and Terraform plans are separate from PR validation.
 
-Opening, reopening, updating or retargeting a PR checks its changed paths. A title or body edit skips the runner jobs and leaves the existing CI gate in place. Gitleaks and the gate cover documentation changes too.
+Changes select whole component suites, rather than individual test files: frontend, Python backend, Node streaming backend, or infrastructure. This preserves integration testing and the 85% coverage requirement across all Python application code. Documentation-only changes skip component suites. Renames and deletions select both affected components. Dependency changes select Trivy; Docker build-context changes select image scans. CI files select workflow lint and helper self-checks. Gitleaks scans the PR commit range, including secrets removed in later commits.
 
-Component changes select their own suite. Component README.md and CHANGELOG.md files at the component root and Markdown guides under its docs directory skip component tests. Dockerfile and .dockerignore edits select the affected image scan. Trivy runs for the affected dependency manifests and lockfiles, or for changes anywhere in a component with a Dockerfile because those files are in its build context. Editing the Trivy helper selects scanners for existing components. Workflow and CI helper changes select workflow validation.
+`CI gate` always evaluates every applicable job. Failure, cancellation, or an unexpected skip fails the gate; unrelated skipped suites are accepted. Require this single check in branch rules instead of requiring the conditional component jobs.
 
 ## Component contracts and local checks
 
-Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Other PR checks use `agentguard-isolated`. The runner image needs Git, Bash, jq, GitHub CLI (`gh`), Python 3, and a working Docker daemon. Terraform setup downloads the pinned release, verifies its SHA-256 checksum, and extracts it with Python into `RUNNER_TEMP`; it does not require `sudo`, `apt-get`, or `unzip`. Terraform jobs assume their environment's AWS role through GitHub OIDC.
+Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Other PR checks use `agentguard-isolated`. The runner image needs Git, Bash, jq, GitHub CLI (`gh`), Python 3, OpenSSL with PBKDF2 support, and a working Docker daemon. Terraform setup downloads the pinned release, verifies its SHA-256 checksum, and extracts it with Python into `RUNNER_TEMP`; it does not require `sudo`, `apt-get`, or `unzip`. Terraform jobs assume their environment's AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
@@ -42,29 +29,38 @@ Run component commands in their directory. From the repo root, use `RUNNER_TEMP=
 
 When updating Terraform providers, run `terraform -chdir=infra providers lock -platform=linux_arm64 -platform=darwin_arm64` and include the lock file changes. This records package hashes for the Linux ARM64 CI runners and Apple Silicon development machines so `init -lockfile=readonly` and subsequent commands can verify the installed providers.
 
-Once GitHub supports branch protection for this private repository, get approval to enable the ruleset for `main` and `develop`. Require a PR and the `CI gate` status from GitHub Actions. Block force pushes and deletion and leave the bypass list empty. Introduce the workflows via the branch promotion PR before requiring a check that GitHub has yet to see.
+## Review and apply in the same run
 
-## Automatic Terraform plans and manual apply
+1. Push a branch. Open its **Deploy dev** run; `main` also starts a separate **Deploy prod** run.
+2. Read the plan summary and Terraform plan output for the exact commit and environment.
+3. Choose **Review deployments**, select the intended environment, and approve it. The waiting apply job resumes in that run. No run ID or second dispatch is needed.
 
-Every branch push starts **Terraform** directly from the pushed branch, using that branch’s workflow definition and exact commit. All branches generate a dev plan; `main` also generates a production plan. Runs appear under their triggering branch in Actions. An open PR continues to run its separate CI checks. The former source-push/workflow-run handoff is removed.
+Each apply restores the exact saved plan and build outputs. It verifies the bundle checksum and backend identity before decrypting and restoring files; it never rebuilds. Plan and apply use the same commit. Terraform rejects a plan whose state has become stale. Apply jobs serialize per environment and never cancel an apply already running. Approval does not reserve the environment: competing branch plans may become stale after another apply.
 
-Terraform init, plan, and apply stream their output directly to the Actions step logs, including failures. Terraform show errors are logged too; its JSON output feeds the resource summary. Temporary plan files are cleaned up after the step without deleting diagnostic logs.
+Plan artifacts expire after one day. If expired or stale, rerun all jobs (or start a new deployment run), review the new plan, and approve again. Do not rerun only apply to refresh a plan. The optional manual run is for creating a fresh plan, not for approving one. Old cross-run plans are no longer supported. The optional destroy operation has been removed from the normal deployment workflow.
 
-Review the resource table in the plan summary. To approve the saved plan, run the command in that summary or dispatch **Terraform** from the same branch with operation `apply`, the target environment, and the **Terraform plan run ID**. The dispatch must use the same commit as the plan; if the branch has moved, generate and review a fresh plan. Each environment has its own deployment artifact, which expires after one day. Production approvals require `main` and verify its history. To refresh expired plans, rerun all jobs in the automatic planning run. Plans from the former `workflow_run` handoff must be regenerated. Manual dispatch requires the workflow to be registered on the default branch, but `--ref` selects the branch version to execute; see [GitHub’s manual workflow guidance](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+Saved plans can contain sensitive state. Public Actions artifacts therefore contain an encrypted `bundle.enc`, not the plaintext plan. OpenSSL AES-256-CBC with PBKDF2 encrypts the archive; the checksum passed directly from the plan job is verified before decryption. The existing archive validation also checks every restored file. Keep the encryption secret unchanged while an approval is pending. The summary lists only resource types and action counts; Terraform logs must continue to respect sensitive values.
 
-### Optional destroy
+## GitHub settings required before rollout
 
-Setting the GitHub Actions repository variable `ENABLE_TERRAFORM_DESTROY` to `true` adds an automatic destroy plan for each eligible environment. Review its deletion table and manually dispatch `destroy` to apply it. Clearing the variable blocks subsequent destroy approvals. Ordinary apply accepts only the regular plan.
+These settings require explicit approval before making remote changes. The repository is now public, so native deployment reviewers and branch rules are available. See [GitHub environment protection](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
 
-Configure `dev-plan` and `dev` to allow the repository branches trusted to plan and deploy to dev. Keep `prod-plan` and `prod` restricted to `main`. Preserve required reviewers on apply environments. Environment branch policies that allow only `main` will block feature-branch runs even with the corrected workflow. These remote settings require separate explicit approval to change. Set `AWS_ROLE_ARN`, `AWS_REGION`, and `TF_STATE_BUCKET` in each. Use an existing S3 state bucket. Plan and apply for the same environment must target the same state location. The key is `dev/terraform.tfstate` or `prod/terraform.tfstate`. Restrict each AWS OIDC role to its repository and GitHub environment. Plan roles can read state and managed resources. Apply roles can update only their environment, including its state and lock.
+| Environment | Allowed branches | Required reviewer | Administrator bypass |
+| --- | --- | --- | --- |
+| `dev-plan` | All branches | None | Not applicable |
+| `dev` | All branches | A designated maintainer | Disabled |
+| `prod-plan` | Only the branch `main` | None | Not applicable |
+| `prod` | Only the branch `main` | A designated maintainer | Disabled |
 
-As components land, use Terraform content hashes and provider resources for files already present on the runner. Build compiled assets from the selected SHA before planning, and extend the plan artifact to include the exact local files needed on apply, with verified hashes. Add a separate manual artifact preparation workflow only when the runtime requires remote artifacts. Publish images to a Terraform-managed ECR repository by digest or file bundles to a Terraform-managed private, versioned S3 bucket by object version and checksum. Pass that immutable reference into the deployment plan. Provision storage first through an approved Terraform plan and apply.
+Allow the triggering maintainer to approve their own deployment if solo operation is needed. Approval is still an explicit manual action. The plan job refuses to proceed unless the apply environment has at least one required reviewer and administrator bypass is disabled. Production is also checked in both the caller and shared workflow. Enforce the `main` restriction in both production environment policies so branch edits cannot bypass it.
 
-## Web foundation additions
+Set `AWS_ROLE_ARN`, `AWS_REGION`, and `TF_STATE_BUCKET` in each environment. Preserve separate read-only plan and write-capable apply roles and their environment-bound OIDC trusts. Plan/apply for each target must share the backend bucket, region, and state key (`dev/terraform.tfstate` or `prod/terraform.tfstate`). Configure a strong random `TF_PLAN_PASSPHRASE` environment secret with the same value in `dev-plan` and `dev`, and a separate value shared by `prod-plan` and `prod`. Production roles and variables must exist before production plans can succeed.
 
-The `backend/streaming/` Node 22 package has separate required `streaming` and `streaming_scan` jobs. Run `npm ci`, `npm run lint`, and `npm test` in that directory. Frontend checks now also run the production build. Python CI checks the deployment helpers under `scripts/` alongside the application suite. The coverage gate still measures all code under `backend/src/` at 85% or higher.
+Create an active branch ruleset for `main` and `develop`: require pull requests and the GitHub Actions `CI gate` check, require branches to be up to date, block force pushes and deletion, and use no bypass actors. No extra PR reviewer count is required by this design. Add any other integration branch to the ruleset before relying on merge protection there. Introduce the workflow through a reviewed PR and verify the check name before enforcing it.
 
-Run `bash .github/ci/build.sh` from the repository root before local Terraform validation. The same helper builds the selected source SHA on the plan runner. `scripts/artifacts.py` packages the saved plan with the exact deployment inputs and SHA-256 hashes inside `bundle.tar`; apply restores and verifies those files without rebuilding. Artifacts have no additional application encryption and expire after one day. Age keys are no longer required. Generate a fresh plan after this workflow change; older encrypted artifacts cannot be applied by this workflow. See [the web foundation guide](WEB.md) for architecture and operational prerequisites.
+## Local validation
+
+Run `bash .github/ci/self-check.sh`, Actionlint 1.7.7, and `backend/.venv/bin/python -m pytest scripts/tests` after CI changes. The self-check covers changed-path routing, failure propagation, production branch restrictions, missing approval gates, administrator bypass, encryption round trips, and wrong or missing keys. Run the component commands above when those components change. No CI dispatch, commit, push, or apply is implied by local validation.
 
 ## Dev runner permissions
 

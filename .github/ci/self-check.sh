@@ -78,37 +78,15 @@ table=$(jq -n '{
 mkdir bin
 export PATH="$scratch/bin:$PATH" GITHUB_REPOSITORY=owner/repo
 
-export fixture_sha=1111111111111111111111111111111111111111
-export fixture_branch=main fixture_event=push fixture_ancestry=identical
-export fixture_environment=prod
-export APPROVAL_SHA=$fixture_sha APPROVAL_BRANCH=$fixture_branch
+export GITHUB_REF=refs/heads/main
 cat > bin/gh <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == run && $2 == download && $3 == 200 && $7 == "terraform-${fixture_operation:-plan}-$fixture_environment-1" ]]; then
-  mkdir -p "${9}"
-  echo bundle > "${9}/bundle.tar"
-  hash=$(sha256sum "${9}/bundle.tar" | cut -d ' ' -f 1)
-  jq -n --arg sha "$fixture_sha" --arg hash "$hash" --arg env "$fixture_environment" \
-    --arg branch "$fixture_branch" --arg operation "${fixture_operation:-plan}" --arg run "${fixture_manifest_run:-200}" \
-    '{$sha,branch:$branch,operation:$operation,environment:$env,push_run:$run,checksum:$hash,backend:$hash}' > "${9}/manifest.json"
-  if [[ ${fixture_corrupt:-false} == true ]]; then echo altered >> "${9}/bundle.tar"; fi
-  exit
-fi
-case "$4" in
-  */actions/workflows/terraform.yml) echo '{"id":2}' ;;
-  */actions/runs/200)
-    jq -n --arg branch "$fixture_branch" --arg event "$fixture_event" --arg sha "$fixture_sha" \
-      --arg repo "${fixture_repo:-owner/repo}" --arg conclusion "${fixture_conclusion:-success}" \
-      --argjson workflow "${fixture_workflow:-2}" \
-      '{workflow_id:$workflow,$event,$conclusion,head_repository:{full_name:$repo},
-        head_branch:$branch,head_sha:$sha,run_attempt:1}' ;;
-  */git/ref/heads/main) jq -n --arg sha "$fixture_sha" '{object:{$sha}}' ;;
-  */compare/*) jq -n --arg status "$fixture_ancestry" '{$status}' ;;
-  *) exit 1 ;;
-esac
+[[ $1 == api && $2 == --method && $3 == GET ]]
+printf '%s\n' "${fixture_protection:?}"
 MOCK
 chmod +x bin/gh
+export fixture_protection='{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","reviewers":[{"type":"User"}]}]}'
 deploy() { bash "$helpers/deployment.sh" "$@"; }
 reject() {
   if deploy "$@" >/dev/null 2>&1; then
@@ -116,39 +94,19 @@ reject() {
     exit 1
   fi
 }
-for fixture_branch in topic/nested/example develop main; do
-  APPROVAL_BRANCH=$fixture_branch fixture_environment=dev \
-    deploy plan 200 dev "$scratch/download" apply | grep -qx "sha=$fixture_sha"
-  if [[ "$fixture_branch" != main ]]; then
-    APPROVAL_BRANCH=$fixture_branch reject plan 200 prod "$scratch/download" apply
+for GITHUB_REF in refs/heads/topic/nested/example refs/heads/develop refs/heads/main; do
+  deploy protection dev
+  if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+    reject protection prod
   fi
 done
-deploy plan 200 prod "$scratch/download" apply | grep -qx "sha=$fixture_sha"
-reject plan 200 dev "$scratch/download" apply
-APPROVAL_BRANCH=feature/other reject plan 200 prod "$scratch/download" apply
-APPROVAL_SHA=2222222222222222222222222222222222222222 reject plan 200 prod "$scratch/download" apply
-fixture_ancestry=diverged reject plan 200 prod "$scratch/download" apply
-fixture_event=pull_request reject plan 200 prod "$scratch/download" apply
-fixture_event=workflow_run reject plan 200 prod "$scratch/download" apply
-fixture_event=workflow_dispatch reject plan 200 prod "$scratch/download" apply
-fixture_repo=other/repo reject plan 200 prod "$scratch/download" apply
-fixture_workflow=99 reject plan 200 prod "$scratch/download" apply
-fixture_conclusion=failure reject plan 200 prod "$scratch/download" apply
-fixture_manifest_run=100 reject plan 200 prod "$scratch/download" apply
-fixture_corrupt=true reject plan 200 prod "$scratch/download" apply
-reject plan invalid prod "$scratch/download" apply
-reject plan 200 invalid "$scratch/download" apply
-
-reject operation plan
-reject operation plan-destroy
-ENABLE_DESTROY='' reject operation destroy
-ENABLE_DESTROY=false reject operation destroy
-ENABLE_DESTROY=true deploy operation destroy
-reject plan 200 prod "$scratch/download" destroy
-fixture_operation=plan-destroy reject plan 200 prod "$scratch/download" apply
-fixture_operation=plan-destroy deploy plan 200 prod "$scratch/download" destroy | grep -qx "sha=$fixture_sha"
-fixture_operation=plan-destroy fixture_branch=feature/example APPROVAL_BRANCH=feature/example \
-  reject plan 200 prod "$scratch/download" destroy
+deploy protection prod
+reject protection invalid
+fixture_protection='{"protection_rules":[]}' reject protection dev
+fixture_protection='{"can_admins_bypass":false,"protection_rules":[{"type":"required_reviewers","reviewers":[]}]}' reject protection dev
+fixture_protection='{"can_admins_bypass":true,"protection_rules":[{"type":"required_reviewers","reviewers":[{}]}]}' reject protection dev
+fixture_protection='not-json' reject protection dev
+reject operation destroy
 
 # Streaming manifests select the Node checks and scan without selecting Python.
 touch backend/streaming/package-lock.json
@@ -156,3 +114,12 @@ git add .
 git commit -qm streaming
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
   jq -e '.streaming and .streaming_scan and (.backend or .backend_scan | not)' >/dev/null
+
+# Ciphertext is checked against the trusted plan-job checksum before decryption.
+export TF_PLAN_PASSPHRASE=ci-fixture-only
+printf 'fixture bundle' > "$scratch/plain"
+deploy encrypt "$scratch/plain" "$scratch/encrypted"
+deploy decrypt "$scratch/encrypted" "$scratch/restored"
+cmp "$scratch/plain" "$scratch/restored"
+TF_PLAN_PASSPHRASE=wrong reject decrypt "$scratch/encrypted" "$scratch/rejected"
+TF_PLAN_PASSPHRASE='' reject encrypt "$scratch/plain" "$scratch/rejected"

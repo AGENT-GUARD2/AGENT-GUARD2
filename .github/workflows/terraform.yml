@@ -1,22 +1,11 @@
-name: Terraform
+name: Terraform deployment
 on:
-  push:
-    branches: ['**']
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      operation:
-        description: Operation to approve (defaults to apply)
+      target:
         type: string
         required: true
-        default: apply
-      plan_run_id:
-        description: Automatic plan run ID
-        type: string
-        required: true
-      environment:
-        type: choice
-        options: [dev, prod]
-        required: true
+
 defaults:
   run:
     shell: bash
@@ -26,80 +15,34 @@ permissions:
   actions: read
 
 jobs:
-  prepare:
-    if: github.event_name == 'push' && !github.event.deleted
-    runs-on: terraform-arm64
-    outputs:
-      targets: ${{ steps.source.outputs.targets }}
-      sha: ${{ steps.source.outputs.sha }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - id: source
-        env:
-          SHA: ${{ github.sha }}
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          targets='["dev"]'
-          if [[ "$BRANCH" == main ]]; then targets='["dev","prod"]'; fi
-          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          echo "targets=$targets" >> "$GITHUB_OUTPUT"
-
-  authorize:
-    if: >-
-      github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/heads/') &&
-      (inputs.environment == 'dev' || (inputs.environment == 'prod' && github.ref == 'refs/heads/main'))
-    runs-on: terraform-arm64
-    outputs:
-      sha: ${{ steps.source.outputs.sha }}
-      artifact: ${{ steps.source.outputs.artifact }}
-      checksum: ${{ steps.source.outputs.checksum }}
-      backend: ${{ steps.source.outputs.backend }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ENABLE_DESTROY: ${{ vars.ENABLE_TERRAFORM_DESTROY }}
-          OPERATION: ${{ inputs.operation }}
-          TARGET: ${{ inputs.environment }}
-          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
-          APPROVAL_SHA: ${{ github.sha }}
-          APPROVAL_BRANCH: ${{ github.ref_name }}
-        run: |
-          bash .github/ci/deployment.sh operation "$OPERATION"
-          bash .github/ci/deployment.sh plan "$PLAN_RUN_ID" "$TARGET" "$RUNNER_TEMP/plan" "$OPERATION" >> "$GITHUB_OUTPUT"
-
   plan:
-    needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        target: ${{ fromJSON(needs.prepare.outputs.targets) }}
-        operation: ${{ fromJSON(vars.ENABLE_TERRAFORM_DESTROY == 'true' && '["plan","plan-destroy"]' || '["plan"]') }}
-    name: ${{ matrix.operation }} (${{ matrix.target }})
+    if: >-
+      startsWith(github.ref, 'refs/heads/') &&
+      (inputs.target == 'dev' || (inputs.target == 'prod' && github.ref == 'refs/heads/main'))
+    outputs:
+      artifact: ${{ steps.plan.outputs.artifact }}
+      checksum: ${{ steps.plan.outputs.checksum }}
+      backend: ${{ steps.plan.outputs.backend }}
     runs-on: terraform-arm64
-    environment: ${{ format('{0}-plan', matrix.target) }}
+    environment: ${{ format('{0}-plan', inputs.target) }}
     permissions:
       contents: read
       actions: read
       id-token: write
     env:
-      TARGET: ${{ matrix.target }}
-      OPERATION: ${{ matrix.operation }}
-      PUSH_RUN_ID: ${{ github.run_id }}
-      BRANCH: ${{ github.ref_name }}
+      TARGET: ${{ inputs.target }}
       TF_IN_AUTOMATION: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Require manual deployment protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/ci/deployment.sh protection "$TARGET"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
+          ref: ${{ github.sha }}
           path: source
           persist-credentials: false
       - env:
@@ -129,9 +72,11 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
       - name: Create Terraform plan
+        id: plan
         working-directory: source/infra
         env:
-          SHA: ${{ needs.prepare.outputs.sha }}
+          SHA: ${{ github.sha }}
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
           plan_dir=$(mktemp -d)
@@ -141,70 +86,64 @@ jobs:
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
-          flags=()
-          if [[ "$OPERATION" == plan-destroy ]]; then flags+=(-destroy); fi
-          terraform plan "${flags[@]}" -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
+          terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
             -out="$plan_dir/plan" ||
             { echo "::error::Terraform plan failed. See the Terraform output above."; exit 1; }
           terraform show -json "$plan_dir/plan" |
             jq -r -f "$GITHUB_WORKSPACE/.github/ci/plan-table.jq" > "$plan_dir/table"
-          python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$RUNNER_TEMP/plan-artifact/bundle.tar"
+          python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
+          bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/bundle.tar" "$RUNNER_TEMP/plan-artifact/bundle.enc"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
-          jq -n --arg operation "$OPERATION" --arg backend "$backend" --arg environment "$TARGET" --arg push_run "$PUSH_RUN_ID" --arg sha "$SHA" --arg branch "$BRANCH" \
-            --arg checksum "$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.tar" | cut -d ' ' -f 1)" \
-            '{operation: $operation, environment: $environment, push_run: $push_run, sha: $sha, branch: $branch, checksum: $checksum, backend: $backend}' \
-            > "$RUNNER_TEMP/plan-artifact/manifest.json"
+          echo "artifact=terraform-$TARGET-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "checksum=$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.enc" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           {
-            printf '### Terraform %s\n\nEnvironment **%s** · Commit **%s** · Run **%s**\n\n' \
-              "$OPERATION" "$TARGET" "$SHA" "$GITHUB_RUN_ID"
+            printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s**\n\n' "$TARGET" "$SHA"
             cat "$plan_dir/table"
-            approval=apply
-            if [[ "$OPERATION" == plan-destroy ]]; then approval=destroy; fi
-            printf '\nAfter review, manually run:\n\n~~~sh\ngh workflow run terraform.yml --repo %q --ref %q -f operation=%s -f environment=%s -f plan_run_id=%s\n~~~\n' "$GITHUB_REPOSITORY" "$BRANCH" "$approval" "$TARGET" "$GITHUB_RUN_ID"
+            printf '\nReview this plan, then choose **Review deployments** in this run to approve apply. Approval expires with the artifact after one day.\n'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: terraform-${{ matrix.operation }}-${{ matrix.target }}-${{ github.run_attempt }}
+          name: terraform-${{ inputs.target }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/plan-artifact/
           retention-days: 1
           if-no-files-found: error
 
   apply:
+    needs: plan
     concurrency:
-      group: terraform-${{ inputs.environment }}
+      group: terraform-${{ inputs.target }}
       cancel-in-progress: false
-    needs: authorize
-    name: ${{ inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true' && 'Destroy' || 'Apply' }}
-    if: github.run_attempt == 1 && (inputs.operation == 'apply' || (inputs.operation == 'destroy' && vars.ENABLE_TERRAFORM_DESTROY == 'true'))
     runs-on: terraform-arm64
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.target }}
     permissions:
       contents: read
       actions: read
       id-token: write
     env:
-      TARGET: ${{ inputs.environment }}
+      TARGET: ${{ inputs.target }}
       TF_IN_AUTOMATION: 'true'
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
-          ARTIFACT: ${{ needs.authorize.outputs.artifact }}
-          CHECKSUM: ${{ needs.authorize.outputs.checksum }}
-          EXPECTED_BACKEND: ${{ needs.authorize.outputs.backend }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.plan.outputs.artifact }}
+          path: ${{ runner.temp }}/plan-artifact
+      - name: Verify approved bundle and backend
+        env:
+          CHECKSUM: ${{ needs.plan.outputs.checksum }}
+          EXPECTED_BACKEND: ${{ needs.plan.outputs.backend }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           REGION: ${{ vars.AWS_REGION }}
         run: |
           backend=$(printf '%s\n' "${BUCKET:?}" "${REGION:?}" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           test "$backend" = "$EXPECTED_BACKEND"
-          gh run download "$PLAN_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$ARTIFACT" --dir "$RUNNER_TEMP/plan-artifact"
-          test "$CHECKSUM" = "$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.tar" | cut -d ' ' -f 1)"
+          test "$CHECKSUM" = "$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.enc" | cut -d ' ' -f 1)"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.authorize.outputs.sha }}
+          ref: ${{ github.sha }}
           path: source
           persist-credentials: false
       - uses: actions/setup-python@v5
@@ -212,13 +151,16 @@ jobs:
           python-version: '3.11'
       - name: Restore approved deployment
         env:
+          TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
           ROLE: ${{ vars.AWS_ROLE_ARN }}
           REGION: ${{ vars.AWS_REGION }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
-          python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$RUNNER_TEMP/plan-artifact/bundle.tar"
-          rm -f "$RUNNER_TEMP/plan-artifact/bundle.tar"
+          bundle=$(mktemp)
+          trap 'rm -f "$bundle"' EXIT
+          bash .github/ci/deployment.sh decrypt "$RUNNER_TEMP/plan-artifact/bundle.enc" "$bundle"
+          python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$bundle"
       - name: Install Terraform
         run: python3 scripts/setup_terraform.py
       - uses: aws-actions/configure-aws-credentials@v4
