@@ -59,8 +59,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Terraform
-        run: python3 scripts/setup_terraform.py
+      - name: Check runner Terraform
+        run: terraform version -json | jq -e '.terraform_version == "1.12.2"'
       - name: Build selected deployment source
         working-directory: source
         run: |
@@ -161,8 +161,8 @@ jobs:
           trap 'rm -f "$bundle"' EXIT
           bash .github/ci/deployment.sh decrypt "$RUNNER_TEMP/plan-artifact/bundle.enc" "$bundle"
           python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$bundle"
-      - name: Install Terraform
-        run: python3 scripts/setup_terraform.py
+      - name: Check runner Terraform
+        run: terraform version -json | jq -e '.terraform_version == "1.12.2"'
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}

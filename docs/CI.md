@@ -17,7 +17,7 @@ Changes select whole component suites, rather than individual test files: fronte
 
 ## Component contracts and local checks
 
-Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Other PR checks use `agentguard-isolated`. The runner image needs Git, Bash, jq, curl, Python 3, OpenSSL with PBKDF2 support, and a working Docker daemon. Terraform setup downloads the pinned release, verifies its SHA-256 checksum, and extracts it with Python into `RUNNER_TEMP`; it does not require `sudo`, `apt-get`, or `unzip`. Terraform jobs assume their environment's AWS role through GitHub OIDC.
+Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Other PR checks use `agentguard-isolated`. The runner image needs Git, Bash, jq, curl, Python 3, OpenSSL with PBKDF2 support, and a working Docker daemon. The `terraform-arm64` image supplies Terraform 1.12.2 on PATH. Jobs verify that version and use it directly; they do not download or install Terraform. Terraform jobs assume their environment's AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
@@ -48,11 +48,11 @@ These settings require explicit approval before making remote changes. The repos
 | Environment | Allowed branches | Required reviewer | Administrator bypass |
 | --- | --- | --- | --- |
 | `dev-plan` | All branches | None | Not applicable |
-| `dev` | All branches | A designated maintainer | Disabled |
+| `dev` | All branches | Any one listed collaborator | Disabled |
 | `prod-plan` | Only the branch `main` | None | Not applicable |
-| `prod` | Only the branch `main` | A designated maintainer | Disabled |
+| `prod` | Only the branch `main` | Any one listed collaborator | Disabled |
 
-Allow the triggering maintainer to approve their own deployment if solo operation is needed. Approval is still an explicit manual action. The plan job refuses to proceed unless the apply environment has at least one required reviewer and administrator bypass is disabled. Production is also checked in both the caller and shared workflow. Enforce the `main` restriction in both production environment policies so branch edits cannot bypass it.
+Both apply environments list all six current repository collaborators as eligible reviewers. Any one may approve, and self-approval is allowed. Update both reviewer lists when collaborators change; GitHub accepts at most six users or teams, so use a repository-access team if the group grows. Approval is still an explicit manual action. The plan job refuses to proceed unless the apply environment has at least one required reviewer and administrator bypass is disabled. Production is also checked in both the caller and shared workflow. Enforce the `main` restriction in both production environment policies so branch edits cannot bypass it.
 
 Set `AWS_ROLE_ARN`, `AWS_REGION`, and `TF_STATE_BUCKET` in each environment. Preserve separate read-only plan and write-capable apply roles and their environment-bound OIDC trusts. Plan/apply for each target must share the backend bucket, region, and state key (`dev/terraform.tfstate` or `prod/terraform.tfstate`). Configure a strong random `TF_PLAN_PASSPHRASE` environment secret with the same value in `dev-plan` and `dev`, and a separate value shared by `prod-plan` and `prod`. Production roles and variables must exist before production plans can succeed.
 
