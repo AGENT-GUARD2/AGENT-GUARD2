@@ -64,17 +64,17 @@ jobs:
         id: summary_cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/tf-summarize/tf-summarize.tar.gz
+          path: .ci-cache/tf-summarize/tf-summarize.tar.gz
           key: tf-summarize-0.3.20-linux-arm64
       - name: Download tf-summarize
         if: steps.summary_cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p "$RUNNER_TEMP/tf-summarize"
+          mkdir -p ".ci-cache/tf-summarize"
           curl --fail --silent --show-error --location \
             https://github.com/dineshba/tf-summarize/releases/download/v0.3.20/tf-summarize_linux_arm64.tar.gz \
-            --output "$RUNNER_TEMP/tf-summarize/tf-summarize.tar.gz"
+            --output ".ci-cache/tf-summarize/tf-summarize.tar.gz"
       - name: Verify and install tf-summarize
-        working-directory: ${{ runner.temp }}/tf-summarize
+        working-directory: .ci-cache/tf-summarize
         run: |
           echo 'c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854  tf-summarize.tar.gz' | sha256sum -c -
           tar -xzf tf-summarize.tar.gz tf-summarize
@@ -95,11 +95,11 @@ jobs:
           python-version: '3.11'
       - name: Prepare Terraform provider cache
         run: |
-          mkdir -p "$RUNNER_TEMP/terraform-plugins"
-          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugins" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/.ci-cache/terraform-plugins"
+          echo "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/terraform-plugins
+          path: .ci-cache/terraform-plugins
           key: terraform-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/infra/.terraform.lock.hcl') }}
       - name: Check runner Terraform
         run: terraform version -json | jq -e '.terraform_version == "1.13.5"'
@@ -229,11 +229,11 @@ jobs:
           python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$bundle"
       - name: Prepare Terraform provider cache
         run: |
-          mkdir -p "$RUNNER_TEMP/terraform-plugins"
-          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugins" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/.ci-cache/terraform-plugins"
+          echo "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/terraform-plugins
+          path: .ci-cache/terraform-plugins
           key: terraform-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/infra/.terraform.lock.hcl') }}
       - name: Check runner Terraform
         run: terraform version -json | jq -e '.terraform_version == "1.13.5"'

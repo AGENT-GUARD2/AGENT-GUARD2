@@ -33,6 +33,8 @@ def test_terraform_jobs_use_preinstalled_runner_tools(workflow, job, python_comm
     assert "setup_terraform" not in steps
     assert "hashicorp/setup-terraform" not in steps
     assert steps.index("uses: actions/setup-python@v5") < steps.index(python_command)
+    assert "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" in steps
+    assert "path: .ci-cache/terraform-plugins" in steps
 
 
 @pytest.mark.parametrize("target", ["dev", "prod"])
