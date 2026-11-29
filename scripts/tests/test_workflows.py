@@ -4,6 +4,15 @@ from pathlib import Path
 import pytest
 
 
+def test_backend_job_provides_node_for_contract_tests():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/ci.yml").read_text()
+    block = re.search(r"(?ms)^  backend:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
+    assert block is not None
+    steps = block.group(1)
+    assert steps.index("actions/setup-node@v4") < steps.index("pytest ../scripts/tests")
+
+
 @pytest.mark.parametrize(
     "workflow,job,python_command",
     [
