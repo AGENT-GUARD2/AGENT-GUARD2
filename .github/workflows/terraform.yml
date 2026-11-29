@@ -154,6 +154,8 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
           managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"kms:Decrypt","Resource":"arn:aws:kms:${{ vars.AWS_REGION }}:${aws:PrincipalAccount}:key/*","Condition":{"StringEquals":{"kms:ViaService":"lambda.${{ vars.AWS_REGION }}.amazonaws.com"}}}]}
       - name: Create Terraform plan
         id: plan
         working-directory: source/infra

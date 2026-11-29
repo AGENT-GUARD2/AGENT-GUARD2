@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -69,6 +70,22 @@ def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
         assert "role-to-assume: ${{ vars.AWS_ROLE_ARN }}" in steps
         policy = "managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess"
         assert (policy in steps) == (job == "plan")
+        inline = re.search(r"inline-session-policy: >-\n\s+(\{.*\})", steps)
+        if job == "apply":
+            assert inline is None
+        else:
+            assert inline is not None
+            statement = json.loads(inline.group(1))["Statement"][0]
+            assert statement == {
+                "Effect": "Allow",
+                "Action": "kms:Decrypt",
+                "Resource": "arn:aws:kms:${{ vars.AWS_REGION }}:${aws:PrincipalAccount}:key/*",
+                "Condition": {
+                    "StringEquals": {
+                        "kms:ViaService": "lambda.${{ vars.AWS_REGION }}.amazonaws.com"
+                    }
+                },
+            }
 
 
 def test_deployment_build_cache_has_complete_inputs_and_force_override():
