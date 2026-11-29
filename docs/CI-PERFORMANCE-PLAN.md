@@ -1,6 +1,8 @@
 # CI performance implementation plan
 
-This plan describes future work to reduce deployment time while preserving the reviewed Terraform plan and approval flow. Implement and measure each stage separately so its effect is clear.
+This plan describes work to reduce deployment time while preserving the reviewed Terraform plan and approval flow. Timing instrumentation and parallel builds are implemented; measure them on the runner before choosing subsequent changes.
+
+Provider cache investigation found that ephemeral runner directories changed the cache version on every job. The workflow now uses a stable relative path; validate cold and warm runs before claiming a speedup.
 
 ## Baseline
 
@@ -62,7 +64,7 @@ Add a focused self-check that both branches are awaited, either failure fails th
 ## 4. Reduce runner setup time
 
 1. Identify how the `terraform-arm64` runner image is built and whether jobs run on ephemeral or persistent machines.
-2. Add Python 3.11 to the image with the libraries and paths required by the workflow. Consider Node 22 and the pinned `uv` version after measuring their setup costs.
+2. Add Python 3.14 and the pinned `uv` version to the image with the libraries and paths required by the workflow. Consider Node 22 after measuring its setup cost.
 3. Replace setup actions only when the image reliably supplies the required version. Verify versions in the workflow, as it already does for Terraform.
 4. Update runner documentation and workflow tests that assert tool setup.
 
@@ -85,4 +87,4 @@ For each optimization, collect several comparable runs and distinguish cold-cach
 
 Run repository-required checks locally before any authorized commit or CI run. Remote workflow dispatches and reruns, runner changes, and Terraform applies require the approvals in `AGENTS.md`; Terraform operations that change infrastructure or state must run on GitHub Actions after manual approval.
 
-Start with timing instrumentation and build parallelism, then make a separate cache or runner-image change once the measurements identify the best opportunity.
+Make a separate cache or runner-image change once the measurements identify the best opportunity.

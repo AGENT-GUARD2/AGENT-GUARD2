@@ -4,7 +4,7 @@
 
 locals {
   functions = {
-    api    = { runtime = "python3.11", handler = "main.lambda_handler", timeout = 10 }
+    api    = { runtime = "python3.14", handler = "main.lambda_handler", timeout = 10 }
     stream = { runtime = "nodejs22.x", handler = "handler.handler", timeout = 25 }
   }
 }

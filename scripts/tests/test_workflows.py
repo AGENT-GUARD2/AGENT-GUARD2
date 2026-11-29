@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -10,7 +11,9 @@ def test_backend_job_provides_node_for_contract_tests():
     block = re.search(r"(?ms)^  backend:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
     assert block is not None
     steps = block.group(1)
-    assert steps.index("actions/setup-node@v4") < steps.index("pytest ../scripts/tests")
+    assert steps.index('test "$(node --version)" = v22.23.5') < steps.index(
+        "pytest ../scripts/tests"
+    )
 
 
 @pytest.mark.parametrize(
@@ -32,7 +35,9 @@ def test_terraform_jobs_use_preinstalled_runner_tools(workflow, job, python_comm
     assert "terraform version -json" in steps
     assert "setup_terraform" not in steps
     assert "hashicorp/setup-terraform" not in steps
-    assert steps.index("uses: actions/setup-python@v5") < steps.index(python_command)
+    assert steps.index("Check runner Python") < steps.index(python_command)
+    assert "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" in steps
+    assert "path: .ci-cache/terraform-plugins" in steps
 
 
 @pytest.mark.parametrize("target", ["dev", "prod"])
@@ -65,3 +70,41 @@ def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
         assert "role-to-assume: ${{ vars.AWS_ROLE_ARN }}" in steps
         policy = "managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess"
         assert (policy in steps) == (job == "plan")
+        inline = re.search(r"inline-session-policy: >-\n\s+(\{.*\})", steps)
+        if job == "apply":
+            assert inline is None
+        else:
+            assert inline is not None
+            statement = json.loads(inline.group(1))["Statement"][0]
+            assert statement == {
+                "Effect": "Allow",
+                "Action": "kms:Decrypt",
+                "Resource": "arn:aws:kms:${{ vars.AWS_REGION }}:${aws:PrincipalAccount}:key/*",
+                "Condition": {
+                    "StringEquals": {
+                        "kms:ViaService": "lambda.${{ vars.AWS_REGION }}.amazonaws.com"
+                    }
+                },
+            }
+
+
+def test_deployment_build_cache_has_complete_inputs_and_force_override():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/terraform.yml").read_text()
+    for path in (
+        "frontend",
+        "backend/src",
+        "backend/streaming",
+        "backend/pyproject.toml",
+        "backend/uv.lock",
+        "infra/openapi",
+        "scripts/build.py",
+        ".github/ci/build.sh",
+        ".github/workflows/terraform.yml",
+    ):
+        assert f"HEAD:{path}" in workflow
+    assert "ALWAYS_BUILD: ${{ vars.ALWAYS_BUILD }}" in workflow
+    assert "if: env.ALWAYS_BUILD != 'true'" in workflow
+    assert "if: steps.build_cache.outputs.cache-hit != 'true'" in workflow
+    assert "actions/cache/restore@v4" in workflow
+    assert "actions/cache/save@v4" in workflow

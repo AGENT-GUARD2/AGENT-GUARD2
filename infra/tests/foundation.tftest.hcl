@@ -31,6 +31,10 @@ run "dev_security_boundaries" {
     error_message = "Both Lambdas must run on ARM64 with tracing."
   }
   assert {
+    condition     = aws_lambda_function.app["api"].runtime == "python3.14"
+    error_message = "The API Lambda must use Python 3.14."
+  }
+  assert {
     condition     = alltrue([for fn in aws_lambda_function.app : fn.kms_key_arn == aws_kms_key.logs.arn && fn.code_signing_config_arn == aws_lambda_code_signing_config.app.arn]) && aws_lambda_code_signing_config.app.policies[0].untrusted_artifact_on_deployment == "Enforce"
     error_message = "Both Lambdas must use the customer-managed key and enforce signed packages."
   }

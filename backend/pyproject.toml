@@ -1,7 +1,7 @@
 [project]
 name = "agent-guard-api"
 version = "0.1.0"
-requires-python = ">=3.11,<3.12"
+requires-python = ">=3.14,<3.15"
 dependencies = ["aws-lambda-powertools[tracer]>=3.0,<4"]
 
 [dependency-groups]
@@ -18,4 +18,4 @@ source = ["src"]
 fail_under = 85
 
 [tool.ruff]
-target-version = "py311"
+target-version = "py314"

@@ -35,6 +35,7 @@ jobs:
     env:
       TARGET: ${{ inputs.target }}
       TF_IN_AUTOMATION: 'true'
+      ALWAYS_BUILD: ${{ vars.ALWAYS_BUILD }}
     steps:
       - name: Check plan encryption secret
         env:
@@ -64,64 +65,97 @@ jobs:
         id: summary_cache
         uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/tf-summarize/tf-summarize.tar.gz
+          path: .ci-cache/tf-summarize/tf-summarize.tar.gz
           key: tf-summarize-0.3.20-linux-arm64
       - name: Download tf-summarize
         if: steps.summary_cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p "$RUNNER_TEMP/tf-summarize"
+          mkdir -p .ci-cache/tf-summarize
           curl --fail --silent --show-error --location \
             https://github.com/dineshba/tf-summarize/releases/download/v0.3.20/tf-summarize_linux_arm64.tar.gz \
-            --output "$RUNNER_TEMP/tf-summarize/tf-summarize.tar.gz"
+            --output .ci-cache/tf-summarize/tf-summarize.tar.gz
       - name: Verify and install tf-summarize
-        working-directory: ${{ runner.temp }}/tf-summarize
+        working-directory: .ci-cache/tf-summarize
         run: |
           echo 'c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854  tf-summarize.tar.gz' | sha256sum -c -
           tar -xzf tf-summarize.tar.gz tf-summarize
           echo "$PWD" >> "$GITHUB_PATH"
-      - name: Cache Node runtime
-        uses: actions/cache@v4
+      - name: Identify deployment build inputs
+        id: build_inputs
+        working-directory: source
+        run: |
+          digest=$(git rev-parse HEAD:frontend HEAD:backend/src HEAD:backend/streaming \
+            HEAD:backend/pyproject.toml HEAD:backend/uv.lock HEAD:infra/openapi \
+            HEAD:scripts/build.py HEAD:.github/ci/build.sh HEAD:.github/workflows/terraform.yml | sha256sum | cut -d ' ' -f 1)
+          echo "key=deployment-build-v1-${RUNNER_OS}-${RUNNER_ARCH}-${digest}" >> "$GITHUB_OUTPUT"
+      - name: Restore deployment build
+        id: build_cache
+        if: env.ALWAYS_BUILD != 'true'
+        uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.tool_cache }}/node
-          key: node-v1-${{ runner.os }}-${{ runner.arch }}-22
-      - uses: actions/setup-node@v4
+          path: source/artifacts
+          key: ${{ steps.build_inputs.outputs.key }}
+      - name: Check runner Node
+        if: steps.build_cache.outputs.cache-hit != 'true'
+        run: |
+          test "$(node --version)" = v22.23.5
+          npm --version
+          echo "NPM_CONFIG_CACHE=$GITHUB_WORKSPACE/.ci-cache/npm" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        if: steps.build_cache.outputs.cache-hit != 'true'
         with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: |
-            source/frontend/package-lock.json
-            source/backend/streaming/package-lock.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+          path: .ci-cache/npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/frontend/package-lock.json') }}
+      - name: Check runner Python
+        run: |
+          test "$(/opt/python/3.14.10/bin/python3 --version)" = 'Python 3.14.10'
+          echo /opt/python/3.14.10/bin >> "$GITHUB_PATH"
       - name: Prepare Terraform provider cache
         run: |
-          mkdir -p "$RUNNER_TEMP/terraform-plugins"
-          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugins" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/.ci-cache/terraform-plugins"
+          echo "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/terraform-plugins
+          path: .ci-cache/terraform-plugins
           key: terraform-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/infra/.terraform.lock.hcl') }}
       - name: Check runner Terraform
         run: terraform version -json | jq -e '.terraform_version == "1.13.5"'
-      - uses: astral-sh/setup-uv@v6
+      - name: Check runner uv
+        if: steps.build_cache.outputs.cache-hit != 'true'
+        run: |
+          test "$(uv --version)" = 'uv 0.8.17'
+          echo "UV_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/uv" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        if: steps.build_cache.outputs.cache-hit != 'true'
         with:
-          version: '0.8.17'
-          enable-cache: true
-          prune-cache: false
-          cache-local-path: ${{ runner.temp }}/uv-cache
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py311
-          cache-dependency-glob: source/backend/uv.lock
+          path: .ci-cache/uv
+          key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('source/backend/uv.lock') }}
       - name: Build selected deployment source
+        if: steps.build_cache.outputs.cache-hit != 'true'
         working-directory: source
         run: |
           bash .github/ci/build.sh
+      - name: Cache deployment build
+        if: env.ALWAYS_BUILD != 'true' && steps.build_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: source/artifacts
+          key: ${{ steps.build_inputs.outputs.key }}
+      - name: Check deployment inputs
+        working-directory: source
+        run: |
+          test -s artifacts/api.zip
+          test -s artifacts/stream.zip
+          test -s artifacts/frontend/index.html
+          test -s artifacts/openapi.json.tftpl
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
           managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"kms:Decrypt","Resource":"arn:aws:kms:${{ vars.AWS_REGION }}:${aws:PrincipalAccount}:key/*","Condition":{"StringEquals":{"kms:ViaService":"lambda.${{ vars.AWS_REGION }}.amazonaws.com"}}}]}
       - name: Create Terraform plan
         id: plan
         working-directory: source/infra
@@ -133,13 +167,18 @@ jobs:
           plan_dir=$(mktemp -d)
           trap 'rm -rf "$plan_dir"' EXIT
           mkdir "$RUNNER_TEMP/plan-artifact"
+          start=$SECONDS
           terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
+          echo "Terraform plan initialization: $((SECONDS - start))s"
+          start=$SECONDS
           terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
             -out="$plan_dir/plan" ||
             { echo "::error::Terraform plan failed. See the Terraform output above."; exit 1; }
+          echo "Terraform plan: $((SECONDS - start))s"
+          start=$SECONDS
           terraform show -json "$plan_dir/plan" |
             tf-summarize -md > "$plan_dir/table"
           {
@@ -147,8 +186,13 @@ jobs:
             cat "$plan_dir/table"
             printf '\nReview this plan, then choose **Review deployments** in this run to approve apply. Approval expires with the artifact after one day.\n'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Plan summarization: $((SECONDS - start))s"
+          start=$SECONDS
           python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
+          echo "Bundle creation: $((SECONDS - start))s"
+          start=$SECONDS
           bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/bundle.tar" "$RUNNER_TEMP/plan-artifact/bundle.enc"
+          echo "Bundle encryption: $((SECONDS - start))s"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           {
             echo "artifact=terraform-$TARGET-$GITHUB_RUN_ATTEMPT"
@@ -203,9 +247,10 @@ jobs:
           ref: ${{ github.sha }}
           path: source
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+      - name: Check runner Python
+        run: |
+          test "$(/opt/python/3.14.10/bin/python3 --version)" = 'Python 3.14.10'
+          echo /opt/python/3.14.10/bin >> "$GITHUB_PATH"
       - name: Restore approved deployment
         env:
           TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
@@ -220,11 +265,11 @@ jobs:
           python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$bundle"
       - name: Prepare Terraform provider cache
         run: |
-          mkdir -p "$RUNNER_TEMP/terraform-plugins"
-          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugins" >> "$GITHUB_ENV"
+          mkdir -p "$GITHUB_WORKSPACE/.ci-cache/terraform-plugins"
+          echo "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
         with:
-          path: ${{ runner.temp }}/terraform-plugins
+          path: .ci-cache/terraform-plugins
           key: terraform-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/infra/.terraform.lock.hcl') }}
       - name: Check runner Terraform
         run: terraform version -json | jq -e '.terraform_version == "1.13.5"'
@@ -239,9 +284,13 @@ jobs:
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
           trap 'rm -f "$RUNNER_TEMP/approved.tfplan"' EXIT
+          start=$SECONDS
           terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
+          echo "Terraform apply initialization: $((SECONDS - start))s"
+          start=$SECONDS
           terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan" ||
             { echo "::error::Terraform apply failed. Inspect the environment before generating a fresh plan."; exit 1; }
+          echo "Terraform apply: $((SECONDS - start))s"
