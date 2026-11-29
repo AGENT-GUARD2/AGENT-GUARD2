@@ -87,7 +87,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -97,7 +97,7 @@ jobs:
           enable-cache: true
           prune-cache: false
           cache-local-path: ${{ runner.temp }}/uv-cache
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py311
+          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py314
           cache-dependency-glob: backend/uv.lock
       - run: |
           uv sync --locked
@@ -187,14 +187,14 @@ jobs:
             frontend/package-lock.json
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.8.17'
           enable-cache: true
           prune-cache: false
           cache-local-path: ${{ runner.temp }}/uv-cache
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py311
+          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py314
           cache-dependency-glob: backend/uv.lock
       - run: |
           bash .github/ci/build.sh

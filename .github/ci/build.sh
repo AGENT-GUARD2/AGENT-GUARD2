@@ -31,7 +31,7 @@ trap 'exit 143' TERM
 frontend_pid=$!
 (
   timed 'Python dependency export' uv export --project backend --locked --no-dev --no-emit-project --format requirements-txt --output-file artifacts/requirements.txt
-  timed 'Python dependency install' uv pip install --python-version 3.11 --python-platform aarch64-manylinux2014 --only-binary :all: \
+  timed 'Python dependency install' uv pip install --python-version 3.14 --python-platform aarch64-manylinux2014 --only-binary :all: \
     --target artifacts/python --requirements artifacts/requirements.txt
 ) &
 python_pid=$!

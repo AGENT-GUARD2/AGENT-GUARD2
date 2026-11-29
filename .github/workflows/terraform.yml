@@ -69,10 +69,10 @@ jobs:
       - name: Download tf-summarize
         if: steps.summary_cache.outputs.cache-hit != 'true'
         run: |
-          mkdir -p ".ci-cache/tf-summarize"
+          mkdir -p .ci-cache/tf-summarize
           curl --fail --silent --show-error --location \
             https://github.com/dineshba/tf-summarize/releases/download/v0.3.20/tf-summarize_linux_arm64.tar.gz \
-            --output ".ci-cache/tf-summarize/tf-summarize.tar.gz"
+            --output .ci-cache/tf-summarize/tf-summarize.tar.gz
       - name: Verify and install tf-summarize
         working-directory: .ci-cache/tf-summarize
         run: |
@@ -92,7 +92,7 @@ jobs:
             source/frontend/package-lock.json
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - name: Prepare Terraform provider cache
         run: |
           mkdir -p "$GITHUB_WORKSPACE/.ci-cache/terraform-plugins"
@@ -109,7 +109,7 @@ jobs:
           enable-cache: true
           prune-cache: false
           cache-local-path: ${{ runner.temp }}/uv-cache
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py311
+          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py314
           cache-dependency-glob: source/backend/uv.lock
       - name: Build selected deployment source
         working-directory: source
@@ -214,7 +214,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.14'
       - name: Restore approved deployment
         env:
           TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
