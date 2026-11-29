@@ -35,6 +35,8 @@ When updating Terraform providers, run `terraform -chdir=infra providers lock -p
 
 ## Caching
 
+For the proposed deployment performance work and its validation plan, see [CI performance implementation plan](CI-PERFORMANCE-PLAN.md).
+
 Node runtimes and npm's download cache are restored on Node jobs. npm still performs a clean, lockfile-based install; `--prefer-offline` reuses cached packages and Trivy remains the required dependency vulnerability scan. The Python-only job no longer downloads Node. `setup-uv` installs pinned uv directly, removing the repeated pip installation, and caches downloaded wheels against `uv.lock`. Wheel pruning is disabled so deployment builds retain their prebuilt ARM64 wheels.
 
 Terraform caches only provider packages, keyed by runner OS, architecture, and `.terraform.lock.hcl`; init still verifies the committed lockfile. Plans, state, credentials, build outputs, and `.terraform` backend metadata are not cached. Cache directories live under the job's writable runner directories, not the container root. Node and provider caches are separate for ARM64 and x64. Python is still installed by setup-python; baking Python 3.11 into the images would remove that remaining cold-start cost. Docker images already persist in the usual runner's host Docker daemon.
