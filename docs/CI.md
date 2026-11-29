@@ -17,7 +17,7 @@ Changes select whole component suites, rather than individual test files: fronte
 
 ## Component contracts and local checks
 
-Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Checkov and other Docker-based PR checks use `agentguard-isolated`; the Terraform runner has no Docker access. The runner image needs Git, Bash, jq, curl, Python 3, OpenSSL with PBKDF2 support, and, on `agentguard-isolated` only, a working Docker daemon and `libsqlite3-0` for the Python runtime used by pytest. The `terraform-arm64` image supplies Terraform 1.13.5 on PATH. Jobs verify that version and use it directly; they do not download or install Terraform. Terraform jobs assume their environment's AWS role through GitHub OIDC.
+Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Checkov and other Docker-based PR checks use `agentguard-isolated`; the Terraform runner has no Docker access. Both runner images supply Python 3.14.10, Node 22.23.5, uv 0.8.17, Git, Bash, jq, curl, and OpenSSL with PBKDF2 support; `agentguard-isolated` also needs a working Docker daemon and `libsqlite3-0` for pytest. Jobs verify the pinned tool versions and use the image-provided tools. The `terraform-arm64` image supplies Terraform 1.13.5 on PATH. Jobs verify that version and use it directly; they do not download or install Terraform. Terraform jobs assume their environment's AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
@@ -37,11 +37,11 @@ When updating Terraform providers, run `terraform -chdir=infra providers lock -p
 
 For the proposed deployment performance work and its validation plan, see [CI performance implementation plan](CI-PERFORMANCE-PLAN.md).
 
-Node runtimes and npm's download cache are restored on Node jobs. npm still performs a clean, lockfile-based install; `--prefer-offline` reuses cached packages and Trivy remains the required dependency vulnerability scan. The Python-only job no longer downloads Node. `setup-uv` installs pinned uv directly, removing the repeated pip installation, and caches downloaded wheels against `uv.lock`. Wheel pruning is disabled so deployment builds retain their prebuilt ARM64 wheels.
+npm and uv download caches use stable workspace paths, keyed by runner architecture and lockfile. npm still performs a clean, lockfile-based install; uv installs the locked dependencies for each job. Trivy remains the required dependency vulnerability scan.
 
 Deployment builds prepare frontend and Python dependencies concurrently, then package both only after they succeed. The dependency-free streaming package is copied directly into its deployment archive; its separate CI checks still install and test it. Build logs report phase durations, and deployment logs report Terraform initialization, plan, summary, bundle creation, encryption, and apply durations. Compare equivalent runner and cache conditions when assessing performance.
 
-Terraform caches only provider packages, keyed by runner OS, architecture, and `.terraform.lock.hcl`; init still verifies the committed lockfile. The cache uses a stable relative workspace path so ephemeral runner directory names do not change its cache version. Plans, state, credentials, build outputs, and `.terraform` backend metadata are not cached. Node and provider caches are separate for ARM64 and x64. Python is still installed by setup-python; baking Python 3.14 into the images would remove that remaining cold-start cost. Docker images already persist in the usual runner's host Docker daemon.
+Terraform caches only provider packages, keyed by runner OS, architecture, and `.terraform.lock.hcl`; init still verifies the committed lockfile. The cache uses a stable relative workspace path so ephemeral runner directory names do not change its cache version. Plans, state, credentials, build outputs, and `.terraform` backend metadata are not cached. Node and provider caches are separate for ARM64 and x64. Docker images already persist in the usual runner's host Docker daemon.
 
 The tf-summarize archive also uses a stable relative cache path. Its checksum is verified after every restore or download.
 

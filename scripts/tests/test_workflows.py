@@ -10,7 +10,9 @@ def test_backend_job_provides_node_for_contract_tests():
     block = re.search(r"(?ms)^  backend:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
     assert block is not None
     steps = block.group(1)
-    assert steps.index("actions/setup-node@v4") < steps.index("pytest ../scripts/tests")
+    assert steps.index('test "$(node --version)" = v22.23.5') < steps.index(
+        "pytest ../scripts/tests"
+    )
 
 
 @pytest.mark.parametrize(
@@ -32,7 +34,7 @@ def test_terraform_jobs_use_preinstalled_runner_tools(workflow, job, python_comm
     assert "terraform version -json" in steps
     assert "setup_terraform" not in steps
     assert "hashicorp/setup-terraform" not in steps
-    assert steps.index("uses: actions/setup-python@v5") < steps.index(python_command)
+    assert steps.index("Check runner Python") < steps.index(python_command)
     assert "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" in steps
     assert "path: .ci-cache/terraform-plugins" in steps
 

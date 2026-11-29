@@ -79,20 +79,19 @@ jobs:
           echo 'c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854  tf-summarize.tar.gz' | sha256sum -c -
           tar -xzf tf-summarize.tar.gz tf-summarize
           echo "$PWD" >> "$GITHUB_PATH"
-      - name: Cache Node runtime
-        uses: actions/cache@v4
+      - name: Check runner Node
+        run: |
+          test "$(node --version)" = v22.23.5
+          npm --version
+          echo "NPM_CONFIG_CACHE=$GITHUB_WORKSPACE/.ci-cache/npm" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
         with:
-          path: ${{ runner.tool_cache }}/node
-          key: node-v1-${{ runner.os }}-${{ runner.arch }}-22
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: |
-            source/frontend/package-lock.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
+          path: .ci-cache/npm
+          key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/frontend/package-lock.json') }}
+      - name: Check runner Python
+        run: |
+          test "$(/opt/python/3.14.10/bin/python3 --version)" = 'Python 3.14.10'
+          echo /opt/python/3.14.10/bin >> "$GITHUB_PATH"
       - name: Prepare Terraform provider cache
         run: |
           mkdir -p "$GITHUB_WORKSPACE/.ci-cache/terraform-plugins"
@@ -103,14 +102,14 @@ jobs:
           key: terraform-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/infra/.terraform.lock.hcl') }}
       - name: Check runner Terraform
         run: terraform version -json | jq -e '.terraform_version == "1.13.5"'
-      - uses: astral-sh/setup-uv@v6
+      - name: Check runner uv
+        run: |
+          test "$(uv --version)" = 'uv 0.8.17'
+          echo "UV_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/uv" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
         with:
-          version: '0.8.17'
-          enable-cache: true
-          prune-cache: false
-          cache-local-path: ${{ runner.temp }}/uv-cache
-          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py314
-          cache-dependency-glob: source/backend/uv.lock
+          path: .ci-cache/uv
+          key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('source/backend/uv.lock') }}
       - name: Build selected deployment source
         working-directory: source
         run: |
@@ -212,9 +211,10 @@ jobs:
           ref: ${{ github.sha }}
           path: source
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
+      - name: Check runner Python
+        run: |
+          test "$(/opt/python/3.14.10/bin/python3 --version)" = 'Python 3.14.10'
+          echo /opt/python/3.14.10/bin >> "$GITHUB_PATH"
       - name: Restore approved deployment
         env:
           TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}
