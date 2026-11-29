@@ -31,6 +31,12 @@ def main():
         shutil.rmtree(frontend)
     shutil.copytree(ROOT / "frontend/dist", frontend)
     staging = output / "python"
+    shutil.rmtree(staging / "bin", ignore_errors=True)
+    for record in staging.glob("*.dist-info/RECORD"):
+        lines = record.read_text().splitlines(keepends=True)
+        record.write_text(
+            "".join(line for line in lines if not line.startswith("bin/"))
+        )
     for path in (ROOT / "backend/src").glob("*.py"):
         shutil.copy2(path, staging / path.name)
     zip_tree(staging, output / "api.zip")
