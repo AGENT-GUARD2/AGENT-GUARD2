@@ -69,3 +69,25 @@ def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
         assert "role-to-assume: ${{ vars.AWS_ROLE_ARN }}" in steps
         policy = "managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess"
         assert (policy in steps) == (job == "plan")
+
+
+def test_deployment_build_cache_has_complete_inputs_and_force_override():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/terraform.yml").read_text()
+    for path in (
+        "frontend",
+        "backend/src",
+        "backend/streaming",
+        "backend/pyproject.toml",
+        "backend/uv.lock",
+        "infra/openapi",
+        "scripts/build.py",
+        ".github/ci/build.sh",
+        ".github/workflows/terraform.yml",
+    ):
+        assert f"HEAD:{path}" in workflow
+    assert "ALWAYS_BUILD: ${{ vars.ALWAYS_BUILD }}" in workflow
+    assert "if: env.ALWAYS_BUILD != 'true'" in workflow
+    assert "if: steps.build_cache.outputs.cache-hit != 'true'" in workflow
+    assert "actions/cache/restore@v4" in workflow
+    assert "actions/cache/save@v4" in workflow

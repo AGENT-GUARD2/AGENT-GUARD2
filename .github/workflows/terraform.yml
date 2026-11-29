@@ -35,6 +35,7 @@ jobs:
     env:
       TARGET: ${{ inputs.target }}
       TF_IN_AUTOMATION: 'true'
+      ALWAYS_BUILD: ${{ vars.ALWAYS_BUILD }}
     steps:
       - name: Check plan encryption secret
         env:
@@ -79,12 +80,29 @@ jobs:
           echo 'c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854  tf-summarize.tar.gz' | sha256sum -c -
           tar -xzf tf-summarize.tar.gz tf-summarize
           echo "$PWD" >> "$GITHUB_PATH"
+      - name: Identify deployment build inputs
+        id: build_inputs
+        working-directory: source
+        run: |
+          digest=$(git rev-parse HEAD:frontend HEAD:backend/src HEAD:backend/streaming \
+            HEAD:backend/pyproject.toml HEAD:backend/uv.lock HEAD:infra/openapi \
+            HEAD:scripts/build.py HEAD:.github/ci/build.sh HEAD:.github/workflows/terraform.yml | sha256sum | cut -d ' ' -f 1)
+          echo "key=deployment-build-v1-${RUNNER_OS}-${RUNNER_ARCH}-${digest}" >> "$GITHUB_OUTPUT"
+      - name: Restore deployment build
+        id: build_cache
+        if: env.ALWAYS_BUILD != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: source/artifacts
+          key: ${{ steps.build_inputs.outputs.key }}
       - name: Check runner Node
+        if: steps.build_cache.outputs.cache-hit != 'true'
         run: |
           test "$(node --version)" = v22.23.5
           npm --version
           echo "NPM_CONFIG_CACHE=$GITHUB_WORKSPACE/.ci-cache/npm" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
+        if: steps.build_cache.outputs.cache-hit != 'true'
         with:
           path: .ci-cache/npm
           key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/frontend/package-lock.json') }}
@@ -103,17 +121,33 @@ jobs:
       - name: Check runner Terraform
         run: terraform version -json | jq -e '.terraform_version == "1.13.5"'
       - name: Check runner uv
+        if: steps.build_cache.outputs.cache-hit != 'true'
         run: |
           test "$(uv --version)" = 'uv 0.8.17'
           echo "UV_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/uv" >> "$GITHUB_ENV"
       - uses: actions/cache@v4
+        if: steps.build_cache.outputs.cache-hit != 'true'
         with:
           path: .ci-cache/uv
           key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('source/backend/uv.lock') }}
       - name: Build selected deployment source
+        if: steps.build_cache.outputs.cache-hit != 'true'
         working-directory: source
         run: |
           bash .github/ci/build.sh
+      - name: Cache deployment build
+        if: env.ALWAYS_BUILD != 'true' && steps.build_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: source/artifacts
+          key: ${{ steps.build_inputs.outputs.key }}
+      - name: Check deployment inputs
+        working-directory: source
+        run: |
+          test -s artifacts/api.zip
+          test -s artifacts/stream.zip
+          test -s artifacts/frontend/index.html
+          test -s artifacts/openapi.json.tftpl
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
