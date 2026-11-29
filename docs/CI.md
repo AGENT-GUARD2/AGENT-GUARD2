@@ -4,12 +4,12 @@
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| Pull request CI (`ci.yml`) | PR opened, updated, reopened, or retargeted, into any branch | Run checks for changed components and report `CI gate`. |
+| Pull request CI (`ci.yml`) | PR opened, updated, reopened, or edited, into any branch | Run checks for changed components and report `CI gate`. |
 | Deploy dev (`deploy-dev.yml`) | Push to any branch, including `main`; optional manual run | Plan dev, then wait for manual approval in the same run. |
 | Deploy prod (`deploy-prod.yml`) | Push to `main`; optional manual run on `main` | Plan prod, then wait for manual approval in the same run. |
 | Terraform deployment (`terraform.yml`) | Called by either deployment workflow | Shared build, saved plan, and protected apply jobs. |
 
-There is no required branch naming or promotion sequence. Fork PRs are rejected by the routing job because checks use the repository's custom runners. A title or body edit skips checks and preserves the existing gate. No test or lint suite runs on push: deployment builds and Terraform plans are separate from PR validation.
+There is no required branch naming or promotion sequence. Fork PRs are rejected by the routing job because checks use the repository's custom runners. Edits to a PR's title, description, or target branch trigger CI. No test or lint suite runs on push: deployment builds and Terraform plans are separate from PR validation.
 
 Changes select whole component suites, rather than individual test files: frontend, Python backend, Node streaming backend, or infrastructure. This preserves integration testing and the 85% coverage requirement across all Python application code. Documentation-only changes skip component suites. Renames and deletions select both affected components. Dependency changes select Trivy; Docker build-context changes select image scans. CI files select workflow lint and helper self-checks. Gitleaks scans the PR commit range, including secrets removed in later commits.
 

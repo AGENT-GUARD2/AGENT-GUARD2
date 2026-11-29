@@ -11,12 +11,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: pr-ci-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && !github.event.changes.base && github.run_id || 'checks' }}
+  group: pr-ci-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   route:
-    if: github.event.action != 'edited' || github.event.changes.base
     name: Changed paths
     runs-on: agentguard-isolated
     outputs:
@@ -37,7 +36,6 @@ jobs:
           echo "changes=$changes" >> "$GITHUB_OUTPUT"
 
   secrets:
-    if: github.event.action != 'edited' || github.event.changes.base
     name: Gitleaks
     runs-on: agentguard-isolated
     steps:
@@ -244,9 +242,9 @@ jobs:
           bash .github/ci/self-check.sh
 
   gate:
-    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata edit' || 'CI gate' }}
+    name: CI gate
     needs: [route, secrets, frontend, backend, frontend_scan, backend_scan, streaming, streaming_scan, infra, infra_scan, workflow]
-    if: always() && (github.event.action != 'edited' || github.event.changes.base)
+    if: ${{ always() }}
     runs-on: agentguard-isolated
     steps:
       - uses: actions/checkout@v4
