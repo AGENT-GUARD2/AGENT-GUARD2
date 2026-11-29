@@ -1,7 +1,6 @@
 name: Pull request CI
 on:
   pull_request:
-    branches: [develop, main]
     types: [opened, synchronize, reopened, edited]
 
 defaults:
@@ -18,7 +17,7 @@ concurrency:
 jobs:
   route:
     if: github.event.action != 'edited' || github.event.changes.base
-    name: Branch routing and changed paths
+    name: Changed paths
     runs-on: agentguard-isolated
     outputs:
       changes: ${{ steps.paths.outputs.changes }}
@@ -31,15 +30,9 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-          BASE_BRANCH: ${{ github.base_ref }}
-          HEAD_BRANCH: ${{ github.head_ref }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
-          case "$BASE_BRANCH:$HEAD_BRANCH" in
-            main:develop|develop:feature/?*) ;;
-            *) echo "Open feature PRs into develop and promote develop into main."; exit 1 ;;
-          esac
           changes=$(bash .github/ci/checks.sh changes "$BASE" "$HEAD")
           echo "changes=$changes" >> "$GITHUB_OUTPUT"
 
@@ -67,14 +60,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Cache Node runtime
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.tool_cache }}/node
+          key: node-v1-${{ runner.os }}-${{ runner.arch }}-22
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
       - run: |
-          npm ci
+          npm ci --prefer-offline --no-audit
           npm run lint
           npm exec --no -- vitest run
           npm run typecheck
+          npm run build
         working-directory: frontend
 
   backend:
@@ -88,14 +90,63 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.8.17'
+          enable-cache: true
+          prune-cache: false
+          cache-local-path: ${{ runner.temp }}/uv-cache
+          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py311
+          cache-dependency-glob: backend/uv.lock
       - run: |
-          python -m pip install uv==0.8.17
           uv sync --locked
           uv run --locked bandit -r src
           uv run --locked ruff check .
           uv run --locked ruff format --check .
           uv run --locked pytest --cov=src --cov-fail-under=85
+          uv run --locked pytest ../scripts/tests
+          uv run --locked ruff check ../scripts
+          uv run --locked ruff format --check ../scripts
+          uv run --locked bandit -r ../scripts -x ../scripts/tests
         working-directory: backend
+
+  streaming:
+    needs: route
+    if: ${{ fromJSON(needs.route.outputs.changes).streaming }}
+    runs-on: agentguard-isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Cache Node runtime
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.tool_cache }}/node
+          key: node-v1-${{ runner.os }}-${{ runner.arch }}-22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            backend/streaming/package-lock.json
+      - run: |
+          npm ci --prefer-offline --no-audit
+          npm run lint
+          npm test
+        working-directory: backend/streaming
+
+  streaming_scan:
+    needs: route
+    if: ${{ fromJSON(needs.route.outputs.changes).streaming_scan }}
+    runs-on: agentguard-isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash .github/ci/trivy.sh streaming
 
   frontend_scan:
     needs: route
@@ -120,23 +171,65 @@ jobs:
   infra:
     needs: route
     if: ${{ fromJSON(needs.route.outputs.changes).infra }}
-    runs-on: agentguard-isolated
+    runs-on: terraform-arm64
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hashicorp/setup-terraform@v3
+      - name: Cache Node runtime
+        uses: actions/cache@v4
         with:
-          terraform_version: '1.12.2'
+          path: ${{ runner.tool_cache }}/node
+          key: node-v1-${{ runner.os }}-${{ runner.arch }}-22
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/streaming/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.8.17'
+          enable-cache: true
+          prune-cache: false
+          cache-local-path: ${{ runner.temp }}/uv-cache
+          cache-suffix: ${{ runner.os }}-${{ runner.arch }}-py311
+          cache-dependency-glob: backend/uv.lock
+      - run: |
+          bash .github/ci/build.sh
+      - name: Prepare Terraform provider cache
+        run: |
+          mkdir -p "$RUNNER_TEMP/terraform-plugins"
+          echo "TF_PLUGIN_CACHE_DIR=$RUNNER_TEMP/terraform-plugins" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/terraform-plugins
+          key: terraform-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/.terraform.lock.hcl') }}
+      - name: Check runner Terraform
+        run: terraform version -json | jq -e '.terraform_version == "1.13.5"'
       - run: |
           test -f .terraform.lock.hcl
           terraform fmt -check -recursive
           terraform init -backend=false -input=false -lockfile=readonly
           terraform validate
+          terraform test
         working-directory: infra
+
+  infra_scan:
+    needs: route
+    if: ${{ fromJSON(needs.route.outputs.changes).infra }}
+    runs-on: agentguard-isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - run: |
           docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 \
-            -d /infra --framework terraform --quiet
+            -d /infra --framework terraform --config-file /infra/.checkov.yaml --quiet
 
   workflow:
     needs: route
@@ -152,7 +245,7 @@ jobs:
 
   gate:
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'PR metadata edit' || 'CI gate' }}
-    needs: [route, secrets, frontend, backend, frontend_scan, backend_scan, infra, workflow]
+    needs: [route, secrets, frontend, backend, frontend_scan, backend_scan, streaming, streaming_scan, infra, infra_scan, workflow]
     if: always() && (github.event.action != 'edited' || github.event.changes.base)
     runs-on: agentguard-isolated
     steps:

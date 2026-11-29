@@ -1,0 +1,21 @@
+[project]
+name = "agent-guard-api"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = ["aws-lambda-powertools[tracer]>=3.0,<4"]
+
+[dependency-groups]
+dev = ["bandit>=1.8", "ruff>=0.11", "pytest>=8", "pytest-cov>=6"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["src"]
+
+[tool.coverage.report]
+fail_under = 85
+
+[tool.ruff]
+target-version = "py311"

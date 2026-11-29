@@ -1,0 +1,67 @@
+import re
+from pathlib import Path
+
+import pytest
+
+
+def test_backend_job_provides_node_for_contract_tests():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/ci.yml").read_text()
+    block = re.search(r"(?ms)^  backend:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
+    assert block is not None
+    steps = block.group(1)
+    assert steps.index("actions/setup-node@v4") < steps.index("pytest ../scripts/tests")
+
+
+@pytest.mark.parametrize(
+    "workflow,job,python_command",
+    [
+        ("ci", "infra", "bash .github/ci/build.sh"),
+        ("terraform", "plan", "bash .github/ci/build.sh"),
+        ("terraform", "apply", "python3 source/scripts/artifacts.py restore"),
+    ],
+)
+def test_terraform_jobs_use_preinstalled_runner_tools(workflow, job, python_command):
+    root = Path(__file__).resolve().parents[2]
+    workflow_text = (root / ".github/workflows" / f"{workflow}.yml").read_text()
+    block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", workflow_text)
+    assert block is not None
+    steps = block.group(1)
+    assert "runs-on: terraform-arm64" in steps
+    assert "docker run" not in steps
+    assert "terraform version -json" in steps
+    assert "setup_terraform" not in steps
+    assert "hashicorp/setup-terraform" not in steps
+    assert steps.index("uses: actions/setup-python@v5") < steps.index(python_command)
+
+
+@pytest.mark.parametrize("target", ["dev", "prod"])
+def test_deployment_callers_pass_environment_encryption_secret(target):
+    root = Path(__file__).resolve().parents[2] / ".github/workflows"
+    caller = (root / f"deploy-{target}.yml").read_text()
+    assert (
+        "    secrets:\n      TF_PLAN_PASSPHRASE: ${{ secrets.TF_PLAN_PASSPHRASE }}"
+        in caller
+    )
+    shared = (root / "terraform.yml").read_text()
+    assert "    secrets:\n      TF_PLAN_PASSPHRASE:\n        required: true" in shared
+    for job in ("plan", "apply"):
+        block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", shared)
+        assert block is not None
+        steps = block.group(1)
+        assert steps.index("Check plan encryption secret") < steps.index(
+            "actions/checkout"
+        )
+        assert "TF_PLAN_PASSPHRASE:?" in steps
+
+
+def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/terraform.yml").read_text()
+    for job in ("plan", "apply"):
+        block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
+        assert block is not None
+        steps = block.group(1)
+        assert "role-to-assume: ${{ vars.AWS_ROLE_ARN }}" in steps
+        policy = "managed-session-policies: arn:aws:iam::aws:policy/ReadOnlyAccess"
+        assert (policy in steps) == (job == "plan")
