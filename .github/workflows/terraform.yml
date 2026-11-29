@@ -90,7 +90,6 @@ jobs:
           cache: npm
           cache-dependency-path: |
             source/frontend/package-lock.json
-            source/backend/streaming/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -133,13 +132,18 @@ jobs:
           plan_dir=$(mktemp -d)
           trap 'rm -rf "$plan_dir"' EXIT
           mkdir "$RUNNER_TEMP/plan-artifact"
+          start=$SECONDS
           terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
+          echo "Terraform plan initialization: $((SECONDS - start))s"
+          start=$SECONDS
           terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" \
             -out="$plan_dir/plan" ||
             { echo "::error::Terraform plan failed. See the Terraform output above."; exit 1; }
+          echo "Terraform plan: $((SECONDS - start))s"
+          start=$SECONDS
           terraform show -json "$plan_dir/plan" |
             tf-summarize -md > "$plan_dir/table"
           {
@@ -147,8 +151,13 @@ jobs:
             cat "$plan_dir/table"
             printf '\nReview this plan, then choose **Review deployments** in this run to approve apply. Approval expires with the artifact after one day.\n'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Plan summarization: $((SECONDS - start))s"
+          start=$SECONDS
           python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
+          echo "Bundle creation: $((SECONDS - start))s"
+          start=$SECONDS
           bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/bundle.tar" "$RUNNER_TEMP/plan-artifact/bundle.enc"
+          echo "Bundle encryption: $((SECONDS - start))s"
           backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           {
             echo "artifact=terraform-$TARGET-$GITHUB_RUN_ATTEMPT"
@@ -239,9 +248,13 @@ jobs:
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
         run: |
           trap 'rm -f "$RUNNER_TEMP/approved.tfplan"' EXIT
+          start=$SECONDS
           terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" ||
             { echo "::error::Terraform initialization failed. Check backend and role configuration."; exit 1; }
+          echo "Terraform apply initialization: $((SECONDS - start))s"
+          start=$SECONDS
           terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan" ||
             { echo "::error::Terraform apply failed. Inspect the environment before generating a fresh plan."; exit 1; }
+          echo "Terraform apply: $((SECONDS - start))s"

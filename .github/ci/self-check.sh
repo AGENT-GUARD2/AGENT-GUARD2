@@ -2,6 +2,7 @@
 set -euo pipefail
 
 helpers=$(cd "$(dirname "$0")" && pwd)
+bash "$helpers/build-self-check.sh"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
