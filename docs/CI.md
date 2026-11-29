@@ -27,6 +27,8 @@ Terraform workflow jobs and PR infrastructure checks use the repository's `terra
 
 `infra/.checkov.yaml` temporarily skips the controls identified in PR #6 for later review. These exclusions apply to the listed checks across all Terraform resources, including future resources; remove each exclusion after reviewing and resolving the control.
 
+CloudFront's default hostname cannot enforce a TLS 1.2 minimum; a custom domain and certificate are needed before that check can be resolved. The AWS account has two other CloudFront free plans and permits three in total; reserve the remaining slot for this project's production distribution. The application distributions are not currently subscribed to those plans, so attaching a WAF before the subscription is in place could incur pay-as-you-go charges. WAF setup remains deferred until the production plan can be managed safely through the approved infrastructure workflow.
+
 Run component commands in their directory. From the repo root, use `RUNNER_TEMP="${TMPDIR:-/tmp}" bash .github/ci/trivy.sh frontend` or substitute `backend`. A component Dockerfile uses its component directory as the build context. For CI changes, run `actionlint` 1.7.7 and `bash .github/ci/self-check.sh`. Gitleaks scans every PR, including secrets removed in later commits. To reproduce it locally on the PR merge commit, use the CI command with the same base and merge SHAs.
 
 When updating Terraform providers, run `terraform -chdir=infra providers lock -platform=linux_arm64 -platform=darwin_arm64` and include the lock file changes. This records package hashes for the Linux ARM64 CI runners and Apple Silicon development machines so `init -lockfile=readonly` and subsequent commands can verify the installed providers.
@@ -46,6 +48,10 @@ GitHub caches are branch-scoped. The first run for a key is cold, and feature br
 3. Choose **Review deployments**, select the intended environment, and approve it. The waiting apply job resumes in that run. No run ID or second dispatch is needed.
 
 Each apply restores the exact saved plan and build outputs. It verifies the bundle checksum and backend identity before decrypting and restoring files; it never rebuilds. Plan and apply use the same commit. Terraform rejects a plan whose state has become stale. Apply jobs serialize per environment and never cancel an apply already running. Approval does not reserve the environment: competing branch plans may become stale after another apply.
+
+Lambda packages are uploaded to a private versioned S3 bucket and signed by AWS Signer during apply; Lambda enforces the configured signing profile. The deployment role needs S3, Signer, Lambda code-signing and KMS grant permissions. Review these permissions and the first plan before approval. Old signed packages are retained, and unsigned noncurrent package versions expire after 90 days. Build packaging removes installed command-line scripts and their RECORD entries because their machine-specific interpreter paths are not needed by Lambda.
+
+The frontend has a second private S3 origin in the same Region, populated by the same Terraform apply. CloudFront retries frontend GET and HEAD requests against it on 500, 502, 503 or 504 responses. This does not protect against a Region-wide outage or provide failover for the API and streaming POST requests. The buckets can temporarily contain different asset versions while an apply is running.
 
 Plan artifacts expire after one day. If expired or stale, rerun all jobs (or start a new deployment run), review the new plan, and approve again. Do not rerun only apply to refresh a plan. The optional manual run is for creating a fresh plan, not for approving one. Old cross-run plans are no longer supported. The optional destroy operation has been removed from the normal deployment workflow.
 

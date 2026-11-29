@@ -71,3 +71,42 @@ def test_prepare_removes_stale_build_inputs(tmp_path, monkeypatch):
     (tmp_path / "artifacts/stale.zip").write_bytes(b"stale")
     build.prepare()
     assert list((tmp_path / "artifacts").iterdir()) == []
+
+
+def test_build_omits_installed_cli_scripts(tmp_path, monkeypatch):
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    (tmp_path / "frontend/dist").mkdir(parents=True)
+    (tmp_path / "backend/src").mkdir(parents=True)
+    (tmp_path / "backend/streaming").mkdir(parents=True)
+    (tmp_path / "infra/openapi").mkdir(parents=True)
+    (tmp_path / "infra/openapi/openapi.json.tftpl").write_text("{}")
+    (tmp_path / "artifacts/python/bin").mkdir(parents=True)
+    (tmp_path / "artifacts/python/bin/cli").write_text("#!/machine-specific/python")
+    (tmp_path / "artifacts/python/dependency.py").write_text("pass")
+    (tmp_path / "artifacts/python/dependency.dist-info").mkdir()
+    (tmp_path / "artifacts/python/dependency.dist-info/RECORD").write_text(
+        "bin/cli,sha256=machine-specific,10\ndependency.py,,\n"
+    )
+    (tmp_path / "artifacts/requirements.txt").write_text("")
+    for name in ["handler.mjs", "reply.mjs", "service.mjs", "package.json"]:
+        (tmp_path / "backend/streaming" / name).write_text("")
+
+    build.main()
+
+    with zipfile.ZipFile(tmp_path / "artifacts/api.zip") as archive:
+        assert archive.namelist() == ["dependency.dist-info/RECORD", "dependency.py"]
+        assert archive.read("dependency.dist-info/RECORD") == b"dependency.py,,\n"
+
+    first_build = (tmp_path / "artifacts/api.zip").read_bytes()
+    (tmp_path / "artifacts/python/bin").mkdir(parents=True)
+    (tmp_path / "artifacts/python/bin/cli").write_text("#!/another-machine/python")
+    (tmp_path / "artifacts/python/dependency.py").write_text("pass")
+    (tmp_path / "artifacts/python/dependency.dist-info").mkdir()
+    (tmp_path / "artifacts/python/dependency.dist-info/RECORD").write_text(
+        "bin/cli,sha256=different,20\ndependency.py,,\n"
+    )
+    (tmp_path / "artifacts/requirements.txt").write_text("")
+
+    build.main()
+
+    assert (tmp_path / "artifacts/api.zip").read_bytes() == first_build

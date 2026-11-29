@@ -48,6 +48,52 @@ resource "aws_s3_bucket_lifecycle_configuration" "web" {
   }
 }
 
+resource "aws_s3_bucket" "web_failover" {
+  bucket_prefix = "${local.name}-web-failover-"
+}
+
+resource "aws_s3_bucket_public_access_block" "web_failover" {
+  bucket                  = aws_s3_bucket.web_failover.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "web_failover" {
+  bucket = aws_s3_bucket.web_failover.id
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "web_failover" {
+  bucket = aws_s3_bucket.web_failover.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "web_failover" {
+  bucket = aws_s3_bucket.web_failover.id
+  rule {
+    id     = "retire-replaced-assets"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+    noncurrent_version_expiration { noncurrent_days = 30 }
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "web_failover" {
+  bucket = aws_s3_bucket.web_failover.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
 ###############################
 # CloudFront Origin Access
 ###############################
@@ -117,6 +163,19 @@ resource "aws_cloudfront_distribution" "web" {
     origin_access_control_id = aws_cloudfront_origin_access_control.web.id
   }
   origin {
+    domain_name              = aws_s3_bucket.web_failover.bucket_regional_domain_name
+    origin_id                = "web-failover"
+    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
+  }
+  origin_group {
+    origin_id = "web-group"
+    failover_criteria {
+      status_codes = [500, 502, 503, 504]
+    }
+    member { origin_id = "web" }
+    member { origin_id = "web-failover" }
+  }
+  origin {
     domain_name = "${aws_api_gateway_rest_api.api.id}.execute-api.${var.region}.amazonaws.com"
     origin_id   = "api"
     origin_path = "/${var.environment}"
@@ -129,7 +188,7 @@ resource "aws_cloudfront_distribution" "web" {
     }
   }
   default_cache_behavior {
-    target_origin_id           = "web"
+    target_origin_id           = "web-group"
     viewer_protocol_policy     = "redirect-to-https"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]
@@ -171,6 +230,15 @@ resource "aws_s3_bucket_policy" "web" {
   depends_on = [aws_s3_bucket_public_access_block.web]
 }
 
+resource "aws_s3_bucket_policy" "web_failover" {
+  bucket = aws_s3_bucket.web_failover.id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Principal = { Service = "cloudfront.amazonaws.com" }, Action = "s3:GetObject", Resource = "${aws_s3_bucket.web_failover.arn}/*", Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.web.arn } } },
+    { Effect = "Deny", Principal = "*", Action = "s3:*", Resource = [aws_s3_bucket.web_failover.arn, "${aws_s3_bucket.web_failover.arn}/*"], Condition = { Bool = { "aws:SecureTransport" = "false" } } }
+  ] })
+  depends_on = [aws_s3_bucket_public_access_block.web_failover]
+}
+
 ###############################
 # Frontend Assets and Runtime Configuration
 ###############################
@@ -191,6 +259,24 @@ resource "aws_s3_object" "frontend" {
 
 resource "aws_s3_object" "config" {
   bucket        = aws_s3_bucket.web.id
+  key           = "runtime-config.json"
+  content_type  = "application/json"
+  cache_control = "no-store"
+  content       = jsonencode({ region = var.region, userPoolId = aws_cognito_user_pool.users.id, clientId = aws_cognito_user_pool_client.web.id })
+}
+
+resource "aws_s3_object" "frontend_failover" {
+  for_each      = fileset("${path.module}/../artifacts/frontend", "**")
+  bucket        = aws_s3_bucket.web_failover.id
+  key           = each.value
+  source        = "${path.module}/../artifacts/frontend/${each.value}"
+  source_hash   = filesha256("${path.module}/../artifacts/frontend/${each.value}")
+  content_type  = lookup(local.mime, reverse(split(".", each.value))[0], "application/octet-stream")
+  cache_control = "no-cache"
+}
+
+resource "aws_s3_object" "config_failover" {
+  bucket        = aws_s3_bucket.web_failover.id
   key           = "runtime-config.json"
   content_type  = "application/json"
   cache_control = "no-store"

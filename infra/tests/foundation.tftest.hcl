@@ -9,6 +9,16 @@ mock_provider "aws" {
 
 run "dev_security_boundaries" {
   command = plan
+  override_resource {
+    target          = aws_kms_key.logs
+    override_during = plan
+    values          = { arn = "arn:aws:kms:eu-west-3:000000000000:key/test" }
+  }
+  override_resource {
+    target          = aws_lambda_code_signing_config.app
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:eu-west-3:000000000000:code-signing-config:test" }
+  }
   variables {
     environment = "dev"
   }
@@ -19,6 +29,10 @@ run "dev_security_boundaries" {
   assert {
     condition     = alltrue([for fn in aws_lambda_function.app : fn.architectures == tolist(["arm64"]) && fn.tracing_config[0].mode == "Active"])
     error_message = "Both Lambdas must run on ARM64 with tracing."
+  }
+  assert {
+    condition     = alltrue([for fn in aws_lambda_function.app : fn.kms_key_arn == aws_kms_key.logs.arn && fn.code_signing_config_arn == aws_lambda_code_signing_config.app.arn]) && aws_lambda_code_signing_config.app.policies[0].untrusted_artifact_on_deployment == "Enforce"
+    error_message = "Both Lambdas must use the customer-managed key and enforce signed packages."
   }
   assert {
     condition     = aws_api_gateway_stage.api.xray_tracing_enabled && !aws_api_gateway_method_settings.api.settings[0].data_trace_enabled
@@ -44,6 +58,10 @@ run "dev_security_boundaries" {
   assert {
     condition     = aws_s3_bucket_public_access_block.web.block_public_acls && aws_s3_bucket_public_access_block.web.block_public_policy && aws_s3_bucket_public_access_block.web.ignore_public_acls && aws_s3_bucket_public_access_block.web.restrict_public_buckets
     error_message = "The frontend origin must remain private."
+  }
+  assert {
+    condition     = aws_s3_bucket_public_access_block.web_failover.block_public_acls && aws_s3_bucket_public_access_block.web_failover.block_public_policy && aws_s3_bucket_public_access_block.web_failover.ignore_public_acls && aws_s3_bucket_public_access_block.web_failover.restrict_public_buckets && aws_cloudfront_distribution.web.default_cache_behavior[0].target_origin_id == "web-group" && toset(one(aws_cloudfront_distribution.web.origin_group).failover_criteria[0].status_codes) == toset([500, 502, 503, 504])
+    error_message = "The frontend failover bucket must stay private and receive traffic on origin errors."
   }
   assert {
     condition     = aws_cloudfront_distribution.web.ordered_cache_behavior[0].path_pattern == "/api/*" && aws_cloudfront_distribution.web.ordered_cache_behavior[0].cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" && !aws_cloudfront_distribution.web.ordered_cache_behavior[0].compress
