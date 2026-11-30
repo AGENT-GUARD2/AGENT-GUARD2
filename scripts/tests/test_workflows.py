@@ -16,6 +16,19 @@ def test_backend_job_provides_node_for_contract_tests():
     )
 
 
+def test_mutation_report_is_separate_from_required_gate():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/ci.yml").read_text()
+    mutation = re.search(r"(?ms)^  mutation:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
+    gate = re.search(r"(?ms)^  gate:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
+    assert mutation is not None and gate is not None
+    assert "fromJSON(needs.route.outputs.changes).backend" in mutation.group(1)
+    assert "mutmut run" in mutation.group(1)
+    assert "mutmut results" in mutation.group(1)
+    assert "test ! -s" in mutation.group(1)
+    assert "mutation" not in gate.group(1)
+
+
 @pytest.mark.parametrize(
     "workflow,job,python_command",
     [

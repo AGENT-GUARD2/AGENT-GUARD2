@@ -108,6 +108,33 @@ jobs:
           uv run --locked bandit -r ../scripts -x ../scripts/tests
         working-directory: backend
 
+  mutation:
+    name: Backend mutation report
+    needs: route
+    if: ${{ fromJSON(needs.route.outputs.changes).backend }}
+    runs-on: agentguard-isolated
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check runner Python and uv
+        run: |
+          test "$(/opt/python/3.14.10/bin/python3 --version)" = 'Python 3.14.10'
+          echo /opt/python/3.14.10/bin >> "$GITHUB_PATH"
+          test "$(uv --version)" = 'uv 0.8.17'
+          echo "UV_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/uv" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: .ci-cache/uv
+          key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('backend/uv.lock') }}
+      - name: Run mutation tests
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run --locked mutmut run
+          uv run --locked mutmut results | tee "$RUNNER_TEMP/mutmut-results.txt"
+          test ! -s "$RUNNER_TEMP/mutmut-results.txt"
+
   streaming:
     needs: route
     if: ${{ fromJSON(needs.route.outputs.changes).streaming }}

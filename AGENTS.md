@@ -20,7 +20,7 @@ Apply these rules to all coding tasks in this repository. They implement [Ponyta
 - Run the relevant tests and checks locally after each change, including docs checks for docs-only changes when available. Use the same commands and configuration as CI. Fix failures locally before any authorized commit, push, or CI run. Batch related changes to minimize commits and runner usage.
 - Enforce at least **85% line coverage** across the project's Python application code with pytest and pytest-cov. Fail the local coverage check and CI below 85%. Never narrow the measured source or add exclusions to make the gate pass.
 - Require the applicable checks in GitHub Actions. Use pytest and pytest-cov for tests and coverage, Ruff for linting and formatting, Bandit for Python security, Checkov for Terraform and other supported infrastructure-as-code checks, Gitleaks for secrets, and Trivy for dependency and container image vulnerabilities where applicable.
-- Use mutmut for targeted mutation testing when useful. Keep it optional and outside the required CI checks.
+- Use mutmut to report whether backend tests detect changes to application behavior. Run it as a separate reporting job on backend pull requests, outside the required CI gate. Review survivors for meaningful test gaps and equivalent mutations.
 - Report failures and checks you could not run. All required CI checks must pass before merge. Never bypass or weaken a check to pass it.
 
 ## Terraform and AWS access

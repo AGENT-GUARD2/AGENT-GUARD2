@@ -23,6 +23,7 @@ def test_identity_uses_only_authorizer_claims():
         "/api/v1/me",
         {"sub": "user", "email": "demo@example.invalid", "secret": "hidden"},
     )
+    assert response["statusCode"] == 200
     assert json.loads(response["body"]) == {
         "id": "user",
         "email": "demo@example.invalid",
@@ -36,8 +37,9 @@ def test_missing_or_malformed_claims():
 
 
 def test_unknown_route_and_method():
-    assert call("/missing")["statusCode"] == 404
-    assert call("/api/v1/me", method="POST")["statusCode"] == 404
+    for response in [call("/missing"), call("/api/v1/me", method="POST")]:
+        assert response["statusCode"] == 404
+        assert json.loads(response["body"]) == {"error": "Not found"}
 
 
 def test_sanitized_errors(capsys):
