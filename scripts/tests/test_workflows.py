@@ -25,6 +25,7 @@ def test_mutation_report_is_separate_from_required_gate():
     assert "fromJSON(needs.route.outputs.changes).backend" in mutation.group(1)
     assert "mutmut run" in mutation.group(1)
     assert "mutmut results" in mutation.group(1)
+    assert 'mutmut show "${mutant%:}"' in mutation.group(1)
     assert "test ! -s" in mutation.group(1)
     assert "mutation" not in gate.group(1)
 
