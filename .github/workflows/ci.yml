@@ -134,6 +134,7 @@ jobs:
           uv run --locked mutmut run
           uv run --locked mutmut results | tee "$RUNNER_TEMP/mutmut-results.txt"
           while read -r mutant status; do
+            echo "Mutation $mutant $status"
             uv run --locked mutmut show "${mutant%:}"
           done < "$RUNNER_TEMP/mutmut-results.txt"
           test ! -s "$RUNNER_TEMP/mutmut-results.txt"
