@@ -1,0 +1,143 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import services
+
+
+def roots(tmp_path):
+    for name in ("lambdas", "agentcore"):
+        (tmp_path / "backend" / name).mkdir(parents=True)
+
+
+def npm_service(path):
+    path.mkdir()
+    (path / "package.json").write_text(
+        json.dumps(
+            {
+                "scripts": {"lint": "lint", "test": "test", "build": "build"},
+                "files": ["handler.mjs"],
+            }
+        )
+    )
+    (path / "package-lock.json").write_text("{}")
+    (path / "handler.mjs").write_text("export const handler = () => {};\n")
+
+
+def python_service(path):
+    (path / "src/nested").mkdir(parents=True)
+    (path / "tests").mkdir()
+    (path / "pyproject.toml").write_text("[project]\nname = 'fixture'\n")
+    (path / "uv.lock").write_text("")
+    (path / "src/main.py").write_text(
+        "def lambda_handler(event, context): return None\n"
+    )
+
+
+def test_discover_multiple_services_and_nested_source(tmp_path):
+    roots(tmp_path)
+    python_service(tmp_path / "backend/lambdas/first")
+    python_service(tmp_path / "backend/lambdas/second")
+    npm_service(tmp_path / "backend/lambdas/stream")
+    runtime = tmp_path / "backend/agentcore/runtime"
+    runtime.mkdir()
+    (runtime / "Dockerfile").write_text("FROM scratch\n")
+    found = services.discover(tmp_path)
+    assert [(s.path.name, s.language, s.container) for s in found] == [
+        ("first", "python", False),
+        ("second", "python", False),
+        ("stream", "npm", False),
+        ("runtime", None, True),
+    ]
+
+
+@pytest.mark.parametrize(
+    "kind", ["unsupported", "npm-lock", "python-lock", "agentcore"]
+)
+def test_discovery_rejects_invalid_service(tmp_path, kind):
+    roots(tmp_path)
+    path = (
+        tmp_path
+        / "backend"
+        / ("agentcore" if kind == "agentcore" else "lambdas")
+        / "invalid"
+    )
+    path.mkdir()
+    if kind == "npm-lock":
+        (path / "package.json").write_text("{}")
+    if kind == "python-lock":
+        (path / "pyproject.toml").write_text("")
+    with pytest.raises(ValueError):
+        services.discover(tmp_path)
+
+
+def test_discovery_tracks_additions_and_deletions(tmp_path):
+    roots(tmp_path)
+    path = tmp_path / "backend/lambdas/new"
+    assert services.discover(tmp_path) == []
+    npm_service(path)
+    assert len(services.discover(tmp_path)) == 1
+    import shutil
+
+    shutil.rmtree(path)
+    assert services.discover(tmp_path) == []
+
+
+def test_python_source_cannot_bypass_coverage_in_container(tmp_path):
+    roots(tmp_path)
+    runtime = tmp_path / "backend/agentcore/runtime"
+    runtime.mkdir()
+    (runtime / "Dockerfile").write_text("FROM scratch\n")
+    (runtime / "main.py").write_text("print('runtime')\n")
+    with pytest.raises(ValueError, match="Python source requires"):
+        services.discover(tmp_path)
+
+
+def test_failure_stops_checks_and_propagates(tmp_path, monkeypatch):
+    root = tmp_path / "service"
+    calls = []
+
+    def fail(*command, **kwargs):
+        calls.append(command)
+        if command[:3] == ("npm", "run", "test"):
+            raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(services, "run", fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        services.validate(services.Service(root, "lambdas", "npm", False))
+    assert not any(command[:3] == ("npm", "run", "build") for command in calls)
+
+
+def test_agentcore_build_and_scan(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(services, "run", lambda *args, **kwargs: calls.append(args))
+    services.validate(services.Service(tmp_path, "agentcore", "python", True))
+    assert any(
+        command[:4] == ("docker", "build", "--platform", "linux/arm64")
+        for command in calls
+    )
+    assert any("--include-dev-deps" in command for command in calls)
+    assert any("/scan/image.tar" in command for command in calls)
+    assert any("--cov-fail-under=85" in command for command in calls)
+
+
+def test_mutation_report_runs_remaining_services_after_failure(tmp_path, monkeypatch):
+    checked = []
+
+    def mutate(service):
+        checked.append(service.path.name)
+        if service.path.name == "first":
+            raise RuntimeError("survivor")
+
+    monkeypatch.setattr(services, "mutation", mutate)
+    items = [
+        services.Service(tmp_path / name, "lambdas", "python", False)
+        for name in ("first", "second")
+    ]
+    with pytest.raises(SystemExit):
+        services.mutation_report(items)
+    assert checked == ["first", "second"]

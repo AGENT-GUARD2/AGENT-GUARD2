@@ -3,7 +3,6 @@ set -euo pipefail
 
 component=$1
 directory=$component
-[[ "$component" != streaming ]] || directory=backend/streaming
 scanner=aquasec/trivy:0.76.2
 docker run --rm -v "$PWD/$directory:/scan:ro" "$scanner" fs \
   --scanners vuln --include-dev-deps --exit-code 1 /scan

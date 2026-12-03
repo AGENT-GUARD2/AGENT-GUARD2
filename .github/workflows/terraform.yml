@@ -84,9 +84,8 @@ jobs:
         id: build_inputs
         working-directory: source
         run: |
-          digest=$(git rev-parse HEAD:frontend HEAD:backend/src HEAD:backend/streaming \
-            HEAD:backend/pyproject.toml HEAD:backend/uv.lock HEAD:infra/openapi \
-            HEAD:scripts/build.py HEAD:.github/ci/build.sh HEAD:.github/workflows/terraform.yml | sha256sum | cut -d ' ' -f 1)
+          digest=$(git rev-parse HEAD:frontend HEAD:backend HEAD:infra/openapi \
+            HEAD:scripts/build.py HEAD:scripts/services.py HEAD:.github/ci/build.sh HEAD:.github/workflows/terraform.yml | sha256sum | cut -d ' ' -f 1)
           echo "key=deployment-build-v1-${RUNNER_OS}-${RUNNER_ARCH}-${digest}" >> "$GITHUB_OUTPUT"
       - name: Restore deployment build
         id: build_cache
@@ -129,7 +128,7 @@ jobs:
         if: steps.build_cache.outputs.cache-hit != 'true'
         with:
           path: .ci-cache/uv
-          key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('source/backend/uv.lock') }}
+          key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('source/backend/**/uv.lock') }}
       - name: Build selected deployment source
         if: steps.build_cache.outputs.cache-hit != 'true'
         working-directory: source

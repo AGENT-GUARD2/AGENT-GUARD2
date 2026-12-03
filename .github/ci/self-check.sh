@@ -2,14 +2,13 @@
 set -euo pipefail
 
 helpers=$(cd "$(dirname "$0")" && pwd)
-bash "$helpers/build-self-check.sh"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
 git init -q
 git config user.name CI
 git config user.email ci@example.invalid
-mkdir -p frontend/docs backend/streaming docs
+mkdir -p frontend/docs backend/lambdas/stream docs
 touch frontend/app backend/app
 git add .
 git commit -qm base
@@ -24,20 +23,19 @@ bash "$helpers/checks.sh" changes "$base" HEAD |
 git mv frontend/app backend/frontend
 git commit -qm move
 bash "$helpers/checks.sh" changes "$base" HEAD |
-  jq -e '.frontend and .backend and (.infra or .workflow | not)' >/dev/null
+  jq -e '.frontend and .backend and .infra and (.workflow | not)' >/dev/null
 
 mkdir -p .github/ci
 touch .github/ci/deployment.sh
 git add .
 git commit -qm workflow
 changes=$(bash "$helpers/checks.sh" changes HEAD^ HEAD)
-jq -e '[to_entries[] | select(.value) | .key] == ["workflow"]' <<< "$changes" >/dev/null
+jq -e '.workflow and .backend and (.frontend or .infra | not)' <<< "$changes" >/dev/null
 
 needs=$(jq -cn --arg changes "$changes" '{
   route:{result:"success",outputs:{$changes}}, secrets:{result:"success"},
-  frontend:{result:"skipped"},backend:{result:"skipped"},
-  frontend_scan:{result:"skipped"},backend_scan:{result:"skipped"},
-  streaming:{result:"skipped"},streaming_scan:{result:"skipped"},
+  frontend:{result:"skipped"},backend:{result:"success"},
+  frontend_scan:{result:"skipped"},
   infra:{result:"skipped"},infra_scan:{result:"skipped"},workflow:{result:"success"}
 }')
 bash "$helpers/checks.sh" gate <<< "$needs"
@@ -49,21 +47,29 @@ for result in failure cancelled skipped; do
   fi
 done
 
+for result in failure cancelled skipped; do
+  if jq --arg result "$result" '.backend.result = $result' <<< "$needs" |
+    bash "$helpers/checks.sh" gate; then
+    echo "Gate accepted backend result: $result" >&2
+    exit 1
+  fi
+done
+
 touch .github/ci/trivy.sh
 git add .
 git commit -qm scanner
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
-  jq -e '.workflow and .frontend_scan and .backend_scan and (.frontend or .backend or .infra | not)' >/dev/null
-touch backend/uv.lock
+  jq -e '.workflow and .frontend_scan and .backend and (.frontend or .infra | not)' >/dev/null
+touch backend/lambdas/api.lock
 git add .
 git commit -qm lock
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
-  jq -e '.backend and .backend_scan and (.frontend or .frontend_scan or .workflow or .infra | not)' >/dev/null
+  jq -e '.backend and .infra and (.frontend or .frontend_scan or .workflow | not)' >/dev/null
 touch frontend/Dockerfile
 git add .
 git commit -qm image
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
-  jq -e '.frontend_scan and (.frontend or .backend or .backend_scan or .workflow or .infra | not)' >/dev/null
+  jq -e '.frontend_scan and .frontend and .infra and (.backend or .workflow | not)' >/dev/null
 
 mkdir bin
 export PATH="$scratch/bin:$PATH" GITHUB_REPOSITORY=owner/repo
@@ -104,12 +110,12 @@ fixture_http_failure=true reject protection dev
 GH_TOKEN='' reject protection dev
 reject operation destroy
 
-# Streaming manifests select the Node checks and scan without selecting Python.
-touch backend/streaming/package-lock.json
+# Streaming manifests select backend checks and packaging.
+touch backend/lambdas/stream/package-lock.json
 git add .
 git commit -qm streaming
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
-  jq -e '.streaming and .streaming_scan and (.backend or .backend_scan | not)' >/dev/null
+  jq -e '.backend and .infra and (.frontend or .frontend_scan | not)' >/dev/null
 
 # Ciphertext is checked against the trusted plan-job checksum before decryption.
 export TF_PLAN_PASSPHRASE=ci-fixture-only

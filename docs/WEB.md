@@ -14,7 +14,7 @@ The initial interface is an explicitly labeled demonstration. It has no agent, t
 | GET `/api/v1/me` | Cognito ID token, matching app client | Validated `id` and `email` claims |
 | POST `/api/v1/chat/messages/stream` | Same authorizer | `text/event-stream` |
 
-Submit JSON `{"message":"Hello"}` with 1–4,000 Unicode code points and non-whitespace content. Invalid requests receive a JSON error before stream metadata. Stream events are `delta` with `{"text":"..."}`, `done` with `{"demo":true}`, or `error` with a sanitized `{"message":"..."}`. A connection ending without `done` is interrupted. Stop cancels fetch and invalidates pending state updates. The independently replaceable async reply generator is `backend/streaming/reply.mjs`.
+Submit JSON `{"message":"Hello"}` with 1–4,000 Unicode code points and non-whitespace content. Invalid requests receive a JSON error before stream metadata. Stream events are `delta` with `{"text":"..."}`, `done` with `{"demo":true}`, or `error` with a sanitized `{"message":"..."}`. A connection ending without `done` is interrupted. Stop cancels fetch and invalidates pending state updates. The independently replaceable async reply generator is `backend/lambdas/stream/reply.mjs`.
 
 The streaming integration uses AWS's response-streaming invocation URI and `responseTransferMode: STREAM`. `awslambda.HttpResponseStream.from` writes the HTTP metadata and eight-byte delimiter required by API Gateway. See [AWS streaming integration requirements](https://docs.aws.amazon.com/apigateway/latest/developerguide/response-transfer-mode-lambda.html).
 
@@ -22,7 +22,7 @@ The OpenAPI response declares `text/event-stream` without a response model becau
 
 ## Local development and deployment
 
-Run `uv sync --locked` in `backend/` and `npm ci` in `frontend/` and `backend/streaming/`. From the repository root, `bash .github/ci/build.sh` builds ARM64 Python wheels, deterministic Lambda ZIPs, the frontend, and the single OpenAPI template into ignored `artifacts/`. Python 3.14, Node 22, and uv are required. Use `npm run dev` in `frontend/` with a locally provided public runtime config to connect to an approved environment.
+Run `uv sync --locked` in `backend/lambdas/api/` and `npm ci` in `frontend/` and `backend/lambdas/stream/`. From the repository root, `bash .github/ci/build.sh` builds ARM64 Python wheels, deterministic Lambda ZIPs, the frontend, and the single OpenAPI template into ignored `artifacts/`. Python 3.14, Node 22, and uv are required. Use `npm run dev` in `frontend/` with a locally provided public runtime config to connect to an approved environment.
 
 Terraform 1.13.5 manages separate dev/prod states, defaulting to Paris (`eu-west-3`). CloudFront serves encrypted private S3 objects through OAC and forwards `/api/*` requests, including Authorization, to the regional API with caching and compression disabled. Only navigation requests on the frontend behavior are rewritten; API errors and missing assets retain their real statuses. Public runtime config and index content are not cached. Existing state storage and GitHub OIDC roles must be provisioned separately.
 

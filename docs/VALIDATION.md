@@ -4,7 +4,7 @@ Validated on 2026-11-27. No AWS mutations, Terraform apply, CI writes, commits, 
 
 | Check | Result |
 | --- | --- |
-| Python application tests | 5 passed; 100% line coverage across all `backend/src` |
+| Python application tests | 5 passed; 100% line coverage across the API application source (now `backend/lambdas/api/src`) |
 | Deployment helper and contract tests | 9 passed |
 | Frontend | Lint, type checking, 12 Vitest tests, production build passed |
 | Node streaming | Syntax checks and 6 streaming/handler/disconnect tests passed |
