@@ -33,6 +33,12 @@ def test_identity_uses_only_authorizer_claims():
 def test_missing_or_malformed_claims():
     for claims in [None, {}, "invalid"]:
         assert call("/api/v1/me", claims)["statusCode"] == 401
+    event = {
+        "httpMethod": "GET",
+        "path": "/api/v1/me",
+        "requestContext": {"authorizer": {}},
+    }
+    assert lambda_handler(event, None)["statusCode"] == 401
     assert json.loads(call("/api/v1/me", {"sub": "user"})["body"])["email"] == ""
 
 
