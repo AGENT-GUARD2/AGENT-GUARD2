@@ -116,36 +116,8 @@ resource "aws_cloudfront_function" "navigation" {
   code    = file("${path.module}/navigation.js")
 }
 
-resource "aws_cloudfront_response_headers_policy" "web" {
-  name = local.name
-  security_headers_config {
-    content_security_policy {
-      content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
-      override                = true
-    }
-    content_type_options { override = true }
-    frame_options {
-      frame_option = "DENY"
-      override     = true
-    }
-    referrer_policy {
-      referrer_policy = "no-referrer"
-      override        = true
-    }
-    strict_transport_security {
-      access_control_max_age_sec = 31536000
-      preload                    = true
-      include_subdomains         = true
-      override                   = true
-    }
-  }
-  custom_headers_config {
-    items {
-      header   = "Permissions-Policy"
-      value    = "camera=(), microphone=(), geolocation=()"
-      override = true
-    }
-  }
+data "aws_cloudfront_response_headers_policy" "web" {
+  name = "Managed-SecurityHeadersPolicy"
 }
 
 ###############################
@@ -153,27 +125,16 @@ resource "aws_cloudfront_response_headers_policy" "web" {
 ###############################
 
 resource "aws_cloudfront_distribution" "web" {
+  #checkov:skip=CKV_AWS_310:Origin failover is not included in the CloudFront Free plan.
   enabled             = true
   is_ipv6_enabled     = true
   default_root_object = "index.html"
   price_class         = "PriceClass_100"
+  web_acl_id          = aws_wafv2_web_acl.web.arn
   origin {
     domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
     origin_id                = "web"
     origin_access_control_id = aws_cloudfront_origin_access_control.web.id
-  }
-  origin {
-    domain_name              = aws_s3_bucket.web_failover.bucket_regional_domain_name
-    origin_id                = "web-failover"
-    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
-  }
-  origin_group {
-    origin_id = "web-group"
-    failover_criteria {
-      status_codes = [500, 502, 503, 504]
-    }
-    member { origin_id = "web" }
-    member { origin_id = "web-failover" }
   }
   origin {
     domain_name = "${aws_api_gateway_rest_api.api.id}.execute-api.${var.region}.amazonaws.com"
@@ -188,12 +149,12 @@ resource "aws_cloudfront_distribution" "web" {
     }
   }
   default_cache_behavior {
-    target_origin_id           = "web-group"
+    target_origin_id           = "web"
     viewer_protocol_policy     = "redirect-to-https"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]
     cache_policy_id            = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.web.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.web.id
     compress                   = true
     function_association {
       event_type   = "viewer-request"
@@ -208,7 +169,7 @@ resource "aws_cloudfront_distribution" "web" {
     cached_methods             = ["GET", "HEAD"]
     cache_policy_id            = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
     origin_request_policy_id   = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.web.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.web.id
     compress                   = false
   }
   restrictions {

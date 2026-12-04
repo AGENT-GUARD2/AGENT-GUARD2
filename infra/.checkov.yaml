@@ -1,7 +1,6 @@
 # Deferred controls from PR #6; review and remove each exception later.
 skip-check:
   - CKV_AWS_18  # S3 bucket access logging
-  - CKV_AWS_68  # CloudFront distribution WAF protection
   - CKV_AWS_86  # CloudFront distribution access logging
   - CKV_AWS_116  # Lambda dead-letter queue
   - CKV_AWS_117  # Lambda deployment inside a VPC
