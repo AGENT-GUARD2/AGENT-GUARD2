@@ -63,13 +63,27 @@ Avant de pousser, lancez les tests, contrôles de style, de types et de sécurit
 1. Vérifiez vos changements localement, créez un commit, puis poussez votre branche et ouvrez une pull request (PR) vers la branche cible.
 2. Dans les contrôles de la PR, corrigez les échecs et attendez que `CI gate` soit vert avant la fusion. Les tests de PR sont distincts du déploiement.
 
-   > **Capture à ajouter :** page de la PR montrant la branche cible et les contrôles, avec `CI gate` en vert. Repérez l'onglet **Checks** pour consulter le détail d'un échec.
+   > La page de la PR affiche la branche cible et les contrôles en cours. Attendez que `CI gate` soit vert et consultez l'onglet **Checks** pour le détail.
+
+   ![Exemple de pull request avec les contrôles en cours](imgs/GuideCI-PRchecks.png)
 
 3. Pour déployer en **dev**, ouvrez dans **Actions** l'exécution **Deploy dev** correspondant au commit voulu. Vérifiez que la CI de ce commit est verte, puis examinez le résumé et la sortie du **plan** Terraform : il décrit les changements prévus sans les appliquer. Si vous validez ce plan, cliquez sur **Review deployments**, cochez l'environnement `dev`, puis cliquez sur **Approve and deploy**. Le job **apply** applique alors le plan validé dans cette même exécution.
 
-   > **Capture à ajouter :** résumé du job **plan** montrant les changements proposés et l'accès à la sortie détaillée. Vérifiez les créations, modifications et suppressions avant de continuer.
+   > Le résumé du job **plan** présente les ressources concernées. Vérifiez les créations, modifications et suppressions ainsi que la sortie détaillée avant de continuer.
 
-   > **Capture à ajouter :** écran **Review deployments** montrant la case de l'environnement `dev` et le bouton **Approve and deploy**. La même démarche s'applique à `prod`.
+   ![Exemple de résumé d'un plan Terraform](imgs/GuideCI-PlanSummary.png)
+
+   > Une fois le plan terminé, le job **apply** attend une approbation. Cliquez sur **Review pending deployments** pour ouvrir la fenêtre de validation.
+
+   ![Job apply en attente d'approbation](imgs/GuideCI-pendingApply.png)
+
+   > Dans la fenêtre de validation, sélectionnez `dev`, puis **Approve and deploy** après avoir vérifié le plan. La même démarche s'applique à `prod`.
+
+   ![Fenêtre d'approbation du déploiement dev](imgs/GuideCI-ApprovalWindow.png)
+
+   > Si un autre **apply** occupe le même environnement, le nouveau job attend sa fin avant de pouvoir être approuvé ou exécuté. Voir la note sur les déploiements simultanés ci-dessus.
+
+   ![Job apply attendant la fin d'un autre déploiement](imgs/GuideCI-otherWorkflowRunning.png)
 
 > **IMPORTANT:** Lorsque l'on déploie de l'infrastructure, il est **ESSENTIEL** de vérifier le plan généré. Le plan doit correspondre à ce que vous avez fait. Si des ressources sont détruites ou créées en masse, il y a probablement quelque chose qui ne va pas ! L'infrastructure coûte de l'argent : veillez à toujours maîtriser ce que vous faites. Par ailleurs, faites attention à ne pas détruire ou remplacer des ressources qui doivent persister ***(bases de données, domaines en tout genre, API...)***.
 
@@ -93,6 +107,8 @@ GitHub Actions sépare les vérifications de PR des workflows de déploiement. �
 | **Backend mutation report** | Sur les PR backend : modifie temporairement le code pour voir si les tests détectent ces changements ; rapport séparé, hors de `CI gate`. |
 | **CI gate** | Sur chaque PR : regroupe les résultats attendus et échoue si un contrôle requis échoue ou manque. |
 
-   > **Capture à ajouter :** capture de la CI avec les test qui ont tournés et ceux qui ont été skip
+   > L'onglet **Checks** présente les contrôles réussis, ignorés ou en échec.
+
+   ![Exemple de contrôles CI et de leurs résultats](imgs/GuideCI-Checks.png)
 
 Les workflows de déploiement construisent ou récupèrent les artefacts et exécutent ensuite **plan** : Terraform compare la configuration à l'état de l'environnement et présente les changements prévus. Après revue et approbation manuelle, **apply** applique le plan enregistré avec les mêmes artefacts. Il n'existe pas de job **destroy** dans le workflow normal : une suppression éventuelle apparaît dans le plan et doit être examinée avant approbation.
