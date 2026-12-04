@@ -165,4 +165,4 @@ Le périmètre et les décisions présentés ici devront être répercutés dans
 - [NVIDIA — OpenShell : contrôles de sécurité](https://docs.nvidia.com/openshell/latest/security/best-practices)
 - [NVIDIA — OpenShell v0.1.11 : règles réseau et MCP](https://docs.nvidia.com/openshell/v0.1.11/how-it-works/policies/network-rules)
 - [OpenSandbox — Architecture](https://github.com/opensandbox-group/OpenSandbox/blob/main/docs/architecture/index.md)
-- Documents internes : `docs/SPEC.md`, `docs/CI.md`, `docs/proposition.txt`, cahier des charges et retour de Badr, déposant du projet.
+- Documents internes : `docs/SPEC.md`, `docs/CI.md`, cahier des charges et retour de Badr, déposant du projet.
