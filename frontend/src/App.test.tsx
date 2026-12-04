@@ -9,6 +9,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { Auth, SessionExpired } from "./auth";
 import userEvent from "@testing-library/user-event";
+vi.mock("./OrbitalSecurity", () => ({ default: () => null }));
+
 const service = (signedIn = true) =>
   ({
     token: vi
@@ -129,4 +131,36 @@ it("supports keyboard access to login fields and submission", async () => {
   expect(document.activeElement).toBe(screen.getByLabelText("Password"));
   await user.type(screen.getByLabelText("Password"), "temporary{Enter}");
   await screen.findByText("What’s on your mind?");
+});
+
+it("reveals and collapses login fields as their prerequisites change", async () => {
+  render(<App auth={service(false)} />);
+  await screen.findByText("Welcome back.");
+  const email = screen.getByLabelText("Email address");
+  const password = screen.getByLabelText("Password") as HTMLInputElement;
+  expect(password.disabled).toBe(true);
+  expect(password.closest(".login-stage")?.getAttribute("aria-hidden")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  fireEvent.change(email, { target: { value: "incomplete" } });
+  expect(password.disabled).toBe(true);
+  fireEvent.change(email, { target: { value: "user@example.invalid" } });
+  expect(password.disabled).toBe(false);
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  fireEvent.change(password, { target: { value: "secret" } });
+  expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
+  fireEvent.change(password, { target: { value: "" } });
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  fireEvent.change(email, { target: { value: "" } });
+  expect(password.disabled).toBe(true);
+  expect(password.closest(".login-stage")?.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("keeps password recovery available before entering an email", async () => {
+  render(<App auth={service(false)} />);
+  await screen.findByText("Welcome back.");
+  fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
+  expect(screen.getByText("Reset your password.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Send reset code" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
 });
