@@ -125,7 +125,6 @@ data "aws_cloudfront_response_headers_policy" "web" {
 ###############################
 
 resource "aws_cloudfront_distribution" "web" {
-  #checkov:skip=CKV_AWS_310:Origin failover is not included in the CloudFront Free plan.
   enabled             = true
   is_ipv6_enabled     = true
   default_root_object = "index.html"
