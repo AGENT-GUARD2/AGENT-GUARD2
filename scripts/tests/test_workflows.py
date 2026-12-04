@@ -5,15 +5,16 @@ from pathlib import Path
 import pytest
 
 
-def test_backend_job_provides_node_for_contract_tests():
+def test_backend_job_checks_discovered_services_and_shared_scripts():
     root = Path(__file__).resolve().parents[2]
     workflow = (root / ".github/workflows/ci.yml").read_text()
     block = re.search(r"(?ms)^  backend:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
     assert block is not None
     steps = block.group(1)
     assert steps.index('test "$(node --version)" = v22.23.5') < steps.index(
-        "pytest ../scripts/tests"
+        "pytest ../../../scripts/tests"
     )
+    assert "python3 scripts/services.py check" in steps
 
 
 def test_mutation_report_is_separate_from_required_gate():
@@ -23,10 +24,7 @@ def test_mutation_report_is_separate_from_required_gate():
     gate = re.search(r"(?ms)^  gate:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
     assert mutation is not None and gate is not None
     assert "fromJSON(needs.route.outputs.changes).backend" in mutation.group(1)
-    assert "mutmut run" in mutation.group(1)
-    assert "mutmut results" in mutation.group(1)
-    assert 'mutmut show "${mutant%:}"' in mutation.group(1)
-    assert "test ! -s" in mutation.group(1)
+    assert "python3 scripts/services.py mutation" in mutation.group(1)
     assert "mutation" not in gate.group(1)
 
 
@@ -107,12 +105,10 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
     workflow = (root / ".github/workflows/terraform.yml").read_text()
     for path in (
         "frontend",
-        "backend/src",
-        "backend/streaming",
-        "backend/pyproject.toml",
-        "backend/uv.lock",
+        "backend",
         "infra/openapi",
         "scripts/build.py",
+        "scripts/services.py",
         ".github/ci/build.sh",
         ".github/workflows/terraform.yml",
     ):

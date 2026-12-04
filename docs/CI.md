@@ -11,7 +11,7 @@
 
 There is no required branch naming or promotion sequence. Fork PRs are rejected by the routing job because checks use the repository's custom runners. Edits to a PR's title, description, or target branch trigger CI. No test or lint suite runs on push: deployment builds and Terraform plans are separate from PR validation.
 
-Changes select whole component suites, rather than individual test files: frontend, Python backend, Node streaming backend, or infrastructure. This preserves integration testing and the 85% coverage requirement across all Python application code. Documentation-only changes skip component suites. Renames and deletions select both affected components. Dependency changes select Trivy; Docker build-context changes select image scans. CI files select workflow lint and helper self-checks. Gitleaks scans the PR commit range, including secrets removed in later commits.
+Changes select whole component suites rather than individual tests: the frontend, every backend service, or infrastructure. Each Python service must meet the 85% coverage requirement across its full application source. Frontend and backend changes also run deployment packaging and infrastructure checks. Documentation-only changes skip component suites. Renames and deletions select both affected components. Backend checks scan every service and any service image; frontend dependency and image changes select its Trivy scan. CI files select workflow lint and helper self-checks. Gitleaks scans the PR commit range, including secrets removed in later commits.
 
 `CI gate` always evaluates every applicable job. Failure, cancellation, or an unexpected skip fails the gate; unrelated skipped suites are accepted. Require this single check in branch rules instead of requiring the conditional component jobs.
 
@@ -22,16 +22,24 @@ Terraform workflow jobs and PR infrastructure checks use the repository's `terra
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
 | `frontend/` | Node 22, `package.json`, `package-lock.json`, and npm scripts for `lint` and `typecheck`. Include Vitest in the lockfile. | `npm ci`, `npm run lint`, `npm exec --no -- vitest run`, `npm run typecheck` |
-| `backend/` | Python 3.14, uv `pyproject.toml` and `uv.lock`, application code under `src/`, tests under `tests/`, and Bandit, Ruff, pytest and pytest-cov in the dev dependencies. | `uv sync --locked`, `uv run --locked bandit -r src`, `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, `uv run --locked pytest --cov=src --cov-fail-under=85` |
+| `backend/` | Services under `backend/lambdas/<name>/` and `backend/agentcore/<name>/`; see the service conventions below. | `python3 scripts/services.py check` |
 | `infra/` | Terraform 1.13.5 root, committed `.terraform.lock.hcl`, S3 backend with locking configured, and `environments/dev.tfvars` and `environments/prod.tfvars` with non-secret values. | `terraform fmt -check -recursive`, `terraform init -backend=false -input=false -lockfile=readonly`, `terraform validate`. From the repo root, run `docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 -d /infra --framework terraform --config-file /infra/.checkov.yaml --quiet`. |
 
 `infra/.checkov.yaml` temporarily skips the controls identified in PR #6 for later review. These exclusions apply to the listed checks across all Terraform resources, including future resources; remove each exclusion after reviewing and resolving the control.
 
 CloudFront's default hostname cannot enforce a TLS 1.2 minimum; a custom domain and certificate are needed before that check can be resolved. The AWS account has two other CloudFront free plans and permits three in total; reserve the remaining slot for this project's production distribution. The application distributions are not currently subscribed to those plans, so attaching a WAF before the subscription is in place could incur pay-as-you-go charges. WAF setup remains deferred until the production plan can be managed safely through the approved infrastructure workflow.
 
-Run component commands in their directory. From the repo root, use `RUNNER_TEMP="${TMPDIR:-/tmp}" bash .github/ci/trivy.sh frontend` or substitute `backend`. A component Dockerfile uses its component directory as the build context. For CI changes, run `actionlint` 1.7.7 and `bash .github/ci/self-check.sh`. Gitleaks scans every PR, including secrets removed in later commits. To reproduce it locally on the PR merge commit, use the CI command with the same base and merge SHAs.
+Run component commands in their directory. From the repo root, use `RUNNER_TEMP="${TMPDIR:-/tmp}" bash .github/ci/trivy.sh frontend` for the frontend. `python3 scripts/services.py check` scans each backend service; a service Dockerfile uses its service directory as the build context. For CI changes, run `actionlint` 1.7.7 and `bash .github/ci/self-check.sh`. Gitleaks scans every PR, including secrets removed in later commits. To reproduce it locally on the PR merge commit, use the CI command with the same base and merge SHAs.
 
 When updating Terraform providers, run `terraform -chdir=infra providers lock -platform=linux_arm64 -platform=darwin_arm64` and include the lock file changes. This records package hashes for the Linux ARM64 CI runners and Apple Silicon development machines so `init -lockfile=readonly` and subsequent commands can verify the installed providers.
+
+## Backend service convention
+
+Place each Lambda in `backend/lambdas/<name>/` and each AgentCore runtime in `backend/agentcore/<name>/`. Names use lowercase letters, digits and single hyphens. Every immediate directory is a service: an unsupported or incomplete manifest fails CI. Source directories inside a service are not treated as additional services. The frontend remains one package under `frontend/`.
+
+Python services require `pyproject.toml`, `uv.lock`, `src/` and `tests/`, with Bandit, Ruff, pytest, pytest-cov and mutmut in the dev dependencies. The full `src/` must meet 85% line coverage. Python Lambda handlers use `src/main.py` and `main.lambda_handler`. npm services require `package.json`, `package-lock.json`, and `lint`, `test` and `build` scripts. npm Lambda packages also require an explicit `files` list that includes the handler and all runtime modules; the handler is `handler.handler` in `handler.mjs` or `handler.js`. JavaScript files outside test and dependency directories must be present in the npm package; include non-JavaScript runtime assets in `files` as well. CI installs locked dependencies and scans each service with Trivy. AgentCore services require a Dockerfile and are built for Linux ARM64 and image-scanned; recognized Python or npm manifests also receive their language checks.
+
+`bash .github/ci/build.sh` emits `artifacts/<lambda-name>.zip`, including the build-only `mock.zip`. Terraform explicitly selects `api.zip` and `stream.zip`; creating a service does not deploy it. Add the necessary Terraform mapping and review a runner plan before approving a deployment. AgentCore image deployment requires separate infrastructure and image-publishing work.
 
 ## Caching
 
@@ -39,7 +47,7 @@ For the proposed deployment performance work and its validation plan, see [CI pe
 
 npm and uv download caches use stable workspace paths, keyed by runner architecture and lockfile. npm still performs a clean, lockfile-based install; uv installs the locked dependencies for each job. Trivy remains the required dependency vulnerability scan.
 
-Deployment builds prepare frontend and Python dependencies concurrently, then package both only after they succeed. The dependency-free streaming package is copied directly into its deployment archive; its separate CI checks still install and test it. Build logs report phase durations, and deployment logs report Terraform initialization, plan, summary, bundle creation, encryption, and apply durations. Compare equivalent runner and cache conditions when assessing performance.
+Deployment builds compile the frontend and package every Lambda service into a separate deterministic ZIP. Python dependencies target Linux ARM64 and Node packages use `npm pack` plus locked production dependencies. The frontend and backend source changes trigger deployment packaging in PR CI.
 
 The plan job reuses deployment artifacts when the exact Git trees for the frontend, backend sources, lockfiles, OpenAPI template, packaging scripts, and deployment workflow match a previous build on a cache-accessible branch. A cache miss rebuilds everything. Set the GitHub Actions environment variable `ALWAYS_BUILD` to `true` in `dev-plan` or `prod-plan` to bypass both restoration and saving and force a fresh build. Cached artifacts are accessible to eligible workflow runs, so they must not contain secrets; the saved Terraform plan and state are never cached. The normal encrypted plan bundle still contains the exact artifacts used for that plan.
 
@@ -84,7 +92,7 @@ Create an active branch ruleset for `main` and `develop`: require pull requests 
 
 ## Local validation
 
-Run `bash .github/ci/self-check.sh`, Actionlint 1.7.7, and `backend/.venv/bin/python -m pytest scripts/tests` after CI changes. The self-check covers changed-path routing, failure propagation, production branch restrictions, missing approval gates, administrator bypass, encryption round trips, and wrong or missing keys. Run the component commands above when those components change. No CI dispatch, commit, push, or apply is implied by local validation.
+Run `bash .github/ci/self-check.sh`, Actionlint 1.7.7, and `backend/lambdas/api/.venv/bin/python -m pytest scripts/tests` after CI changes. The self-check covers changed-path routing, failure propagation, production branch restrictions, missing approval gates, administrator bypass, encryption round trips, and wrong or missing keys. Run the component commands above when those components change. No CI dispatch, commit, push, or apply is implied by local validation.
 
 ## Shared runner role
 
