@@ -1,25 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Auth, SessionExpired } from "./auth";
 import { readEvents } from "./stream";
+import OrbitalSecurity from "./OrbitalSecurity";
 
 type Message = { role: "user" | "assistant"; text: string };
 export function Brand() {
   return (
     <a className="brand" href="/" aria-label="AGENT-GUARD home">
-      <svg
-        viewBox="0 0 28 28"
-        width="28"
-        height="28"
-        fill="none"
-        aria-hidden="true"
-      >
-        <path
-          d="M14 3 24 8v7c0 5-6 9-10 11C10 24 4 20 4 15V8Z"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        />
-        <path d="m9 14 3 3 7-7" stroke="currentColor" strokeWidth="1.8" />
-      </svg>
       <span>
         AGENT<span className="brand-light">-GUARD</span>
       </span>
@@ -48,7 +35,8 @@ export function App({ auth }: { auth: Auth }) {
   if (loading)
     return (
       <main className="loading" role="status">
-        Opening your workspace…
+        <span className="pixel-loader" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} />)}</span>
+        <span>Opening your workspace…</span>
       </main>
     );
   if (ready)
@@ -85,6 +73,7 @@ function Login({
     [code, setCode] = useState("");
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [emailValid, setEmailValid] = useState(false);
   const titles = {
     login: "Welcome back.",
     password: "Make it yours.",
@@ -93,7 +82,7 @@ function Login({
   };
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (mode === "login" && (!emailValid || !password))) return;
     setBusy(true);
     setError("");
     try {
@@ -126,39 +115,28 @@ function Login({
   }
   return (
     <div className="login-layout">
-      <section className="intro">
-        <Brand />
-        <div className="intro-copy">
-          <h1>
-            A little space
-            <br />
-            to think ahead.
-          </h1>
-          <p>
-            Your workspace for exploring safer interactions between people,
-            agents, and tools.
-          </p>
-          <div className="intro-line" />
-          <span className="intro-note">
-            AGENT-GUARD demonstration workspace
-          </span>
-        </div>
-        <span className="intro-footer">
-          Thoughtful tools. Clear boundaries.
-        </span>
+      <a className="login-brand" href="/" aria-label="AGENT-GUARD home">
+          <pre className="ascii-wordmark" aria-hidden="true">{String.raw`    /\      ____    _____    _   _    _____        ____    _   _      /\      ____     ____
+   /  \    / ___|  | ____|  | \ | |  |_   _|      / ___|  | | | |    /  \    |  _ \   |  _ \
+  / /\ \  | |  _   |  _|    |  \| |    | |       | |  _   | | | |   / /\ \   | |_) |  | | | |
+ / ____ \ | |_| |  | |___   | |\  |    | |       | |_| |  | |_| |  / ____ \  |  _ <   | |_| |
+/_/    \_\ \____|  |_____|  |_| \_|    |_|        \____|   \___/  /_/    \_\ |_| \_\  |____/`}</pre>
+      </a>
+      <section className="intro" aria-hidden="true">
+        <OrbitalSecurity />
       </section>
       <main className="login-main">
         <div className="login-form">
           <h2>{titles[mode]}</h2>
-          <p className="muted">
-            {mode === "login"
-              ? "Sign in to your AGENT-GUARD workspace."
-              : mode === "password"
+          {mode !== "login" && (
+            <p className="muted">
+              {mode === "password"
                 ? "Choose a new password to finish setting up your account."
                 : mode === "reset"
                   ? "We’ll send a verification code to your email."
                   : "Enter your verification code and choose a new password."}
-          </p>
+            </p>
+          )}
           {notice && (
             <p role="status" className="notice">
               {notice}
@@ -172,7 +150,11 @@ function Login({
                   type="email"
                   autoComplete="username"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    const valid = e.target.value.trim() !== "" && e.target.validity.valid;
+                    setEmail(e.target.value);
+                    setEmailValid(valid);
+                  }}
                   required
                   disabled={busy || mode === "code"}
                   placeholder="you@company.com"
@@ -193,20 +175,28 @@ function Login({
               </label>
             )}
             {mode !== "reset" && (
-              <label>
-                {mode === "login" ? "Password" : "New password"}
-                <input
-                  type="password"
-                  autoComplete={
-                    mode === "login" ? "current-password" : "new-password"
-                  }
-                  minLength={mode === "login" ? undefined : 12}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  disabled={busy}
-                />
-              </label>
+              <div
+                className={`login-stage ${mode !== "login" || emailValid ? "is-visible" : ""}`}
+                inert={mode === "login" && !emailValid}
+                aria-hidden={mode === "login" && !emailValid}
+              >
+                <div>
+                  <label>
+                    {mode === "login" ? "Password" : "New password"}
+                    <input
+                      type="password"
+                      autoComplete={
+                        mode === "login" ? "current-password" : "new-password"
+                      }
+                      minLength={mode === "login" ? undefined : 12}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      disabled={busy || (mode === "login" && !emailValid)}
+                    />
+                  </label>
+                </div>
+              </div>
             )}
             {(mode === "password" || mode === "code") && (
               <p className="hint">
@@ -232,17 +222,28 @@ function Login({
                 {error}
               </p>
             )}
-            <button className="primary full" disabled={busy}>
-              {busy
-                ? "Please wait…"
-                : mode === "login"
-                  ? "Sign in"
-                  : mode === "reset"
-                    ? "Send reset code"
-                    : mode === "password"
-                      ? "Set password & continue"
-                      : "Reset password"}
-            </button>
+            <div
+              className={`login-stage ${mode !== "login" || (emailValid && password) ? "is-visible" : ""}`}
+              inert={mode === "login" && (!emailValid || !password)}
+              aria-hidden={mode === "login" && (!emailValid || !password)}
+            >
+              <div>
+                <button
+                  className="primary full"
+                  disabled={busy || (mode === "login" && (!emailValid || !password))}
+                >
+                  {busy
+                    ? "Please wait…"
+                    : mode === "login"
+                      ? "Sign in"
+                      : mode === "reset"
+                        ? "Send reset code"
+                        : mode === "password"
+                          ? "Set password & continue"
+                          : "Reset password"}
+                </button>
+              </div>
+            </div>
             {mode !== "login" && (
               <button
                 type="button"
@@ -258,13 +259,7 @@ function Login({
               </button>
             )}
           </form>
-          <p className="access-note">
-            Access is by invitation.
-            <br />
-            Contact your administrator if you need an account.
-          </p>
         </div>
-        <footer>Built for exploration. Designed with boundaries.</footer>
       </main>
     </div>
   );
