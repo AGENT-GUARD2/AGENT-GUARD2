@@ -116,6 +116,39 @@ resource "aws_cloudfront_function" "navigation" {
   code    = file("${path.module}/navigation.js")
 }
 
+# Retain the old policy until both environments have detached it.
+resource "aws_cloudfront_response_headers_policy" "web" {
+  name = local.name
+  security_headers_config {
+    content_security_policy {
+      content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+      override                = true
+    }
+    content_type_options { override = true }
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+    referrer_policy {
+      referrer_policy = "no-referrer"
+      override        = true
+    }
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      preload                    = true
+      include_subdomains         = true
+      override                   = true
+    }
+  }
+  custom_headers_config {
+    items {
+      header   = "Permissions-Policy"
+      value    = "camera=(), microphone=(), geolocation=()"
+      override = true
+    }
+  }
+}
+
 data "aws_cloudfront_response_headers_policy" "web" {
   name = "Managed-SecurityHeadersPolicy"
 }

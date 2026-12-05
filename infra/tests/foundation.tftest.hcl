@@ -7,6 +7,10 @@ mock_provider "aws" {
     override_during = plan
     defaults        = { arn = "arn:aws:cloudfront::000000000000:distribution/test" }
   }
+  mock_resource "aws_cloudfront_response_headers_policy" {
+    override_during = plan
+    defaults        = { id = "legacy-headers-policy" }
+  }
   mock_data "aws_caller_identity" {
     defaults = { account_id = "000000000000" }
   }
@@ -81,6 +85,10 @@ run "dev_security_boundaries" {
   assert {
     condition     = aws_cloudfront_distribution.web.default_cache_behavior[0].response_headers_policy_id == "67f7725c-6f97-4210-82d7-5512b31e9d03" && aws_cloudfront_distribution.web.ordered_cache_behavior[0].response_headers_policy_id == "67f7725c-6f97-4210-82d7-5512b31e9d03"
     error_message = "Both behaviors must use the AWS-managed security headers policy."
+  }
+  assert {
+    condition     = aws_cloudfront_response_headers_policy.web.name == "agent-guard-dev" && aws_cloudfront_distribution.web.default_cache_behavior[0].response_headers_policy_id != aws_cloudfront_response_headers_policy.web.id && aws_cloudfront_distribution.web.ordered_cache_behavior[0].response_headers_policy_id != aws_cloudfront_response_headers_policy.web.id
+    error_message = "Keep the old headers policy managed while both behaviors switch away from it."
   }
   assert {
     condition     = aws_cloudfront_distribution.web.ordered_cache_behavior[0].path_pattern == "/api/*" && aws_cloudfront_distribution.web.ordered_cache_behavior[0].cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" && !aws_cloudfront_distribution.web.ordered_cache_behavior[0].compress
