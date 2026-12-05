@@ -97,6 +97,7 @@ run "dev_security_boundaries" {
   assert {
     condition = (
       aws_cloudfront_distribution.web.web_acl_id == aws_wafv2_web_acl.web.arn &&
+      aws_cloudfront_distribution.web.price_class == "PriceClass_All" &&
       aws_wafv2_web_acl.web.region == "us-east-1" &&
       aws_wafv2_web_acl.web.scope == "CLOUDFRONT" &&
       length(aws_wafv2_web_acl.web.rule) == 3 &&
