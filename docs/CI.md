@@ -47,6 +47,8 @@ Python services require `pyproject.toml`, `uv.lock`, `src/` and `tests/`, with B
 
 `bash .github/ci/build.sh` emits `artifacts/<lambda-name>.zip`, including the build-only `mock.zip`. Terraform explicitly selects `api.zip`; creating a service does not deploy it. Add the necessary Terraform mapping and review a runner plan before approving a deployment. AgentCore image deployment requires separate infrastructure and image-publishing work.
 
+Run `python3 scripts/services.py mutation` to reproduce the backend mutation report. It prints the diff and reason for each ignored equivalent API mutation. An exception applies only when the survivor's ID and exact changed lines match the reviewed entry in `scripts/services.py`. Unreviewed survivors and untested mutants still fail the report.
+
 ## Caching
 
 For the proposed deployment performance work and its validation plan, see [CI performance implementation plan](CI-PERFORMANCE-PLAN.md).
