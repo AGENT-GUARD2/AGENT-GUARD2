@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Auth, SessionExpired } from "./auth";
-import { readEvents } from "./stream";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Auth } from "./auth";
+import Chat from "./Chat";
 import OrbitalSecurity from "./OrbitalSecurity";
+import AsciiWordmark from "./AsciiWordmark";
 
-type Message = { role: "user" | "assistant"; text: string };
 export function Brand() {
   return (
     <a className="brand" href="/" aria-label="AGENT-GUARD home">
@@ -32,6 +32,11 @@ export function App({ auth }: { auth: Auth }) {
       active = false;
     };
   }, [auth]);
+  const logout = useCallback((expired = false) => {
+    auth.logout();
+    setReady(false);
+    setNotice(expired ? "Your session has expired. Please sign in again." : "You have been signed out.");
+  }, [auth]);
   if (loading)
     return (
       <main className="loading" role="status">
@@ -43,15 +48,7 @@ export function App({ auth }: { auth: Auth }) {
     return (
       <Chat
         auth={auth}
-        onLogout={(expired = false) => {
-          auth.logout();
-          setReady(false);
-          setNotice(
-            expired
-              ? "Your session has expired. Please sign in again."
-              : "You have been signed out.",
-          );
-        }}
+        onLogout={logout}
       />
     );
   return <Login auth={auth} notice={notice} onReady={() => setReady(true)} />;
@@ -116,11 +113,7 @@ function Login({
   return (
     <div className="login-layout">
       <a className="login-brand" href="/" aria-label="AGENT-GUARD home">
-          <pre className="ascii-wordmark" aria-hidden="true">{String.raw`    /\      ____    _____    _   _    _____        ____    _   _      /\      ____     ____
-   /  \    / ___|  | ____|  | \ | |  |_   _|      / ___|  | | | |    /  \    |  _ \   |  _ \
-  / /\ \  | |  _   |  _|    |  \| |    | |       | |  _   | | | |   / /\ \   | |_) |  | | | |
- / ____ \ | |_| |  | |___   | |\  |    | |       | |_| |  | |_| |  / ____ \  |  _ <   | |_| |
-/_/    \_\ \____|  |_____|  |_| \_|    |_|        \____|   \___/  /_/    \_\ |_| \_\  |____/`}</pre>
+          <AsciiWordmark />
       </a>
       <section className="intro" aria-hidden="true">
         <OrbitalSecurity />
@@ -259,237 +252,6 @@ function Login({
               </button>
             )}
           </form>
-        </div>
-      </main>
-    </div>
-  );
-}
-function Chat({
-  auth,
-  onLogout,
-}: {
-  auth: Auth;
-  onLogout: (expired?: boolean) => void;
-}) {
-  const [messages, setMessages] = useState<Message[]>([]),
-    [input, setInput] = useState("");
-  const [busy, setBusy] = useState(false),
-    [status, setStatus] = useState("");
-  const controller = useRef<AbortController | null>(null),
-    generation = useRef(0),
-    bottom = useRef<HTMLDivElement>(null),
-    composer = useRef<HTMLTextAreaElement>(null);
-  function stop(clear = false) {
-    generation.current++;
-    controller.current?.abort();
-    controller.current = null;
-    setBusy(false);
-    setStatus(clear ? "" : "Generation stopped.");
-    if (clear) {
-      setMessages([]);
-      setInput("");
-    }
-  }
-  useEffect(
-    () => () => {
-      generation.current++;
-      controller.current?.abort();
-    },
-    [],
-  );
-  useEffect(() => {
-    bottom.current?.scrollIntoView?.({ block: "end" });
-  }, [messages]);
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    const message = input.trim();
-    if (busy || !message || Array.from(input).length > 4000) return;
-    const id = ++generation.current;
-    const abort = new AbortController();
-    controller.current = abort;
-    setMessages((current) => [
-      ...current,
-      { role: "user", text: message },
-      { role: "assistant", text: "" },
-    ]);
-    setInput("");
-    setBusy(true);
-    setStatus("Preparing a demonstration reply…");
-    try {
-      const token = await auth.token();
-      if (id !== generation.current) return;
-      const response = await fetch("/api/v1/chat/messages/stream", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: token },
-        body: JSON.stringify({ message }),
-        signal: abort.signal,
-      });
-      if (response.status === 401 || response.status === 403)
-        throw new SessionExpired();
-      if (
-        !response.ok ||
-        !response.body ||
-        !response.headers.get("content-type")?.includes("text/event-stream")
-      )
-        throw new Error("Request failed");
-      await readEvents(response.body, (text) => {
-        if (id === generation.current) {
-          setStatus("Receiving demonstration reply…");
-          setMessages((current) =>
-            current.map((item, index) =>
-              index === current.length - 1
-                ? { ...item, text: item.text + text }
-                : item,
-            ),
-          );
-        }
-      });
-      if (id === generation.current) setStatus("Demonstration reply complete.");
-    } catch (error) {
-      if (id !== generation.current) return;
-      if (error instanceof SessionExpired) {
-        stop(true);
-        onLogout(true);
-      } else setStatus("Response interrupted. Please try again.");
-    } finally {
-      if (id === generation.current) {
-        setBusy(false);
-        controller.current = null;
-        composer.current?.focus();
-      }
-    }
-  }
-  return (
-    <div className="workspace">
-      <header>
-        <Brand />
-        <span className="demo-tag">Demonstration</span>
-        <div className="header-actions">
-          <button
-            className="secondary"
-            onClick={() => {
-              stop(true);
-              composer.current?.focus();
-            }}
-          >
-            New conversation
-          </button>
-          <button
-            className="text-button"
-            onClick={() => {
-              stop(true);
-              onLogout();
-            }}
-          >
-            Log out
-          </button>
-        </div>
-      </header>
-      <main className="chat-main">
-        <section
-          className={`conversation ${messages.length ? "" : "empty"}`}
-          aria-label="Conversation"
-        >
-          {messages.length === 0 ? (
-            <div className="empty-copy">
-              <span className="workspace-mark" aria-hidden="true">
-                <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-                  <path
-                    d="M8 9h20v15H17l-7 5v-5H8Z"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  />
-                  <path
-                    d="M13 14h10M13 19h7"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                  />
-                </svg>
-              </span>
-              <h1>What’s on your mind?</h1>
-              <p>
-                A fresh conversation starts here.
-                <br />
-                Send a message to try the demonstration.
-              </p>
-              <button
-                className="suggestion"
-                onClick={() => {
-                  setInput("What can I explore in this workspace?");
-                  composer.current?.focus();
-                }}
-              >
-                What can I explore here?
-              </button>
-            </div>
-          ) : (
-            messages.map((message, index) => (
-              <article className={`message ${message.role}`} key={index}>
-                <h2>
-                  {message.role === "user" ? "You" : "AGENT-GUARD"}
-                  {message.role === "assistant" && <span>Demo response</span>}
-                </h2>
-                <p>
-                  {message.text ||
-                    (busy ? "Preparing a reply…" : "No reply received.")}
-                </p>
-              </article>
-            ))
-          )}
-          <div ref={bottom} />
-        </section>
-        <div className="composer-area">
-          <p className="stream-status" role="status">
-            {status}
-          </p>
-          <form className="composer" onSubmit={send}>
-            <label className="sr-only" htmlFor="message">
-              Your message
-            </label>
-            <textarea
-              id="message"
-              ref={composer}
-              placeholder="Write a message…"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
-                }
-              }}
-              rows={3}
-            />
-            <div className="composer-toolbar">
-              <span className={Array.from(input).length > 4000 ? "error" : ""}>
-                {Array.from(input).length.toLocaleString()} / 4,000
-              </span>
-              {busy ? (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => stop()}
-                >
-                  Stop generation
-                </button>
-              ) : (
-                <button
-                  className="primary"
-                  disabled={!input.trim() || Array.from(input).length > 4000}
-                >
-                  Send message
-                </button>
-              )}
-            </div>
-          </form>
-          <p className="privacy-note">
-            Demo replies only. Conversations are kept in memory and cleared when
-            you leave.
-          </p>
         </div>
       </main>
     </div>

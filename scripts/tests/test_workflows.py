@@ -87,8 +87,8 @@ def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
             assert inline is None
         else:
             assert inline is not None
-            statement = json.loads(inline.group(1))["Statement"][0]
-            assert statement == {
+            statements = json.loads(inline.group(1))["Statement"]
+            assert statements[0] == {
                 "Effect": "Allow",
                 "Action": "kms:Decrypt",
                 "Resource": "arn:aws:kms:${{ vars.AWS_REGION }}:${aws:PrincipalAccount}:key/*",
@@ -98,6 +98,13 @@ def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
                     }
                 },
             }
+            assert statements[1:] == [
+                {
+                    "Effect": "Allow",
+                    "Action": "pricingplanmanager:GetSubscription",
+                    "Resource": "*",
+                }
+            ]
 
 
 def test_deployment_build_cache_has_complete_inputs_and_force_override():

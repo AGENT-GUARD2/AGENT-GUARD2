@@ -5,11 +5,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { Auth, SessionExpired } from "./auth";
 import userEvent from "@testing-library/user-event";
 vi.mock("./OrbitalSecurity", () => ({ default: () => null }));
+vi.mock("./WatercolorBackground", () => ({ default: () => null }));
+vi.mock("./components/ui/dotm-square-3", () => ({ DotmSquare3: () => null }));
+const identityResponse = () => ({ ok: true, status: 200, json: async () => ({ id: "test-user" }) });
+beforeEach(() => { localStorage.clear(); vi.stubGlobal("fetch", vi.fn().mockResolvedValue(identityResponse())); });
 
 const service = (signedIn = true) =>
   ({
@@ -48,7 +52,7 @@ it("renders reply text safely, clears conversations, and logs out", async () => 
   );
   vi.stubGlobal(
     "fetch",
-    vi.fn().mockResolvedValue({
+    vi.fn().mockImplementation((url) => url === "/api/v1/me" ? Promise.resolve(identityResponse()) : Promise.resolve({
       ok: true,
       status: 200,
       headers: new Headers({ "content-type": "text/event-stream" }),
@@ -58,18 +62,23 @@ it("renders reply text safely, clears conversations, and logs out", async () => 
           c.close();
         },
       }),
-    }),
+    })),
   );
   const { container } = render(<App auth={auth} />);
-  await screen.findByText("What’s on your mind?");
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
   fireEvent.change(screen.getByLabelText("Your message"), {
     target: { value: "hello" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("<img src=x onerror=alert(1)>");
   expect(container.querySelector("img")).toBeNull();
+  expect(screen.getByRole("heading", { name: "Response" })).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: /AGENT-GUARD/ })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
   fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
-  expect(screen.queryByText("hello")).toBeNull();
+  expect(screen.getByRole("heading", { name: "What’s on your mind?" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "hello" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByText("Welcome back.");
   expect(auth.logout).toHaveBeenCalled();
@@ -78,7 +87,7 @@ it("enforces input limits and stops generation", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(
-      (_url, options) =>
+      (url, options) => url === "/api/v1/me" ? Promise.resolve(identityResponse()) :
         new Promise((_resolve, reject) =>
           options.signal.addEventListener("abort", () =>
             reject(new DOMException("Aborted", "AbortError")),
@@ -87,7 +96,8 @@ it("enforces input limits and stops generation", async () => {
     ),
   );
   render(<App auth={service()} />);
-  await screen.findByText("What’s on your mind?");
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
   fireEvent.change(screen.getByLabelText("Your message"), {
     target: { value: "a".repeat(4001) },
   });
@@ -99,14 +109,15 @@ it("enforces input limits and stops generation", async () => {
     target: { value: "hello" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await screen.findByRole("button", { name: "Stop generation" });
   fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
-  await screen.findByText("Generation stopped.");
+  expect((await screen.findAllByText("Generation stopped.")).length).toBeGreaterThan(0);
 });
 it("clears chat and returns to login after authorization expires", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ status: 401 }));
+  vi.stubGlobal("fetch", vi.fn().mockImplementation((url) => Promise.resolve(url === "/api/v1/me" ? identityResponse() : { status: 401 })));
   render(<App auth={service()} />);
-  await screen.findByText("What’s on your mind?");
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
   fireEvent.change(screen.getByLabelText("Your message"), {
     target: { value: "hello" },
   });
@@ -129,8 +140,9 @@ it("supports keyboard access to login fields and submission", async () => {
   );
   await user.tab();
   expect(document.activeElement).toBe(screen.getByLabelText("Password"));
+  vi.mocked(auth.token).mockResolvedValue("token");
   await user.type(screen.getByLabelText("Password"), "temporary{Enter}");
-  await screen.findByText("What’s on your mind?");
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
 });
 
 it("reveals and collapses login fields as their prerequisites change", async () => {
@@ -163,4 +175,62 @@ it("keeps password recovery available before entering an email", async () => {
   expect(screen.getByRole("button", { name: "Send reset code" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
   expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+});
+
+it("restores history and opens simulated details for an earlier turn", async () => {
+  localStorage.setItem("agent-guard:history:v1:test-user", JSON.stringify([{ id: "c1", title: "Previous chat", turns: [{ id: "t1", prompt: "Earlier prompt", reply: "Earlier reply", state: "complete", stage: 3 }] }]));
+  render(<App auth={service()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Previous chat" }));
+  expect(screen.getByText("Earlier reply")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "View simulated flow" }));
+  expect(screen.getByText("Simulated activity")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Open prompt monitor" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Safety checks/ }));
+  expect(screen.getByText(/No guardrail or policy validation is connected/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Actions for Previous chat" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+  expect(screen.queryByText("Earlier reply")).toBeNull();
+  expect(JSON.parse(localStorage.getItem("agent-guard:history:v1:test-user")!)).toEqual([]);
+});
+
+it("renames conversations and preserves the saved title when editing is cancelled or empty", async () => {
+  localStorage.setItem("agent-guard:history:v1:test-user", JSON.stringify([{ id: "c1", title: "Previous chat", turns: [] }]));
+  const user = userEvent.setup();
+  render(<App auth={service()} />);
+  await user.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  await user.click(await screen.findByRole("button", { name: "Previous chat" }));
+  await user.click(screen.getByRole("button", { name: "Actions for Previous chat" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  const name = screen.getByRole("textbox", { name: "Conversation name" });
+  await user.clear(name);
+  await user.type(name, "  Project notes  {Enter}");
+  expect(screen.getByRole("button", { name: "Project notes" })).toBeTruthy();
+  expect(JSON.parse(localStorage.getItem("agent-guard:history:v1:test-user")!)[0].title).toBe("Project notes");
+  await user.click(screen.getByRole("button", { name: "Actions for Project notes" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  await user.clear(screen.getByRole("textbox", { name: "Conversation name" }));
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("button", { name: "Project notes" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Actions for Project notes" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  await user.clear(screen.getByRole("textbox", { name: "Conversation name" }));
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("button", { name: "Project notes" })).toBeTruthy();
+});
+
+it("keeps a reply visible and reports when browser storage fails", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockImplementation((url) => url === "/api/v1/me" ? Promise.resolve(identityResponse()) : Promise.resolve({
+    ok: true, status: 200, headers: new Headers({ "content-type": "text/event-stream" }),
+    body: new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('event: delta\ndata: {"text":"reply"}\n\nevent: done\ndata: {}\n\n')); c.close(); } }),
+  })));
+  const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("storage full"); });
+  render(<App auth={service()} />);
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  fireEvent.change(screen.getByLabelText("Your message"), { target: { value: "hello" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  expect(await screen.findByText("reply")).toBeTruthy();
+  expect(screen.getByText(/History could not be saved/)).toBeTruthy();
+  storage.mockRestore();
 });
