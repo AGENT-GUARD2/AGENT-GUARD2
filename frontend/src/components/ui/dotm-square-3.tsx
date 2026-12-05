@@ -4,13 +4,24 @@ import type { CSSProperties } from "react";
 
 import { DotMatrixBase } from "@/components/dotmatrix-core";
 import { useDotMatrixPhases } from "@/components/dotmatrix-hooks";
-import { spiralInwardNormFromIndex, spiralInwardOrderValue } from "@/components/dotmatrix-core";
+import {
+  spiralInwardNormFromIndex,
+  spiralInwardOrderValue,
+} from "@/components/dotmatrix-core";
 import { usePrefersReducedMotion } from "@/components/dotmatrix-hooks";
-import type { DotAnimationResolver, DotMatrixCommonProps } from "@/components/dotmatrix-core";
+import type {
+  DotAnimationResolver,
+  DotMatrixCommonProps,
+} from "@/components/dotmatrix-core";
 
 export type DotmSquare3Props = DotMatrixCommonProps;
 
-const animationResolver: DotAnimationResolver = ({ isActive, index, reducedMotion, phase }) => {
+const animationResolver: DotAnimationResolver = ({
+  isActive,
+  index,
+  reducedMotion,
+  phase,
+}) => {
   if (!isActive) {
     return { className: "dmx-inactive" };
   }
@@ -23,8 +34,8 @@ const animationResolver: DotAnimationResolver = ({ isActive, index, reducedMotio
     return {
       style: {
         ...style,
-        opacity: 0.16 + pathNorm * 0.78
-      }
+        opacity: 0.16 + pathNorm * 0.78,
+      },
     };
   }
 
@@ -39,10 +50,14 @@ export function DotmSquare3({
   ...rest
 }: DotmSquare3Props) {
   const reducedMotion = usePrefersReducedMotion();
-  const { phase: matrixPhase, onMouseEnter, onMouseLeave } = useDotMatrixPhases({
+  const {
+    phase: matrixPhase,
+    onMouseEnter,
+    onMouseLeave,
+  } = useDotMatrixPhases({
     animated: Boolean(animated && !reducedMotion),
     hoverAnimated: Boolean(hoverAnimated && !reducedMotion),
-    speed
+    speed,
   });
 
   return (

@@ -21,9 +21,9 @@ Terraform workflow jobs and PR infrastructure checks use the repository's `terra
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |
-| `frontend/` | Node 22, `package.json`, `package-lock.json`, and npm scripts for `lint` and `typecheck`. Include Vitest in the lockfile. | `npm ci`, `npm run lint`, `npm exec --no -- vitest run`, `npm run typecheck` |
+| `frontend/` | Node 22, `package.json`, `package-lock.json`, and npm scripts for `lint`, `format:check`, and `typecheck`. Include Vitest in the lockfile. | `npm ci`, `npm run lint`, `npm run format:check`, `npm exec --no -- vitest run`, `npm run typecheck` |
 | `backend/` | Services under `backend/lambdas/<name>/` and `backend/agentcore/<name>/`; see the service conventions below. | `python3 scripts/services.py check` |
-| `infra/` | Terraform 1.13.5 root, committed `.terraform.lock.hcl`, S3 backend with locking configured, and `environments/dev.tfvars` and `environments/prod.tfvars` with non-secret values. | `terraform fmt -check -recursive`, `terraform init -backend=false -input=false -lockfile=readonly`, `terraform validate`. From the repo root, run `docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 -d /infra --framework terraform --config-file /infra/.checkov.yaml --quiet`. |
+| `infra/` | Terraform 1.13.5 root, TFLint 0.66.0, committed `.terraform.lock.hcl`, S3 backend with locking configured, and `environments/dev.tfvars` and `environments/prod.tfvars` with non-secret values. | `terraform fmt -check -recursive`, `tflint`, `terraform init -backend=false -input=false -lockfile=readonly`, `terraform validate`. From the repo root, run `docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 -d /infra --framework terraform --config-file /infra/.checkov.yaml --quiet`. |
 
 `infra/.checkov.yaml` temporarily skips the controls identified in PR #6 for later review. These exclusions apply to the listed checks across all Terraform resources, including future resources; remove each exclusion after reviewing and resolving the control.
 
