@@ -9,4 +9,4 @@ Les conventions du monorepo, les commandes locales et la procédure de planifica
 
 ## Web demonstration
 
-The React workspace, Python API, Node streaming service, and Terraform infrastructure are described in [the web foundation guide](docs/WEB.md). The interface’s visual system is recorded in [DESIGN.md](DESIGN.md). Deployment remains subject to the repository’s manual approval process.
+The React workspace, Python API with streaming and Terraform infrastructure are described in [the web foundation guide](docs/WEB.md). The interface’s visual system is recorded in [DESIGN.md](DESIGN.md). Deployment remains subject to the repository’s manual approval process.

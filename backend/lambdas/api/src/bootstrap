@@ -1,0 +1,4 @@
+#!/bin/sh
+export PYTHONHOME="$LAMBDA_TASK_ROOT/python-runtime"
+export LD_LIBRARY_PATH="$PYTHONHOME/lib:${LD_LIBRARY_PATH:-}"
+exec "$PYTHONHOME/bin/python3.14" "$LAMBDA_TASK_ROOT/runtime.py"

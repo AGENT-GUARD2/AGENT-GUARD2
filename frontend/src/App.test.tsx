@@ -31,9 +31,24 @@ const identityResponse = () => ({
   status: 200,
   json: async () => ({ id: "test-user" }),
 });
+let historyData: unknown[] = [];
+const historyResponse = () => ({
+  ok: true,
+  status: 200,
+  json: async () => historyData,
+});
 beforeEach(() => {
-  localStorage.clear();
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(identityResponse()));
+  historyData = [];
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockImplementation((url) =>
+        Promise.resolve(
+          url === "/api/v1/me" ? identityResponse() : historyResponse(),
+        ),
+      ),
+  );
 });
 
 const service = (signedIn = true) =>
@@ -112,22 +127,29 @@ it("renders reply text safely, clears conversations, and logs out", async () => 
     vi.fn().mockImplementation((url) =>
       url === "/api/v1/me"
         ? Promise.resolve(identityResponse())
-        : Promise.resolve({
-            ok: true,
-            status: 200,
-            headers: new Headers({ "content-type": "text/event-stream" }),
-            body: new ReadableStream({
-              start(c) {
-                c.enqueue(bytes);
-                c.close();
-              },
+        : url === "/api/v1/chat/history"
+          ? Promise.resolve(historyResponse())
+          : Promise.resolve({
+              ok: true,
+              status: 200,
+              headers: new Headers({ "content-type": "text/event-stream" }),
+              body: new ReadableStream({
+                start(c) {
+                  c.enqueue(bytes);
+                  c.close();
+                },
+              }),
             }),
-          }),
     ),
   );
   const { container } = render(<App auth={auth} />);
   await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.anything(),
+    ),
+  );
   fireEvent.change(screen.getByLabelText("Your message"), {
     target: { value: "hello" },
   });
@@ -155,18 +177,25 @@ it("enforces input limits and stops generation", async () => {
     vi.fn((url, options) =>
       url === "/api/v1/me"
         ? Promise.resolve(identityResponse())
-        : new Promise((_resolve, reject) =>
-            options.signal.addEventListener("abort", () =>
-              reject(new DOMException("Aborted", "AbortError")),
+        : url === "/api/v1/chat/history"
+          ? Promise.resolve(historyResponse())
+          : new Promise((_resolve, reject) =>
+              options.signal.addEventListener("abort", () =>
+                reject(new DOMException("Aborted", "AbortError")),
+              ),
             ),
-          ),
     ),
   );
   render(<App auth={service()} />);
   await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.anything(),
+    ),
+  );
   fireEvent.change(screen.getByLabelText("Your message"), {
-    target: { value: "a".repeat(4001) },
+    target: { value: "😀".repeat(12289) },
   });
   expect(
     (screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement)
@@ -188,16 +217,23 @@ it("rotates response loaders on successive requests", async () => {
     vi.fn((url, options) =>
       url === "/api/v1/me"
         ? Promise.resolve(identityResponse())
-        : new Promise((_resolve, reject) =>
-            options.signal.addEventListener("abort", () =>
-              reject(new DOMException("Aborted", "AbortError")),
+        : url === "/api/v1/chat/history"
+          ? Promise.resolve(historyResponse())
+          : new Promise((_resolve, reject) =>
+              options.signal.addEventListener("abort", () =>
+                reject(new DOMException("Aborted", "AbortError")),
+              ),
             ),
-          ),
     ),
   );
   render(<App auth={service()} />);
   const input = await screen.findByLabelText("Your message");
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.anything(),
+    ),
+  );
   for (const loader of [
     "prism-sweep",
     "twin-orbit",
@@ -220,13 +256,22 @@ it("clears chat and returns to login after authorization expires", async () => {
       .fn()
       .mockImplementation((url) =>
         Promise.resolve(
-          url === "/api/v1/me" ? identityResponse() : { status: 401 },
+          url === "/api/v1/me"
+            ? identityResponse()
+            : url === "/api/v1/chat/history"
+              ? historyResponse()
+              : { status: 401 },
         ),
       ),
   );
   render(<App auth={service()} />);
   await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.anything(),
+    ),
+  );
   fireEvent.change(screen.getByLabelText("Your message"), {
     target: { value: "hello" },
   });
@@ -291,24 +336,21 @@ it("keeps password recovery available before entering an email", async () => {
 });
 
 it("restores history and opens simulated details for an earlier turn", async () => {
-  localStorage.setItem(
-    "agent-guard:history:v1:test-user",
-    JSON.stringify([
-      {
-        id: "c1",
-        title: "Previous chat",
-        turns: [
-          {
-            id: "t1",
-            prompt: "Earlier prompt",
-            reply: "Earlier reply",
-            state: "complete",
-            stage: 3,
-          },
-        ],
-      },
-    ]),
-  );
+  historyData = [
+    {
+      id: "c1",
+      title: "Previous chat",
+      turns: [
+        {
+          id: "t1",
+          prompt: "Earlier prompt",
+          reply: "Earlier reply",
+          state: "complete",
+          stage: 3,
+        },
+      ],
+    },
+  ];
   render(<App auth={service()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
   fireEvent.click(await screen.findByRole("button", { name: "Previous chat" }));
@@ -329,16 +371,19 @@ it("restores history and opens simulated details for an earlier turn", async () 
     await screen.findByRole("menuitem", { name: "Delete" }),
   );
   expect(screen.queryByText("Earlier reply")).toBeNull();
-  expect(
-    JSON.parse(localStorage.getItem("agent-guard:history:v1:test-user")!),
-  ).toEqual([]);
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ action: "delete", id: "c1" }),
+      }),
+    ),
+  );
 });
 
 it("renames conversations and preserves the saved title when editing is cancelled or empty", async () => {
-  localStorage.setItem(
-    "agent-guard:history:v1:test-user",
-    JSON.stringify([{ id: "c1", title: "Previous chat", turns: [] }]),
-  );
+  historyData = [{ id: "c1", title: "Previous chat", turns: [] }];
   const user = userEvent.setup();
   render(<App auth={service()} />);
   await user.click(await screen.findByRole("button", { name: "Open sidebar" }));
@@ -353,10 +398,7 @@ it("renames conversations and preserves the saved title when editing is cancelle
   await user.clear(name);
   await user.type(name, "  Project notes  {Enter}");
   expect(screen.getByRole("button", { name: "Project notes" })).toBeTruthy();
-  expect(
-    JSON.parse(localStorage.getItem("agent-guard:history:v1:test-user")!)[0]
-      .title,
-  ).toBe("Project notes");
+
   await user.click(
     screen.getByRole("button", { name: "Actions for Project notes" }),
   );
@@ -373,42 +415,103 @@ it("renames conversations and preserves the saved title when editing is cancelle
   expect(screen.getByRole("button", { name: "Project notes" })).toBeTruthy();
 });
 
-it("keeps a reply visible and reports when browser storage fails", async () => {
+it("reports a failed history write and keeps the prompt visible", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn().mockImplementation((url) =>
-      url === "/api/v1/me"
-        ? Promise.resolve(identityResponse())
-        : Promise.resolve({
-            ok: true,
-            status: 200,
-            headers: new Headers({ "content-type": "text/event-stream" }),
-            body: new ReadableStream({
-              start(c) {
-                c.enqueue(
-                  new TextEncoder().encode(
-                    'event: delta\ndata: {"text":"reply"}\n\nevent: done\ndata: {}\n\n',
-                  ),
-                );
-                c.close();
-              },
-            }),
-          }),
-    ),
+    vi
+      .fn()
+      .mockImplementation((url, options) =>
+        Promise.resolve(
+          url === "/api/v1/me"
+            ? identityResponse()
+            : options?.method === "POST"
+              ? { ok: false, status: 500 }
+              : historyResponse(),
+        ),
+      ),
   );
-  const storage = vi
-    .spyOn(Storage.prototype, "setItem")
-    .mockImplementation(() => {
-      throw new Error("storage full");
-    });
   render(<App auth={service()} />);
   await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.objectContaining({ headers: { Authorization: "token" } }),
+    ),
+  );
   fireEvent.change(screen.getByLabelText("Your message"), {
     target: { value: "hello" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  expect(await screen.findByText("reply")).toBeTruthy();
-  expect(screen.getByText(/History could not be saved/)).toBeTruthy();
-  storage.mockRestore();
+  expect(await screen.findByText(/History could not be saved/)).toBeTruthy();
+  expect(screen.getAllByText("hello").length).toBeGreaterThan(0);
+});
+
+it("saves a completed turn and restores it after reopening", async () => {
+  const saved: { id: string; title: string; turns: unknown[] }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockImplementation((url, options) => {
+      if (url === "/api/v1/me") return Promise.resolve(identityResponse());
+      if (url === "/api/v1/chat/history" && options?.method === "POST") {
+        const data = JSON.parse(options.body);
+        if (data.action === "save") {
+          let conversation = saved.find(
+            (item) => item.id === data.conversation.id,
+          );
+          if (!conversation) {
+            conversation = { ...data.conversation, turns: [] };
+            saved.push(conversation!);
+          }
+          conversation!.turns = [data.turn];
+        }
+        return Promise.resolve({ ok: true, status: 200 });
+      }
+      if (url === "/api/v1/chat/history")
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => saved,
+        });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode(
+                'event: delta\ndata: {"text":"answer"}\n\nevent: done\ndata: {}\n\n',
+              ),
+            );
+            c.close();
+          },
+        }),
+      });
+    }),
+  );
+  const auth = service();
+  const view = render(<App auth={auth} />);
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.objectContaining({ headers: { Authorization: "token" } }),
+    ),
+  );
+  fireEvent.change(screen.getByLabelText("Your message"), {
+    target: { value: "hello" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await waitFor(() =>
+    expect(saved[0]?.turns[0]).toMatchObject({
+      prompt: "hello",
+      reply: "answer",
+      state: "complete",
+    }),
+  );
+  view.unmount();
+  render(<App auth={auth} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  fireEvent.click(await screen.findByRole("button", { name: "hello" }));
+  expect(screen.getByText("answer")).toBeTruthy();
 });

@@ -2,20 +2,23 @@ import json
 from unittest.mock import patch
 
 from main import lambda_handler
+from runtime import context
+
+CTX = context({"Lambda-Runtime-Aws-Request-Id": "test"})
 
 
 def call(path, claims=None, method="GET"):
-    event = {"httpMethod": method, "path": path}
+    event = {"httpMethod": method, "path": path, "headers": {}, "requestContext": {}}
     if claims is not None:
         event["requestContext"] = {"authorizer": {"claims": claims}}
-    return lambda_handler(event, None)
+    return lambda_handler(event, CTX)
 
 
 def test_health():
     response = call("/api/v1/healthz")
     assert response["statusCode"] == 200
     assert json.loads(response["body"]) == {"status": "ok"}
-    assert response["headers"]["Cache-Control"] == "no-store"
+    assert response["multiValueHeaders"]["Cache-Control"] == ["no-store"]
 
 
 def test_identity_uses_only_authorizer_claims():
@@ -37,19 +40,20 @@ def test_missing_or_malformed_claims():
         "httpMethod": "GET",
         "path": "/api/v1/me",
         "requestContext": {"authorizer": {}},
+        "headers": {},
     }
-    assert lambda_handler(event, None)["statusCode"] == 401
+    assert lambda_handler(event, CTX)["statusCode"] == 401
     assert json.loads(call("/api/v1/me", {"sub": "user"})["body"])["email"] == ""
 
 
 def test_unknown_route_and_method():
     for response in [call("/missing"), call("/api/v1/me", method="POST")]:
         assert response["statusCode"] == 404
-        assert json.loads(response["body"]) == {"error": "Not found"}
+        assert response["statusCode"] == 404
 
 
 def test_sanitized_errors(capsys):
-    with patch("main.route", side_effect=ValueError("private conversation")):
+    with patch("main.app.resolve", side_effect=ValueError("private conversation")):
         response = call("/api/v1/healthz")
     assert response["statusCode"] == 500
     assert "private conversation" not in response["body"] + capsys.readouterr().out

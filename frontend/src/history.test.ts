@@ -1,26 +1,39 @@
-import { beforeEach, expect, it } from "vitest";
-import { loadHistory, saveHistory, type Conversation } from "./history";
-const history: Conversation[] = [
-  {
-    id: "c1",
-    title: "Hello",
-    turns: [
-      { id: "t1", prompt: "Hello", reply: "Hi", state: "generating", stage: 3 },
-    ],
-  },
-];
-beforeEach(() => localStorage.clear());
-it("persists per account and marks interrupted work stopped on reload", () => {
-  saveHistory("alice", history);
-  expect(loadHistory("bob")).toEqual([]);
-  expect(loadHistory("alice")[0].turns[0]).toMatchObject({
-    reply: "Hi",
-    state: "stopped",
-    stage: 3,
-  });
+import { afterEach, expect, it, vi } from "vitest";
+import { loadHistory } from "./history";
+
+afterEach(() => vi.unstubAllGlobals());
+it("loads authenticated history and marks interrupted work stopped", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        {
+          id: "c1",
+          title: "Hello",
+          turns: [
+            {
+              id: "t1",
+              prompt: "Hello",
+              reply: "Hi",
+              state: "generating",
+              stage: 3,
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  expect((await loadHistory("token"))[0].turns[0].state).toBe("stopped");
+  expect(fetch).toHaveBeenCalledWith(
+    "/api/v1/chat/history",
+    expect.objectContaining({ headers: { Authorization: "token" } }),
+  );
 });
-it("rejects corrupt saved data without replacing it", () => {
-  localStorage.setItem("agent-guard:history:v1:alice", "not json");
-  expect(() => loadHistory("alice")).toThrow();
-  expect(localStorage.getItem("agent-guard:history:v1:alice")).toBe("not json");
+it("rejects invalid history", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) }),
+  );
+  await expect(loadHistory("token")).rejects.toThrow("Invalid saved history");
 });

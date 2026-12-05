@@ -26,7 +26,7 @@ import { Auth, SessionExpired } from "./auth";
 import { readEvents } from "./stream";
 import {
   loadHistory,
-  saveHistory,
+  writeHistory,
   type Conversation,
   type RunState,
   type Turn,
@@ -71,6 +71,7 @@ export default function Chat({
 }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const conversationsRef = useRef<Conversation[]>([]);
+  const historyQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [selectedTurn, setSelectedTurn] = useState<string | null>(null);
   const [selectedStep, setSelectedStep] = useState(0);
@@ -149,16 +150,12 @@ export default function Chat({
         )
           throw new Error("Invalid identity");
         if (!alive) return;
-        try {
-          const saved = loadHistory(data.id);
-          setIdentity(data.id);
-          conversationsRef.current = saved;
-          setConversations(saved);
-        } catch {
-          setStorageNotice(
-            "Saved history could not be loaded. New messages will stay in this session until storage is available.",
-          );
-        }
+        setIdentity(data.id);
+        const token = await auth.token();
+        const saved = await loadHistory(token, abort.signal);
+        if (!alive) return;
+        conversationsRef.current = saved;
+        setConversations(saved);
         setHistoryReady(true);
       })
       .catch((error: unknown) => {
@@ -199,16 +196,36 @@ export default function Chat({
     const next = fn(conversationsRef.current);
     conversationsRef.current = next;
     setConversations(next);
-    if (identity) {
+  }
+  function persist(payload: object): Promise<boolean> {
+    const task = historyQueue.current.then(async () => {
       try {
-        saveHistory(identity, next);
-        setStorageNotice("");
-      } catch {
-        setStorageNotice(
-          "History could not be saved. Your messages are available in this session only.",
-        );
+        const token = await auth.token();
+        await writeHistory(token, payload);
+        return true;
+      } catch (error) {
+        if (error instanceof SessionExpired) onLogout(true);
+        else
+          setStorageNotice(
+            "History could not be saved. Changes may be lost when you leave this page.",
+          );
+        return false;
       }
-    }
+    });
+    historyQueue.current = task;
+    return task;
+  }
+  function persistTurn(conversationId: string, turnId: string) {
+    const conversation = conversationsRef.current.find(
+      (entry) => entry.id === conversationId,
+    );
+    const turn = conversation?.turns.find((entry) => entry.id === turnId);
+    if (!conversation || !turn) return Promise.resolve(false);
+    return persist({
+      action: "save",
+      conversation: { id: conversation.id, title: conversation.title },
+      turn: { ...turn },
+    });
   }
   function changeTurn(
     conversationId: string,
@@ -235,6 +252,7 @@ export default function Chat({
           item.id === renaming.id ? { ...item, title } : item,
         ),
       );
+    if (title) void persist({ action: "rename", id: renaming.id, title });
     setRenaming(null);
   }
   function stop(showStatus = true) {
@@ -247,6 +265,7 @@ export default function Chat({
         ...item,
         state: "stopped",
       }));
+      void persistTurn(conversation, turnId);
       active.current = null;
     }
     setBusy(false);
@@ -269,7 +288,12 @@ export default function Chat({
   async function send(event: FormEvent) {
     event.preventDefault();
     const message = input.trim();
-    if (!historyReady || busy || !message || Array.from(input).length > 4000)
+    if (
+      !historyReady ||
+      busy ||
+      !message ||
+      new TextEncoder().encode(input).length > 48 * 1024
+    )
       return;
     setLoaderIndex(nextLoader.current);
     nextLoader.current = (nextLoader.current + 1) % loaders.length;
@@ -281,6 +305,7 @@ export default function Chat({
       reply: "",
       state: "pending",
       stage: 0,
+      createdAt: Date.now(),
     };
     const id = ++generation.current;
     const abort = new AbortController();
@@ -318,6 +343,9 @@ export default function Chat({
                 : entry.stage,
       }));
     try {
+      const saved = await persistTurn(conversation.id, turnId);
+      if (id !== generation.current) return;
+      if (!saved) throw new Error("History could not be saved");
       const token = await auth.token();
       if (id !== generation.current) return;
       setState("checking");
@@ -347,11 +375,13 @@ export default function Chat({
       });
       if (id === generation.current) {
         setState("complete");
-        setStatus("Reply complete.");
+        await persistTurn(conversation.id, turnId);
+        if (id === generation.current) setStatus("Reply complete.");
       }
     } catch (error) {
       if (id !== generation.current) return;
       setState("failed");
+      void persistTurn(conversation.id, turnId);
       if (error instanceof SessionExpired) onLogout(true);
       else setStatus("Response interrupted. Please try again.");
     } finally {
@@ -486,6 +516,10 @@ export default function Chat({
                                       update((items) =>
                                         items.filter((c) => c.id !== entry.id),
                                       );
+                                      void persist({
+                                        action: "delete",
+                                        id: entry.id,
+                                      });
                                     }}
                                   >
                                     <TrashIcon />
@@ -507,7 +541,7 @@ export default function Chat({
               </nav>
               <div className="sidebar-footer">
                 <span>
-                  Workspace<small>Saved on this browser</small>
+                  Workspace<small>Saved to your account</small>
                 </span>
                 <Menu.Root>
                   <Menu.Trigger
@@ -698,10 +732,13 @@ export default function Chat({
                 <span className="composer-caption">No agent connected</span>
                 <span
                   className={
-                    Array.from(input).length > 4000 ? "error count" : "count"
+                    new TextEncoder().encode(input).length > 48 * 1024
+                      ? "error count"
+                      : "count"
                   }
                 >
-                  {Array.from(input).length.toLocaleString()} / 4,000
+                  {new TextEncoder().encode(input).length.toLocaleString()} /
+                  49,152 bytes
                 </span>
                 {busy ? (
                   <button
@@ -721,7 +758,7 @@ export default function Chat({
                     disabled={
                       !historyReady ||
                       !input.trim() ||
-                      Array.from(input).length > 4000
+                      new TextEncoder().encode(input).length > 48 * 1024
                     }
                   >
                     <ArrowUpIcon />
@@ -731,7 +768,8 @@ export default function Chat({
             </div>
           </form>
           <p className="privacy-note">
-            Replies are simulated. History is saved on this browser, not synced.
+            History is saved to your account. Each reply uses only your latest
+            message.
           </p>
         </div>
       </main>

@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_single_openapi_contract():
     spec = json.loads((ROOT / "infra/openapi/openapi.json.tftpl").read_text())
-    assert len(spec["paths"]) == 3
+    assert len(spec["paths"]) == 4
     assert spec["security"] == [{"Cognito": []}]
     assert spec["paths"]["/api/v1/healthz"]["get"]["security"] == []
     operation = spec["paths"]["/api/v1/chat/messages/stream"]["post"]
@@ -15,7 +15,7 @@ def test_single_openapi_contract():
     stream = operation["x-amazon-apigateway-integration"]
     assert stream["responseTransferMode"] == "STREAM"
     assert stream["uri"].endswith(
-        "2021-11-15/functions/${stream_arn}/response-streaming-invocations"
+        "2021-11-15/functions/${api_arn}/response-streaming-invocations"
     )
 
 

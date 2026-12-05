@@ -6,7 +6,7 @@ locals {
   openapi = templatefile("${path.module}/../artifacts/openapi.json.tftpl", {
     region   = var.region, partition = data.aws_partition.current.partition,
     pool_arn = aws_cognito_user_pool.users.arn, client_id = aws_cognito_user_pool_client.web.id,
-    api_arn  = aws_lambda_function.app["api"].arn, stream_arn = aws_lambda_function.app["stream"].arn
+    api_arn  = aws_lambda_function.app["api"].arn
   })
 }
 
@@ -29,7 +29,7 @@ resource "aws_api_gateway_deployment" "api" {
   lifecycle {
     create_before_destroy = true
   }
-  depends_on = [aws_lambda_permission.api, aws_lambda_permission.stream]
+  depends_on = [aws_lambda_permission.api, aws_lambda_permission.stream, aws_lambda_permission.history]
 }
 
 ###############################

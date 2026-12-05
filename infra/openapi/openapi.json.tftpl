@@ -84,12 +84,43 @@
         }
       }
     },
+    "/api/v1/chat/history": {
+      "get": {
+        "operationId": "history",
+        "responses": {
+          "200": { "description": "Conversation history" },
+          "401": { "description": "Authentication required" },
+          "500": { "description": "History unavailable" }
+        },
+        "x-amazon-apigateway-integration": {
+          "type": "aws_proxy",
+          "httpMethod": "POST",
+          "uri": "arn:${partition}:apigateway:${region}:lambda:path/2015-03-31/functions/${api_arn}/invocations",
+          "timeoutInMillis": 29000
+        }
+      },
+      "post": {
+        "operationId": "writeHistory",
+        "responses": {
+          "200": { "description": "History updated" },
+          "400": { "description": "Invalid history request" },
+          "401": { "description": "Authentication required" },
+          "500": { "description": "History unavailable" }
+        },
+        "x-amazon-apigateway-integration": {
+          "type": "aws_proxy",
+          "httpMethod": "POST",
+          "uri": "arn:${partition}:apigateway:${region}:lambda:path/2015-03-31/functions/${api_arn}/invocations",
+          "timeoutInMillis": 29000
+        }
+      }
+    },
     "/api/v1/chat/messages/stream": {
       "post": {
         "operationId": "message",
         "responses": {
           "200": {
-            "description": "SSE events: delta {text}, done {demo:true}, error {message}",
+            "description": "SSE events: delta {text}, done {}, error {message}",
             "content": {
               "text/event-stream": {}
             }
@@ -107,7 +138,7 @@
         "x-amazon-apigateway-integration": {
           "type": "aws_proxy",
           "httpMethod": "POST",
-          "uri": "arn:${partition}:apigateway:${region}:lambda:path/2021-11-15/functions/${stream_arn}/response-streaming-invocations",
+          "uri": "arn:${partition}:apigateway:${region}:lambda:path/2021-11-15/functions/${api_arn}/response-streaming-invocations",
           "timeoutInMillis": 29000,
           "responseTransferMode": "STREAM"
         },
@@ -124,7 +155,7 @@
                   "message": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 4000
+                    "description": "At most 49152 UTF-8 bytes"
                   }
                 }
               }

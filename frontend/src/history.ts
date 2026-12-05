@@ -1,3 +1,5 @@
+import { SessionExpired } from "./auth";
+
 export type RunState =
   | "pending"
   | "checking"
@@ -11,11 +13,10 @@ export type Turn = {
   reply: string;
   state: RunState;
   stage: number;
+  createdAt?: number;
 };
 export type Conversation = { id: string; title: string; turns: Turn[] };
 
-const key = (identity: string) =>
-  `agent-guard:history:v1:${encodeURIComponent(identity)}`;
 const states: RunState[] = [
   "pending",
   "checking",
@@ -24,10 +25,18 @@ const states: RunState[] = [
   "stopped",
   "failed",
 ];
-export function loadHistory(identity: string): Conversation[] {
-  const raw = localStorage.getItem(key(identity));
-  if (!raw) return [];
-  const data: unknown = JSON.parse(raw);
+export async function loadHistory(
+  token: string,
+  signal?: AbortSignal,
+): Promise<Conversation[]> {
+  const response = await fetch("/api/v1/chat/history", {
+    headers: { Authorization: token },
+    signal,
+  });
+  if (response.status === 401 || response.status === 403)
+    throw new SessionExpired();
+  if (!response.ok) throw new Error("History unavailable");
+  const data: unknown = await response.json();
   if (
     !Array.isArray(data) ||
     !data.every(
@@ -61,6 +70,17 @@ export function loadHistory(identity: string): Conversation[] {
     })),
   }));
 }
-export function saveHistory(identity: string, conversations: Conversation[]) {
-  localStorage.setItem(key(identity), JSON.stringify(conversations));
+
+export async function writeHistory(
+  token: string,
+  payload: object,
+): Promise<void> {
+  const response = await fetch("/api/v1/chat/history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: token },
+    body: JSON.stringify(payload),
+  });
+  if (response.status === 401 || response.status === 403)
+    throw new SessionExpired();
+  if (!response.ok) throw new Error("History could not be saved");
 }

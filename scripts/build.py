@@ -29,7 +29,9 @@ def zip_tree(source: Path, target: Path):
                     path.relative_to(source).as_posix(), (2026, 1, 1, 0, 0, 0)
                 )
                 info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
+                info.external_attr = (
+                    0o755 if path.name in {"bootstrap", "python3.14"} else 0o644
+                ) << 16
                 archive.writestr(info, path.read_bytes())
 
 
@@ -87,6 +89,40 @@ def python_package(service, stage, temporary):
                 raise ValueError(f"Lambda source conflicts with dependency: {target}")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
+
+
+def add_custom_runtime(stage, temporary):
+    image = "public.ecr.aws/lambda/python@sha256:84e57f890ffe7404c3d8f82a62a8ae612e798a279b081d9e4d9d83d00324dd40"
+    archive_path = temporary / "python-runtime.tar"
+    with archive_path.open("wb") as output:
+        subprocess.run(  # nosec B603 B607 - fixed image and argument vector
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--platform",
+                "linux/arm64",
+                "--entrypoint",
+                "/var/lang/bin/python3.14",
+                image,
+                "-c",
+                (
+                    "import tarfile,sys; "
+                    "excluded=('test', 'site-packages', '__pycache__'); "
+                    "keep=lambda m: None if any(p in excluded or p.startswith('config-') for p in m.name.split('/')) else m; "
+                    "t=tarfile.open(fileobj=sys.stdout.buffer, mode='w|'); "
+                    "t.add('/var/lang/bin/python3.14', arcname='bin/python3.14'); "
+                    "t.add('/var/lang/lib', arcname='lib', filter=keep); t.close()"
+                ),
+            ],
+            stdout=output,
+            check=True,
+        )
+    extracted = temporary / "python-runtime"
+    extracted.mkdir()
+    with tarfile.open(archive_path) as archive:
+        archive.extractall(extracted, filter="data")
+    shutil.copytree(extracted, stage / "python-runtime", symlinks=False)
 
 
 def validate_npm_files(source, stage):
@@ -150,6 +186,8 @@ def main():
             (python_package if service.language == "python" else npm_package)(
                 service, stage, temporary
             )
+            if service.path.name == "api":
+                add_custom_runtime(stage, temporary)
             zip_tree(stage, output / f"{service.path.name}.zip")
     shutil.copy2(
         ROOT / "infra/openapi/openapi.json.tftpl", output / "openapi.json.tftpl"
