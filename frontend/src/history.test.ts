@@ -37,3 +37,8 @@ it("rejects invalid history", async () => {
   );
   await expect(loadHistory("token")).rejects.toThrow("Invalid saved history");
 });
+
+it("reports forbidden history as unavailable", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403 }));
+  await expect(loadHistory("token")).rejects.toThrow("History unavailable");
+});

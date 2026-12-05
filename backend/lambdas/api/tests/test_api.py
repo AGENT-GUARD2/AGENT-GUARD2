@@ -46,6 +46,13 @@ def test_missing_or_malformed_claims():
     assert json.loads(call("/api/v1/me", {"sub": "user"})["body"])["email"] == ""
 
 
+def test_missing_request_context_is_unauthorized():
+    event = {"httpMethod": "GET", "path": "/api/v1/me", "headers": {}}
+    response = lambda_handler(event, CTX)
+    assert response["statusCode"] == 401
+    assert json.loads(response["body"]) == {"error": "Authentication required"}
+
+
 def test_unknown_route_and_method():
     for response in [call("/missing"), call("/api/v1/me", method="POST")]:
         assert response["statusCode"] == 404

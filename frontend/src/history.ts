@@ -33,8 +33,7 @@ export async function loadHistory(
     headers: { Authorization: token },
     signal,
   });
-  if (response.status === 401 || response.status === 403)
-    throw new SessionExpired();
+  if (response.status === 401) throw new SessionExpired();
   if (!response.ok) throw new Error("History unavailable");
   const data: unknown = await response.json();
   if (
@@ -80,7 +79,6 @@ export async function writeHistory(
     headers: { "Content-Type": "application/json", Authorization: token },
     body: JSON.stringify(payload),
   });
-  if (response.status === 401 || response.status === 403)
-    throw new SessionExpired();
+  if (response.status === 401) throw new SessionExpired();
   if (!response.ok) throw new Error("History could not be saved");
 }

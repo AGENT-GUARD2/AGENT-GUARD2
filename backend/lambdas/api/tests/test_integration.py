@@ -1,5 +1,7 @@
 import json
-from unittest.mock import patch
+import os
+from unittest.mock import Mock, patch
+from unittest.mock import call as mocked_call
 
 import pytest
 
@@ -79,58 +81,231 @@ def test_invalid_history(body):
     assert call(body)["statusCode"] == 400
 
 
+STREAM_HEADERS = {
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Type": "text/event-stream; charset=utf-8",
+}
+STREAM_PATH = "/api/v1/chat/messages/stream"
+RESPONSE_PATH = "/2018-06-01/runtime/invocation/abc/response"
+
+
+@pytest.mark.parametrize(
+    ("request_event", "code", "error"),
+    [
+        (event(auth=False), 401, "Authentication required"),
+        (event(), 400, "Invalid message"),
+        (
+            event(body={"message": " "}),
+            400,
+            "Message must be non-empty and at most 48 KiB",
+        ),
+        (
+            event(body={"message": "é" * 24576 + "a"}),
+            400,
+            "Message must be non-empty and at most 48 KiB",
+        ),
+    ],
+    ids=["unauthenticated", "missing body", "blank message", "one byte over limit"],
+)
+def test_stream_rejects_invalid_requests(request_event, code, error):
+    with patch("runtime.reply") as reply:
+        status, headers, chunks = runtime.stream_response(request_event)
+        assert status == code
+        assert headers == {**STREAM_HEADERS, "Content-Type": "application/json"}
+        assert json.loads(b"".join(chunks)) == {"error": error}
+        reply.assert_not_called()
+
+
 def test_stream_events():
-    assert runtime.stream_response(event(auth=False))[0] == 401
-    assert runtime.stream_response(event(body=None))[0] == 400
-    assert runtime.stream_response(event(body={"message": " "}))[0] == 400
-    with patch("runtime.reply", return_value=iter(["first", "second"])):
-        status, headers, chunks = runtime.stream_response(event(body={"message": "hi"}))
-        assert status == 200 and headers["Content-Type"].startswith("text/event-stream")
-        assert next(chunks) == b'event: delta\ndata: {"text": "first"}\n\n'
-        assert len(list(chunks)) == 2
-    with patch("runtime.reply", side_effect=ValueError("private")):
-        payload = b"".join(runtime.stream_response(event(body={"message": "hi"}))[2])
-        assert b"event: error" in payload and b"private" not in payload
+    message = "é" * 24576
+    with patch("runtime.reply", return_value=iter(["first", "second"])) as reply:
+        status, headers, chunks = runtime.stream_response(
+            event(body={"message": message})
+        )
+        assert status == 200
+        assert headers == STREAM_HEADERS
+        assert list(chunks) == [
+            b'event: delta\ndata: {"text": "first"}\n\n',
+            b'event: delta\ndata: {"text": "second"}\n\n',
+            b"event: done\ndata: {}\n\n",
+        ]
+        reply.assert_called_once_with(message)
+
+
+def test_stream_emits_sanitized_error_after_partial_reply():
+    def generate(_message):
+        yield "first"
+        raise ValueError("private")
+
+    with patch("runtime.reply", generate):
+        status, _, chunks = runtime.stream_response(event(body={"message": "hi"}))
+        assert status == 200
+        assert list(chunks) == [
+            b'event: delta\ndata: {"text": "first"}\n\n',
+            b'event: error\ndata: {"message": "Response interrupted. Please try again."}\n\n',
+        ]
 
 
 def test_runtime_posts_stream_and_buffered(monkeypatch):
-    class Connection:
-        def __init__(self, api):
-            self.api = api
-
-        def request(self, method, path, body, headers, **kwargs):
-            self.body = b"".join(body) if kwargs else body
-            self.headers = headers
-            sent.append(self)
-
-        def getresponse(self):
-            return type("Response", (), {"status": 202, "read": lambda self: b""})()
-
-        def close(self):
-            pass
-
-    sent = []
-    monkeypatch.setattr(runtime.http.client, "HTTPConnection", Connection)
-    headers = {
-        "Lambda-Runtime-Aws-Request-Id": "abc",
-        "Lambda-Runtime-Trace-Id": "trace",
-    }
+    conn = Mock()
+    conn.getresponse.return_value.status = 299
+    connect = Mock(return_value=conn)
+    monkeypatch.setattr(runtime.http.client, "HTTPConnection", connect)
+    monkeypatch.setenv("_X_AMZN_TRACE_ID", "previous-invocation")
+    headers = {"Lambda-Runtime-Aws-Request-Id": "abc"}
     with patch("runtime.reply", return_value=iter(["hi"])):
         runtime.invoke(
             "localhost",
-            event(body={"message": "hey"}, path="/api/v1/chat/messages/stream"),
-            headers,
+            event(body={"message": "hey"}, path=STREAM_PATH),
+            {**headers, "Lambda-Runtime-Trace-Id": "trace"},
         )
-    metadata, data = sent[-1].body.split(b"\0" * 8, 1)
-    assert json.loads(metadata)["statusCode"] == 200
-    assert b"event: delta" in data and b"event: done" in data
-    assert sent[-1].headers["Transfer-Encoding"] == "chunked"
+        request = conn.request.call_args.kwargs
+        metadata, delta, done = request["body"]
+    assert os.environ["_X_AMZN_TRACE_ID"] == "trace"
+    connect.assert_called_once_with("localhost")
+    assert conn.request.call_args.args == ("POST", RESPONSE_PATH)
+    assert request["headers"] == {
+        "Lambda-Runtime-Function-Response-Mode": "streaming",
+        "Transfer-Encoding": "chunked",
+        "Content-Type": "application/vnd.awslambda.http-integration-response",
+    }
+    assert request["encode_chunked"] is True
+    encoded_metadata, separator, tail = metadata.partition(b"\0" * 8)
+    assert separator and not tail
+    assert json.loads(encoded_metadata) == {
+        "statusCode": 200,
+        "headers": STREAM_HEADERS,
+    }
+    assert delta == b'event: delta\ndata: {"text": "hi"}\n\n'
+    assert done == b"event: done\ndata: {}\n\n"
+
+    conn.reset_mock()
     runtime.invoke(
         "localhost",
         event(method="GET", path="/api/v1/healthz"),
-        {"Lambda-Runtime-Aws-Request-Id": "abc"},
+        headers,
     )
-    assert json.loads(sent[-1].body)["statusCode"] == 200
+    assert "_X_AMZN_TRACE_ID" not in os.environ
+    method, path, body, response_headers = conn.request.call_args.args
+    assert (method, path, response_headers) == (
+        "POST",
+        RESPONSE_PATH,
+        {"Content-Type": "application/json"},
+    )
+    assert conn.request.call_args.kwargs == {}
+    assert json.loads(body)["statusCode"] == 200
+    conn.getresponse.return_value.read.assert_called_once_with()
+    conn.close.assert_called_once_with()
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("POST", "/api/v1/chat/history"), ("GET", STREAM_PATH)]
+)
+def test_runtime_only_streams_post_to_stream_path(monkeypatch, method, path):
+    conn = Mock()
+    conn.getresponse.return_value.status = 202
+    monkeypatch.setattr(runtime.http.client, "HTTPConnection", Mock(return_value=conn))
+    request_event = event(method=method, path=path)
+    with patch("runtime.lambda_handler", return_value={"statusCode": 400}) as handler:
+        runtime.invoke(
+            "localhost", request_event, {"Lambda-Runtime-Aws-Request-Id": "abc"}
+        )
+    handled_event, context = handler.call_args.args
+    assert handled_event == request_event
+    assert context.aws_request_id == "abc"
+    conn.request.assert_called_once_with(
+        "POST",
+        RESPONSE_PATH,
+        b'{"statusCode": 400}',
+        {"Content-Type": "application/json"},
+    )
+
+
+def test_runtime_propagates_rejected_response(monkeypatch):
+    conn = Mock()
+    conn.getresponse.return_value.status = 300
+    monkeypatch.setattr(runtime.http.client, "HTTPConnection", Mock(return_value=conn))
+    with pytest.raises(RuntimeError, match="^Runtime API rejected response$"):
+        runtime.invoke(
+            "localhost",
+            event(method="GET", path="/api/v1/healthz"),
+            {"Lambda-Runtime-Aws-Request-Id": "abc"},
+        )
+    conn.getresponse.return_value.read.assert_called_once_with()
+    conn.close.assert_called_once_with()
+
+
+def test_runtime_polls_and_dispatches_multiple_invocations(monkeypatch):
+    monkeypatch.setenv("AWS_LAMBDA_RUNTIME_API", "localhost:9001")
+    first, second = Mock(), Mock()
+    events = [{"path": "/api/v1/healthz"}, {"path": "/api/v1/me"}]
+    headers = [
+        {"Lambda-Runtime-Aws-Request-Id": "first"},
+        {"Lambda-Runtime-Aws-Request-Id": "second"},
+    ]
+    for connection, current_event, current_headers in zip(
+        (first, second), events, headers, strict=True
+    ):
+        connection.getresponse.return_value.read.return_value = json.dumps(
+            current_event
+        ).encode()
+        connection.getresponse.return_value.headers = current_headers
+    connect = Mock(side_effect=[first, second, OSError("Runtime API disconnected")])
+    monkeypatch.setattr(runtime.http.client, "HTTPConnection", connect)
+    with (
+        patch("runtime.invoke") as invoke,
+        pytest.raises(OSError, match="^Runtime API disconnected$"),
+    ):
+        runtime.main()
+    assert connect.call_args_list == [mocked_call("localhost:9001", timeout=None)] * 3
+    for connection in (first, second):
+        connection.request.assert_called_once_with(
+            "GET", "/2018-06-01/runtime/invocation/next"
+        )
+        connection.close.assert_called_once_with()
+    assert invoke.call_args_list == [
+        mocked_call("localhost:9001", events[0], headers[0]),
+        mocked_call("localhost:9001", events[1], headers[1]),
+    ]
+
+
+def test_runtime_context_metadata_and_deadline(monkeypatch):
+    metadata = {
+        "AWS_LAMBDA_FUNCTION_NAME": ("function_name", "agent-guard"),
+        "AWS_LAMBDA_FUNCTION_VERSION": ("function_version", "12"),
+        "AWS_LAMBDA_FUNCTION_MEMORY_SIZE": ("memory_limit_in_mb", "384"),
+        "AWS_LAMBDA_LOG_GROUP_NAME": ("log_group_name", "/aws/lambda/agent-guard"),
+        "AWS_LAMBDA_LOG_STREAM_NAME": ("log_stream_name", "stream-id"),
+    }
+    for name, (_, value) in metadata.items():
+        monkeypatch.setenv(name, value)
+    now = Mock(return_value=1.25)
+    monkeypatch.setattr(runtime.time, "time", now)
+    headers = {"Lambda-Runtime-Aws-Request-Id": "abc"}
+    context = runtime.context(
+        {
+            **headers,
+            "Lambda-Runtime-Invoked-Function-Arn": "arn:aws:lambda:region:account:function:agent-guard",
+            "Lambda-Runtime-Deadline-Ms": "1500",
+        }
+    )
+    assert context.aws_request_id == "abc"
+    assert (
+        context.invoked_function_arn
+        == "arn:aws:lambda:region:account:function:agent-guard"
+    )
+    assert context.get_remaining_time_in_millis() == 250
+    now.return_value = 2
+    assert context.get_remaining_time_in_millis() == 0
+    for name, (attribute, value) in metadata.items():
+        assert getattr(context, attribute) == value
+        monkeypatch.delenv(name)
+    context = runtime.context(headers)
+    assert context.invoked_function_arn == ""
+    assert context.get_remaining_time_in_millis() == 0
+    for attribute, _ in metadata.values():
+        assert getattr(context, attribute) == ""
 
 
 def test_body_validation():

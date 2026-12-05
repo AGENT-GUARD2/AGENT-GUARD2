@@ -139,7 +139,7 @@ run "dev_security_boundaries" {
       aws_cloudfront_distribution.web.price_class == "PriceClass_All" &&
       aws_wafv2_web_acl.web.region == "us-east-1" &&
       aws_wafv2_web_acl.web.scope == "CLOUDFRONT" &&
-      length(aws_wafv2_web_acl.web.rule) == 3 &&
+      length(aws_wafv2_web_acl.web.rule) == 4 &&
       aws_pricingplanmanager_subscription.web.plan_tier == "FREE" &&
       aws_pricingplanmanager_subscription.web.plan_family == "CloudFront" &&
       toset(aws_pricingplanmanager_subscription.web.resource_arns) == toset([aws_cloudfront_distribution.web.arn, aws_wafv2_web_acl.web.arn])
@@ -149,9 +149,46 @@ run "dev_security_boundaries" {
   assert {
     condition = (
       one([for r in aws_wafv2_web_acl.web.rule : r.statement[0].rate_based_statement[0].limit if r.name == "rate-limit"]) == 2000 &&
-      toset([for r in aws_wafv2_web_acl.web.rule : r.statement[0].managed_rule_group_statement[0].name if r.name != "rate-limit"]) == toset(["AWSManagedRulesCommonRuleSet", "AWSManagedRulesKnownBadInputsRuleSet"])
+      toset([for r in aws_wafv2_web_acl.web.rule : r.statement[0].managed_rule_group_statement[0].name if length(r.statement[0].managed_rule_group_statement) > 0]) == toset(["AWSManagedRulesCommonRuleSet", "AWSManagedRulesKnownBadInputsRuleSet"])
     )
     error_message = "Dev must use the intended rate limit and managed rule groups."
+  }
+  assert {
+    condition = one([
+      for rule in aws_wafv2_web_acl.web.rule : (
+        length(rule.override_action[0].none) == 1 &&
+        length(rule.statement[0].managed_rule_group_statement[0].rule_action_override) == 1 &&
+        rule.statement[0].managed_rule_group_statement[0].rule_action_override[0].name == "SizeRestrictions_BODY" &&
+        length(rule.statement[0].managed_rule_group_statement[0].rule_action_override[0].action_to_use[0].count) == 1
+      ) if rule.name == "common-rules"
+    ])
+    error_message = "Count only the managed body-size rule and enforce the other Common Rule Set rules."
+  }
+  assert {
+    condition = one([
+      for rule in aws_wafv2_web_acl.web.rule : (
+        rule.priority > 1 && length(rule.action[0].block) == 1 &&
+        alltrue([for branch in rule.statement[0].or_statement[0].statement : one([
+          for item in branch.and_statement[0].statement : item.label_match_statement[0].key
+          if length(item.label_match_statement) > 0
+        ]) == "awswaf:managed:aws:core-rule-set:SizeRestrictions_Body"]) &&
+        alltrue(flatten([for branch in rule.statement[0].or_statement[0].statement : [
+          for item in branch.and_statement[0].statement : (
+            item.not_statement[0].statement[0].byte_match_statement[0].positional_constraint == "EXACTLY" &&
+            (item.not_statement[0].statement[0].byte_match_statement[0].search_string == "POST"
+              ? length(item.not_statement[0].statement[0].byte_match_statement[0].field_to_match[0].method) == 1
+            : length(item.not_statement[0].statement[0].byte_match_statement[0].field_to_match[0].uri_path) == 1)
+          ) if length(item.not_statement) > 0
+        ]])) &&
+        toset([for branch in rule.statement[0].or_statement[0].statement :
+          join(" ", sort([for item in branch.and_statement[0].statement :
+            item.not_statement[0].statement[0].byte_match_statement[0].search_string
+            if length(item.not_statement) > 0
+          ]))
+        ]) == toset(["POST", "/api/v1/chat/history /api/v1/chat/messages/stream"])
+      ) if rule.name == "body-size-limit"
+    ])
+    error_message = "Block the managed body-size label except on POST to either exact chat route."
   }
 }
 run "prod_account_ownership" {
@@ -164,7 +201,7 @@ run "prod_account_ownership" {
     error_message = "Only dev may own the shared API Gateway account logging setting."
   }
   assert {
-    condition     = aws_cloudfront_distribution.web.web_acl_id == aws_wafv2_web_acl.web.arn && aws_pricingplanmanager_subscription.web.plan_tier == "FREE" && length(aws_wafv2_web_acl.web.rule) == 3
+    condition     = aws_cloudfront_distribution.web.web_acl_id == aws_wafv2_web_acl.web.arn && aws_pricingplanmanager_subscription.web.plan_tier == "FREE" && length(aws_wafv2_web_acl.web.rule) == 4
     error_message = "Production must use the same WAF and Free plan configuration as dev."
   }
 }
