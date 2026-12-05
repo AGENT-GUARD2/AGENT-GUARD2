@@ -22,7 +22,7 @@ The OpenAPI response declares `text/event-stream` without a response model becau
 
 ## Local development and deployment
 
-Run `uv sync --locked` in `backend/lambdas/api/` and `npm ci` in `frontend/`. From the repository root, `bash .github/ci/build.sh` builds ARM64 Python wheels, deterministic Lambda ZIPs, the frontend, and the single OpenAPI template into ignored `artifacts/`. Python 3.14, Node 22, uv, and Docker are required. Use `npm run dev` in `frontend/` with a locally provided public runtime config to connect to an approved environment.
+Run `uv sync --locked` in `backend/lambdas/api/` and `npm ci` in `frontend/`. From the repository root, `bash .github/ci/build.sh` builds ARM64 Python wheels, deterministic Lambda ZIPs, the frontend, and the single OpenAPI template into ignored `artifacts/`. Python 3.14, Node 22, and uv are required; the build downloads a pinned, checksum-verified Linux ARM64 Python runtime. Use `npm run dev` in `frontend/` with a locally provided public runtime config to connect to an approved environment.
 
 Terraform 1.13.5 manages separate dev/prod states, defaulting to Paris (`eu-west-3`). CloudFront serves encrypted private S3 objects through OAC and forwards `/api/*` requests, including Authorization, to the regional API with caching and compression disabled. Only navigation requests on the frontend behavior are rewritten; API errors and missing assets retain their real statuses. Public runtime config and index content are not cached. Existing state storage and GitHub OIDC roles must be provisioned separately.
 

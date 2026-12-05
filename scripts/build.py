@@ -1,6 +1,7 @@
 """Build immutable deployment inputs from the checked-out commit."""
 
 import ast
+import hashlib
 import re
 import shutil
 import subprocess  # nosec B404
@@ -9,6 +10,7 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+from urllib.request import urlopen
 
 from services import discover, run
 
@@ -91,38 +93,50 @@ def python_package(service, stage, temporary):
             shutil.copy2(path, target)
 
 
+PYTHON_RUNTIME_URL = (
+    "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/"
+    "cpython-3.14.10%2B20261026-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+)
+PYTHON_RUNTIME_SHA256 = (
+    "90f48337bc3dd4ae6eda81e001e4c981236d403b6b5a07778bbdf94ee423dc00"
+)
+
+
 def add_custom_runtime(stage, temporary):
-    image = "public.ecr.aws/lambda/python@sha256:84e57f890ffe7404c3d8f82a62a8ae612e798a279b081d9e4d9d83d00324dd40"
-    archive_path = temporary / "python-runtime.tar"
-    with archive_path.open("wb") as output:
-        subprocess.run(  # nosec B603 B607 - fixed image and argument vector
-            [
-                "docker",
-                "run",
-                "--rm",
-                "--platform",
-                "linux/arm64",
-                "--entrypoint",
-                "/var/lang/bin/python3.14",
-                image,
-                "-c",
-                (
-                    "import tarfile,sys; "
-                    "excluded=('test', 'site-packages', '__pycache__'); "
-                    "keep=lambda m: None if any(p in excluded or p.startswith('config-') for p in m.name.split('/')) else m; "
-                    "t=tarfile.open(fileobj=sys.stdout.buffer, mode='w|'); "
-                    "t.add('/var/lang/bin/python3.14', arcname='bin/python3.14'); "
-                    "t.add('/var/lang/lib', arcname='lib', filter=keep); t.close()"
-                ),
-            ],
-            stdout=output,
-            check=True,
-        )
+    archive_path = temporary / "python-runtime.tar.gz"
+    with (
+        urlopen(PYTHON_RUNTIME_URL, timeout=60) as response,  # nosec B310
+        archive_path.open("wb") as output,
+    ):
+        shutil.copyfileobj(response, output)
+    with archive_path.open("rb") as downloaded:
+        if (
+            hashlib.file_digest(downloaded, "sha256").hexdigest()
+            != PYTHON_RUNTIME_SHA256
+        ):
+            raise ValueError("Python runtime archive checksum mismatch")
     extracted = temporary / "python-runtime"
     extracted.mkdir()
     with tarfile.open(archive_path) as archive:
-        archive.extractall(extracted, filter="data")
-    shutil.copytree(extracted, stage / "python-runtime", symlinks=False)
+        members = (
+            member
+            for member in archive
+            if member.name == "python/bin/python3.14"
+            or member.name.startswith("python/lib/")
+        )
+        archive.extractall(extracted, members=members, filter="data")
+    source = extracted / "python"
+    destination = stage / "python-runtime"
+    (destination / "bin").mkdir(parents=True)
+    shutil.copy2(source / "bin/python3.14", destination / "bin/python3.14")
+    shutil.copytree(
+        source / "lib",
+        destination / "lib",
+        symlinks=False,
+        ignore=shutil.ignore_patterns(
+            "test", "tests", "site-packages", "__pycache__", "config-*", "*.pyc"
+        ),
+    )
 
 
 def validate_npm_files(source, stage):
