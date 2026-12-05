@@ -10,3 +10,11 @@ Les conventions du monorepo, les commandes locales et la procédure de planifica
 ## Web demonstration
 
 The React workspace, Python API, Node streaming service, and Terraform infrastructure are described in [the web foundation guide](docs/WEB.md). The interface’s visual system is recorded in [DESIGN.md](DESIGN.md). Deployment remains subject to the repository’s manual approval process.
+
+## Cohérence documentaire
+
+L'index de traçabilité et les commandes de l'outil pédagogique sont décrits dans
+[le guide de cohérence](docs/COHERENCE.md).
+
+L'[état du projet](docs/ETAT-PROJET.md) distingue la fondation disponible, les
+preuves partielles et les travaux restant à réaliser.

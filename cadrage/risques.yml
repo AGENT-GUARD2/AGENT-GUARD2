@@ -1,0 +1,23 @@
+version: 1
+risques:
+  - id: RSQ-001
+    titre: Accès non autorisé ou divulgation
+    statut: brouillon
+    sources: [BES-001]
+    ecarts: [ECR-002]
+    traitement: Voir le modèle de menace et les contrôles prévus dans docs/SPEC.md.
+    verification: Voir la recette des scénarios D-04 à D-06 dans docs/SPEC.md.
+  - id: RSQ-002
+    titre: Manipulation de l'agent et abus d'outils
+    statut: brouillon
+    sources: [BES-001]
+    ecarts: [ECR-002, ECR-003, ECR-005]
+    traitement: Voir le modèle de menace et les contrôles prévus dans docs/SPEC.md.
+    verification: Voir les scénarios D-01, D-02, D-03, D-07 et D-11 dans docs/SPEC.md.
+  - id: RSQ-003
+    titre: Résultats non reproductibles ou conclusions excessives
+    statut: brouillon
+    sources: [BES-001]
+    ecarts: [ECR-001, ECR-004]
+    traitement: Documenter les conditions, limites et risques résiduels des campagnes.
+    verification: Voir la campagne comparative dans docs/SPEC.md.

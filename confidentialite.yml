@@ -1,0 +1,15 @@
+version: 1
+niveau: public
+convention_projet: false
+git:
+  autorise: true
+  hebergement: github_public
+  contenu_exclu: [donnees_personnelles, secrets, donnees_client_non_autorisees]
+ia:
+  assistance_autorisee: false
+  evaluation_autorisee: false
+  cadre_adapte: false
+  fournisseur: null
+  modele: null
+  contenu_autorise: []
+  modifications_autorisees: []

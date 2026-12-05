@@ -1,0 +1,23 @@
+version: 1
+# Architecture cible ; la réalisation effective est décrite dans docs/WEB.md.
+composants:
+  - id: CPT-001
+    titre: Agent et runtime
+    statut: brouillon
+    exigences: [EXG-001, EXG-005]
+    responsabilite: Parcours de l'agent et isolation prévue dans docs/SPEC.md.
+  - id: CPT-002
+    titre: Identité et autorisation MCP
+    statut: brouillon
+    exigences: [EXG-002]
+    responsabilite: Authentification, politiques et validation des outils selon docs/SPEC.md.
+  - id: CPT-003
+    titre: Contrôle des entrées et sorties
+    statut: brouillon
+    exigences: [EXG-003]
+    responsabilite: Adaptateur de filtrage prévu dans docs/SPEC.md.
+  - id: CPT-004
+    titre: Observabilité et évaluation
+    statut: brouillon
+    exigences: [EXG-004]
+    responsabilite: Événements corrélés et campagnes prévus dans docs/SPEC.md.

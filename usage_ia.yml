@@ -1,0 +1,8 @@
+version: 1
+usages:
+  - date: 2026-12-05
+    outil: assistant-ia-projets sur Amazon Bedrock
+    fonction: question de cohérence sur les liens entre exigences et preuves
+    fichiers_affectes: []
+    verification_humaine: a_effectuer
+    limites: Analyse consultative sur une copie temporaire de documents publics ; aucune validation technique.
