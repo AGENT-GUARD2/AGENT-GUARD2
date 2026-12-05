@@ -1,0 +1,23 @@
+version: 1
+# Ces preuves portent sur la fondation web ; elles ne valident pas le jalon agent.
+preuves:
+  - id: PRV-001
+    titre: Tests locaux des claims et de la validation des requêtes web
+    type: essai
+    statut: brouillon
+    exigences: [EXG-002]
+    emplacement: backend/lambdas/api/tests/test_api.py ; backend/lambdas/stream/service.test.mjs
+    protocole: Exécuter les tests API Python avec couverture et npm test dans le service streaming.
+    resultat: Le 2026-12-05, 5 tests API et 6 tests streaming ont réussi localement ; couverture API 100 %.
+    limites: Claims et réponses simulés ; aucune preuve des deux profils MCP, de Cedar ou d'une authentification AWS déployée.
+    accessible_evaluateur: true
+  - id: PRV-002
+    titre: Tests locaux de la gestion des erreurs et des journaux du streaming
+    type: essai
+    statut: brouillon
+    exigences: [EXG-004]
+    emplacement: backend/lambdas/api/tests/test_api.py ; backend/lambdas/stream/service.test.mjs
+    protocole: Exécuter les tests API Python et npm test dans le service streaming.
+    resultat: Le 2026-12-05, les tests vérifient la sanitisation de certaines erreurs et les champs opérationnels des journaux simulés.
+    limites: Aucun résultat de campagne ni corrélation de décisions agent ou de métriques AWS ; les tests ne prouvent pas l'absence générale de données sensibles.
+    accessible_evaluateur: true

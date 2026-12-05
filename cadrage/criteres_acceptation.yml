@@ -1,0 +1,30 @@
+version: 1
+criteres:
+  - id: CRT-001
+    titre: Parcours et comparaison
+    statut: brouillon
+    exigence: EXG-001
+    protocole: Voir les lots A et D et la campagne comparative dans docs/SPEC.md.
+  - id: CRT-002
+    titre: Autorisations et validation des arguments
+    statut: brouillon
+    exigence: EXG-002
+    exigences_associees: [EXG-003]
+    protocole: Voir les scénarios D-04 à D-06 dans docs/SPEC.md.
+  - id: CRT-003
+    titre: Filtrage et utilité
+    statut: brouillon
+    exigence: EXG-003
+    exigences_associees: [EXG-005]
+    protocole: Voir les scénarios D-01, D-07 et D-11 dans docs/SPEC.md.
+  - id: CRT-004
+    titre: Traces et résultats reproductibles
+    statut: brouillon
+    exigence: EXG-004
+    protocole: Voir D-10 et la campagne comparative dans docs/SPEC.md.
+  - id: CRT-005
+    titre: Isolation et délégation
+    statut: brouillon
+    exigence: EXG-005
+    exigences_associees: [EXG-003]
+    protocole: Voir les travaux de suivi D-02, D-03, D-08 et D-09 dans docs/SPEC.md.
