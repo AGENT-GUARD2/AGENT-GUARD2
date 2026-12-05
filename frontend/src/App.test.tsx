@@ -11,29 +11,37 @@ import { Auth, SessionExpired } from "./auth";
 import userEvent from "@testing-library/user-event";
 vi.mock("./OrbitalSecurity", () => ({ default: () => null }));
 vi.mock("./WatercolorBackground", () => ({ default: () => null }));
-vi.mock("./components/ui/dotm-square-5", () => ({
-  DotmSquare5: () => <span data-testid="prism-sweep" />,
-}));
-vi.mock("./components/ui/dotm-square-4", () => ({
-  DotmSquare4: () => <span data-testid="twin-orbit" />,
-}));
-vi.mock("./components/ui/dotm-square-11", () => ({
-  DotmSquare11: () => <span data-testid="echo-ring" />,
-}));
-vi.mock("./components/ui/dotm-square-12", () => ({
-  DotmSquare12: () => <span data-testid="origin-wave" />,
-}));
-vi.mock("./components/ui/dotm-square-14", () => ({
-  DotmSquare14: () => <span data-testid="prism-bloom" />,
-}));
 const identityResponse = () => ({
   ok: true,
   status: 200,
   json: async () => ({ id: "test-user" }),
 });
+let historyData: unknown[] = [];
+const historyResponse = () => ({
+  ok: true,
+  status: 200,
+  json: async () => historyData,
+});
 beforeEach(() => {
-  localStorage.clear();
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(identityResponse()));
+  historyData = [];
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })),
+  );
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockImplementation((url) =>
+        Promise.resolve(
+          url === "/api/v1/me" ? identityResponse() : historyResponse(),
+        ),
+      ),
+  );
 });
 
 const service = (signedIn = true) =>
@@ -102,37 +110,68 @@ it("generates the same account avatar for the same user", async () => {
     ),
   );
 });
-it("renders reply text safely, clears conversations, and logs out", async () => {
+it("renders assistant Markdown safely, clears conversations, and logs out", async () => {
   const auth = service();
+  const reply = [
+    "## Reply heading",
+    "First paragraph.",
+    "Second paragraph.",
+    "- **Formatting**",
+    "```text\na line of code\n```",
+    "[Documentation](https://example.com) [Blocked](javascript:alert%281%29)",
+    '<img src="https://example.com/html.png">',
+    "![External image](https://example.com/markdown.png)",
+  ].join("\n\n");
   const bytes = new TextEncoder().encode(
-    'event: delta\ndata: {"text":"<img src=x onerror=alert(1)>"}\n\nevent: done\ndata: {}\n\n',
+    `event: delta\ndata: ${JSON.stringify({ text: reply })}\n\nevent: done\ndata: {}\n\n`,
   );
   vi.stubGlobal(
     "fetch",
     vi.fn().mockImplementation((url) =>
       url === "/api/v1/me"
         ? Promise.resolve(identityResponse())
-        : Promise.resolve({
-            ok: true,
-            status: 200,
-            headers: new Headers({ "content-type": "text/event-stream" }),
-            body: new ReadableStream({
-              start(c) {
-                c.enqueue(bytes);
-                c.close();
-              },
+        : url === "/api/v1/chat/history"
+          ? Promise.resolve(historyResponse())
+          : Promise.resolve({
+              ok: true,
+              status: 200,
+              headers: new Headers({ "content-type": "text/event-stream" }),
+              body: new ReadableStream({
+                start(c) {
+                  c.enqueue(bytes);
+                  c.close();
+                },
+              }),
             }),
-          }),
     ),
   );
   const { container } = render(<App auth={auth} />);
   await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.anything(),
+    ),
+  );
   fireEvent.change(screen.getByLabelText("Your message"), {
-    target: { value: "hello" },
+    target: { value: "**hello**" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  await screen.findByText("<img src=x onerror=alert(1)>");
+  await screen.findByRole("heading", { name: "Reply heading" });
+  const replyParagraphs = container.querySelectorAll(".assistant-markdown > p");
+  expect(replyParagraphs[0]?.textContent).toBe("First paragraph.");
+  expect(replyParagraphs[1]?.textContent).toBe("Second paragraph.");
+  expect(
+    container.querySelector(".assistant-markdown pre code")?.textContent,
+  ).toBe("a line of code\n");
+  expect(screen.getByText("Formatting").tagName).toBe("STRONG");
+  expect(container.querySelector(".message.user p")?.textContent).toBe(
+    "**hello**",
+  );
+  expect(
+    screen.getByRole("link", { name: "Documentation" }).getAttribute("href"),
+  ).toBe("https://example.com");
+  expect(screen.queryByRole("link", { name: "Blocked" })).toBeNull();
   expect(container.querySelector(".message.assistant img")).toBeNull();
   expect(screen.getByRole("heading", { name: "Response" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: /AGENT-GUARD/ })).toBeNull();
@@ -141,7 +180,7 @@ it("renders reply text safely, clears conversations, and logs out", async () => 
   expect(
     screen.getByRole("heading", { name: "What’s on your mind?" }),
   ).toBeTruthy();
-  expect(screen.getByRole("button", { name: "hello" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "**hello**" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "Log out" }),
@@ -149,91 +188,240 @@ it("renders reply text safely, clears conversations, and logs out", async () => 
   await screen.findByText("Welcome back.");
   expect(auth.logout).toHaveBeenCalled();
 });
-it("enforces input limits and stops generation", async () => {
+it("warns only above 48 KiB, preserves pasted drafts, and stops generation", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn((url, options) =>
       url === "/api/v1/me"
         ? Promise.resolve(identityResponse())
-        : new Promise((_resolve, reject) =>
-            options.signal.addEventListener("abort", () =>
-              reject(new DOMException("Aborted", "AbortError")),
+        : url === "/api/v1/chat/history"
+          ? Promise.resolve(historyResponse())
+          : new Promise((_resolve, reject) =>
+              options.signal.addEventListener("abort", () =>
+                reject(new DOMException("Aborted", "AbortError")),
+              ),
             ),
-          ),
     ),
   );
   render(<App auth={service()} />);
   await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
-  fireEvent.change(screen.getByLabelText("Your message"), {
-    target: { value: "a".repeat(4001) },
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.anything(),
+    ),
+  );
+  const user = userEvent.setup();
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", {
+    name: "Your message",
   });
-  expect(
-    (screen.getByRole("button", { name: "Send message" }) as HTMLButtonElement)
-      .disabled,
-  ).toBe(true);
-  fireEvent.change(screen.getByLabelText("Your message"), {
-    target: { value: "hello" },
+  const send = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Send message",
   });
-  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  const maxDraft = "a".repeat(49_152);
+  fireEvent.change(input, { target: { value: maxDraft } });
+  expect(send.disabled).toBe(false);
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  fireEvent.change(input, { target: { value: maxDraft + "b" } });
+  expect(send.disabled).toBe(true);
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Remove 1 byte to send your message.",
+  );
+  expect(input.getAttribute("aria-describedby")).toBe("message-limit");
+  fireEvent.keyDown(input, { key: "Enter" });
+  fireEvent.submit(input.form!);
+  expect(input.value).toBe(maxDraft + "b");
+  expect(fetch).not.toHaveBeenCalledWith(
+    "/api/v1/chat/messages/stream",
+    expect.anything(),
+  );
+
+  const pasted = "😀".repeat(12_289);
+  await user.clear(input);
+  await user.paste(pasted);
+  expect(input.value).toBe(pasted);
+  expect(send.disabled).toBe(true);
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Remove 4 bytes to send your message.",
+  );
+
+  fireEvent.change(input, { target: { value: pasted.slice(0, -2) } });
+  expect(send.disabled).toBe(false);
+  expect(screen.queryByRole("alert")).toBeNull();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/messages/stream",
+      expect.objectContaining({
+        body: JSON.stringify({ message: pasted.slice(0, -2) }),
+      }),
+    ),
+  );
   await screen.findByRole("button", { name: "Stop generation" });
   fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
   expect(
     (await screen.findAllByText("Generation stopped.")).length,
   ).toBeGreaterThan(0);
 });
-it("rotates response loaders on successive requests", async () => {
+it("shows Neon Drift until the first reply delta on each request", async () => {
+  let stream: ReadableStreamDefaultController<Uint8Array>;
   vi.stubGlobal(
     "fetch",
-    vi.fn((url, options) =>
+    vi.fn((url) =>
       url === "/api/v1/me"
         ? Promise.resolve(identityResponse())
-        : new Promise((_resolve, reject) =>
-            options.signal.addEventListener("abort", () =>
-              reject(new DOMException("Aborted", "AbortError")),
+        : url === "/api/v1/chat/history"
+          ? Promise.resolve(historyResponse())
+          : Promise.resolve(
+              new Response(
+                new ReadableStream<Uint8Array>({
+                  start(controller) {
+                    stream = controller;
+                  },
+                }),
+                { headers: { "content-type": "text/event-stream" } },
+              ),
             ),
-          ),
     ),
   );
   render(<App auth={service()} />);
   const input = await screen.findByLabelText("Your message");
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
-  for (const loader of [
-    "prism-sweep",
-    "twin-orbit",
-    "echo-ring",
-    "origin-wave",
-    "prism-bloom",
-    "prism-sweep",
-  ]) {
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.anything(),
+    ),
+  );
+  const encoder = new TextEncoder();
+  for (const turn of [1, 2]) {
     fireEvent.change(input, { target: { value: "hello" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-    expect(await screen.findByTestId(loader)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
-    await waitFor(() => expect(screen.queryByTestId(loader)).toBeNull());
+    const loader = await screen.findByRole("status", {
+      name: "Preparing reply",
+    });
+    expect(loader.querySelector(".dmx-diagonal-alt-sweep")).toBeTruthy();
+    expect(screen.getByText("Preparing a reply")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(fetch)
+          .mock.calls.filter(([url]) => url === "/api/v1/chat/messages/stream"),
+      ).toHaveLength(turn),
+    );
+    stream!.enqueue(
+      encoder.encode(
+        `event: delta\ndata: ${JSON.stringify({ text: `**Reply ${turn}**` })}\n\n`,
+      ),
+    );
+    expect((await screen.findByText(`Reply ${turn}`)).tagName).toBe("STRONG");
+    const streamStatus = screen.getByText("Receiving reply…");
+    expect(
+      screen.queryByRole("status", { name: "Preparing reply" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Stop generation" }),
+    ).toBeTruthy();
+    stream!.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
+    stream!.close();
+    await screen.findByRole("button", { name: "Send message" });
+    expect(streamStatus.textContent).toBe("");
   }
 });
-it("clears chat and returns to login after authorization expires", async () => {
+it("fades only transcript edges with hidden content as the viewport changes", async () => {
+  let resizeTranscript: () => void;
   vi.stubGlobal(
-    "fetch",
-    vi
-      .fn()
-      .mockImplementation((url) =>
-        Promise.resolve(
-          url === "/api/v1/me" ? identityResponse() : { status: 401 },
-        ),
-      ),
+    "ResizeObserver",
+    class {
+      constructor(private readonly resize: () => void) {}
+      observe(target: Element) {
+        if (target.matches(".conversation")) resizeTranscript = this.resize;
+      }
+      disconnect() {}
+    },
   );
   render(<App auth={service()} />);
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
-  fireEvent.change(screen.getByLabelText("Your message"), {
-    target: { value: "hello" },
+  const transcript = await screen.findByRole("region", {
+    name: "Conversation",
   });
-  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  await screen.findByText("Your session has expired. Please sign in again.");
-  expect(screen.queryByText("hello")).toBeNull();
+  let scrollHeight = 300;
+  let clientHeight = 300;
+  let scrollTop = 0;
+  Object.defineProperties(transcript, {
+    scrollHeight: { get: () => scrollHeight },
+    clientHeight: { get: () => clientHeight },
+    scrollTop: {
+      get: () => scrollTop,
+      set: (position: number) => {
+        scrollTop = Math.min(position, scrollHeight - clientHeight);
+      },
+    },
+  });
+  const fades = () => [
+    transcript.hasAttribute("data-more-above"),
+    transcript.hasAttribute("data-more-below"),
+  ];
+  resizeTranscript!();
+  expect(fades()).toEqual([false, false]);
+
+  scrollHeight = 520;
+  resizeTranscript!();
+  expect(transcript.scrollTop).toBe(220);
+  expect(fades()).toEqual([true, false]);
+
+  transcript.scrollTop = 60;
+  fireEvent.scroll(transcript);
+  expect(fades()).toEqual([true, true]);
+
+  clientHeight = 360;
+  resizeTranscript!();
+  expect(transcript.scrollTop).toBe(60);
+  expect(fades()).toEqual([true, true]);
+
+  transcript.scrollTop = 0;
+  fireEvent.scroll(transcript);
+  expect(fades()).toEqual([false, true]);
 });
+it.each([401, 403])(
+  "handles a reply request rejected with %i",
+  async (status) => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation((url) =>
+          Promise.resolve(
+            url === "/api/v1/me"
+              ? identityResponse()
+              : url === "/api/v1/chat/history"
+                ? historyResponse()
+                : { status },
+          ),
+        ),
+    );
+    render(<App auth={service()} />);
+    await screen.findByRole("heading", { name: "What’s on your mind?" });
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/v1/chat/history",
+        expect.anything(),
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("Your message"), {
+      target: { value: "hello" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    if (status === 401) {
+      await screen.findByText(
+        "Your session has expired. Please sign in again.",
+      );
+      expect(screen.queryByText("hello")).toBeNull();
+    } else {
+      await screen.findByText("Response interrupted. Please try again.");
+      expect(screen.getAllByText("hello").length).toBeGreaterThan(0);
+    }
+  },
+);
 
 it("supports keyboard access to login fields and submission", async () => {
   const auth = service(false);
@@ -291,28 +479,25 @@ it("keeps password recovery available before entering an email", async () => {
 });
 
 it("restores history and opens simulated details for an earlier turn", async () => {
-  localStorage.setItem(
-    "agent-guard:history:v1:test-user",
-    JSON.stringify([
-      {
-        id: "c1",
-        title: "Previous chat",
-        turns: [
-          {
-            id: "t1",
-            prompt: "Earlier prompt",
-            reply: "Earlier reply",
-            state: "complete",
-            stage: 3,
-          },
-        ],
-      },
-    ]),
-  );
+  historyData = [
+    {
+      id: "c1",
+      title: "Previous chat",
+      turns: [
+        {
+          id: "t1",
+          prompt: "Earlier prompt",
+          reply: "**Earlier reply**",
+          state: "complete",
+          stage: 3,
+        },
+      ],
+    },
+  ];
   render(<App auth={service()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
   fireEvent.click(await screen.findByRole("button", { name: "Previous chat" }));
-  expect(screen.getByText("Earlier reply")).toBeTruthy();
+  expect(screen.getByText("Earlier reply").tagName).toBe("STRONG");
   fireEvent.click(screen.getByRole("button", { name: "View simulated flow" }));
   expect(screen.getByText("Simulated activity")).toBeTruthy();
   expect(
@@ -329,16 +514,19 @@ it("restores history and opens simulated details for an earlier turn", async () 
     await screen.findByRole("menuitem", { name: "Delete" }),
   );
   expect(screen.queryByText("Earlier reply")).toBeNull();
-  expect(
-    JSON.parse(localStorage.getItem("agent-guard:history:v1:test-user")!),
-  ).toEqual([]);
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ action: "delete", id: "c1" }),
+      }),
+    ),
+  );
 });
 
 it("renames conversations and preserves the saved title when editing is cancelled or empty", async () => {
-  localStorage.setItem(
-    "agent-guard:history:v1:test-user",
-    JSON.stringify([{ id: "c1", title: "Previous chat", turns: [] }]),
-  );
+  historyData = [{ id: "c1", title: "Previous chat", turns: [] }];
   const user = userEvent.setup();
   render(<App auth={service()} />);
   await user.click(await screen.findByRole("button", { name: "Open sidebar" }));
@@ -353,10 +541,7 @@ it("renames conversations and preserves the saved title when editing is cancelle
   await user.clear(name);
   await user.type(name, "  Project notes  {Enter}");
   expect(screen.getByRole("button", { name: "Project notes" })).toBeTruthy();
-  expect(
-    JSON.parse(localStorage.getItem("agent-guard:history:v1:test-user")!)[0]
-      .title,
-  ).toBe("Project notes");
+
   await user.click(
     screen.getByRole("button", { name: "Actions for Project notes" }),
   );
@@ -373,42 +558,148 @@ it("renames conversations and preserves the saved title when editing is cancelle
   expect(screen.getByRole("button", { name: "Project notes" })).toBeTruthy();
 });
 
-it("keeps a reply visible and reports when browser storage fails", async () => {
+it.each([403, 500])(
+  "reports a failed history write (%i) and keeps the prompt visible",
+  async (status) => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation((url, options) =>
+          Promise.resolve(
+            url === "/api/v1/me"
+              ? identityResponse()
+              : options?.method === "POST"
+                ? { ok: false, status }
+                : historyResponse(),
+          ),
+        ),
+    );
+    render(<App auth={service()} />);
+    await screen.findByRole("heading", { name: "What’s on your mind?" });
+    await waitFor(() =>
+      expect(fetch).toHaveBeenCalledWith(
+        "/api/v1/chat/history",
+        expect.objectContaining({ headers: { Authorization: "token" } }),
+      ),
+    );
+    fireEvent.change(screen.getByLabelText("Your message"), {
+      target: { value: "hello" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(await screen.findByText(/History could not be saved/)).toBeTruthy();
+    expect(screen.getAllByText("hello").length).toBeGreaterThan(0);
+  },
+);
+
+it("saves both versions of a turn and restores a prompt with an emoji at the title cutoff", async () => {
+  const title = `${"a".repeat(47)}🌱`;
+  const prompt = `${title} garden notes`;
+  const saved: {
+    id: string;
+    title: string;
+    turns: { id: string; createdAt: number }[];
+  }[] = [];
+  const writes: unknown[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn().mockImplementation((url) =>
-      url === "/api/v1/me"
-        ? Promise.resolve(identityResponse())
-        : Promise.resolve({
-            ok: true,
-            status: 200,
-            headers: new Headers({ "content-type": "text/event-stream" }),
-            body: new ReadableStream({
-              start(c) {
-                c.enqueue(
-                  new TextEncoder().encode(
-                    'event: delta\ndata: {"text":"reply"}\n\nevent: done\ndata: {}\n\n',
-                  ),
-                );
-                c.close();
-              },
-            }),
-          }),
+    vi.fn().mockImplementation((url, options) => {
+      if (url === "/api/v1/me") return Promise.resolve(identityResponse());
+      if (url === "/api/v1/chat/history" && options?.method === "POST") {
+        const data = JSON.parse(options.body);
+        if (data.action === "save") {
+          writes.push(data);
+          if (data.conversation.title !== title) {
+            return Promise.resolve({ ok: false, status: 400 });
+          }
+          const existing = saved.find(
+            (item) => item.id === data.conversation.id,
+          );
+          const conversation: (typeof saved)[number] = existing ?? {
+            ...data.conversation,
+            turns: [],
+          };
+          if (!existing) saved.push(conversation);
+          const index = conversation.turns.findIndex(
+            (turn) =>
+              turn.id === data.turn.id &&
+              turn.createdAt === data.turn.createdAt,
+          );
+          if (index < 0) conversation.turns.push(data.turn);
+          else conversation.turns[index] = data.turn;
+        }
+        return Promise.resolve({ ok: true, status: 200 });
+      }
+      if (url === "/api/v1/chat/history")
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => saved,
+        });
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        headers: new Headers({ "content-type": "text/event-stream" }),
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(
+              new TextEncoder().encode(
+                'event: delta\ndata: {"text":"answer"}\n\nevent: done\ndata: {}\n\n',
+              ),
+            );
+            c.close();
+          },
+        }),
+      });
+    }),
+  );
+  const auth = service();
+  const view = render(<App auth={auth} />);
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith(
+      "/api/v1/chat/history",
+      expect.objectContaining({ headers: { Authorization: "token" } }),
     ),
   );
-  const storage = vi
-    .spyOn(Storage.prototype, "setItem")
-    .mockImplementation(() => {
-      throw new Error("storage full");
-    });
-  render(<App auth={service()} />);
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await waitFor(() => expect(fetch).toHaveBeenCalled());
   fireEvent.change(screen.getByLabelText("Your message"), {
-    target: { value: "hello" },
+    target: { value: prompt },
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
-  expect(await screen.findByText("reply")).toBeTruthy();
-  expect(screen.getByText(/History could not be saved/)).toBeTruthy();
-  storage.mockRestore();
+  await waitFor(() =>
+    expect(writes).toEqual([
+      {
+        action: "save",
+        conversation: { id: expect.any(String), title },
+        turn: {
+          id: expect.any(String),
+          createdAt: expect.any(Number),
+          prompt,
+          reply: "",
+          state: "pending",
+          stage: 0,
+        },
+      },
+      {
+        action: "save",
+        conversation: { id: saved[0]?.id, title },
+        turn: {
+          id: saved[0]?.turns[0]?.id,
+          createdAt: saved[0]?.turns[0]?.createdAt,
+          prompt,
+          reply: "answer",
+          state: "complete",
+          stage: 3,
+        },
+      },
+    ]),
+  );
+  expect(saved).toHaveLength(1);
+  expect(saved[0].turns).toHaveLength(1);
+  view.unmount();
+  render(<App auth={auth} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  fireEvent.click(await screen.findByRole("button", { name: title }));
+  expect(screen.getByText(prompt)).toBeTruthy();
+  expect(screen.getByText("answer")).toBeTruthy();
 });

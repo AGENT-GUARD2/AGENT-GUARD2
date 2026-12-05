@@ -144,7 +144,6 @@ jobs:
         working-directory: source
         run: |
           test -s artifacts/api.zip
-          test -s artifacts/stream.zip
           test -s artifacts/frontend/index.html
           test -s artifacts/openapi.json.tftpl
       - uses: aws-actions/configure-aws-credentials@v4

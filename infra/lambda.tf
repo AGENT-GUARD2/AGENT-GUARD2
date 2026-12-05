@@ -4,8 +4,7 @@
 
 locals {
   functions = {
-    api    = { runtime = "python3.14", handler = "main.lambda_handler", timeout = 10 }
-    stream = { runtime = "nodejs22.x", handler = "handler.handler", timeout = 25 }
+    api = { runtime = "provided.al2023", handler = "main.lambda_handler", timeout = 25 }
   }
 }
 
@@ -39,6 +38,41 @@ resource "aws_iam_role_policy" "lambda" {
     { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.lambda[each.key].arn}:*" },
     # X-Ray ingestion actions do not support resource-level permissions.
     { Effect = "Allow", Action = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], Resource = "*" }
+  ] })
+}
+
+resource "aws_bedrock_inference_profile" "chat" {
+  name        = "${local.name}-chat-nova-micro"
+  description = "Nova Micro usage for the chat application"
+  model_source {
+    copy_from = "arn:${data.aws_partition.current.partition}:bedrock:${var.region}:${data.aws_caller_identity.current.account_id}:inference-profile/eu.amazon.nova-micro-v1:0"
+  }
+}
+
+resource "aws_iam_role_policy" "stream_bedrock" {
+  role = aws_iam_role.lambda["api"].id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    {
+      Effect   = "Allow"
+      Action   = ["bedrock:InvokeModelWithResponseStream"]
+      Resource = aws_bedrock_inference_profile.chat.arn
+    },
+    {
+      Effect = "Allow"
+      Action = ["bedrock:InvokeModelWithResponseStream"]
+      Resource = [for region in ["eu-central-1", "eu-north-1", "eu-west-1", "eu-west-3"] :
+        "arn:${data.aws_partition.current.partition}:bedrock:${region}::foundation-model/amazon.nova-micro-v1:0"
+      ]
+      Condition = { StringEquals = { "bedrock:InferenceProfileArn" = aws_bedrock_inference_profile.chat.arn } }
+    }
+  ] })
+}
+
+resource "aws_iam_role_policy" "stream_history" {
+  role = aws_iam_role.lambda["api"].id
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
+    { Effect = "Allow", Action = ["dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem"], Resource = aws_dynamodb_table.chat_memory.arn },
+    { Effect = "Allow", Action = ["kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey"], Resource = aws_kms_key.chat_memory.arn }
   ] })
 }
 
@@ -145,13 +179,13 @@ resource "aws_lambda_function" "app" {
     mode = "Active"
   }
   environment {
-    variables = {
+    variables = merge({
       POWERTOOLS_SERVICE_NAME            = "${local.name}-${each.key}"
       POWERTOOLS_LOG_LEVEL               = "INFO"
       POWERTOOLS_LOGGER_LOG_EVENT        = "false"
       POWERTOOLS_TRACER_CAPTURE_RESPONSE = "false"
       POWERTOOLS_TRACER_CAPTURE_ERROR    = "false"
-    }
+    }, each.key == "api" ? { BEDROCK_INFERENCE_PROFILE_ARN = aws_bedrock_inference_profile.chat.arn, CHAT_MEMORY_TABLE = aws_dynamodb_table.chat_memory.name } : {})
   }
   depends_on = [aws_iam_role_policy.lambda]
 }
@@ -173,10 +207,20 @@ resource "aws_lambda_permission" "api" {
 resource "aws_lambda_permission" "stream" {
   statement_id   = "Gateway-stream"
   action         = "lambda:InvokeFunction"
-  function_name  = aws_lambda_function.app["stream"].function_name
+  function_name  = aws_lambda_function.app["api"].function_name
   principal      = "apigateway.amazonaws.com"
   source_account = data.aws_caller_identity.current.account_id
   source_arn     = "${aws_api_gateway_rest_api.api.execution_arn}/${var.environment}/POST/api/v1/chat/messages/stream"
+}
+
+resource "aws_lambda_permission" "history" {
+  for_each       = toset(["GET", "POST"])
+  statement_id   = "Gateway-history-${each.key}"
+  action         = "lambda:InvokeFunction"
+  function_name  = aws_lambda_function.app["api"].function_name
+  principal      = "apigateway.amazonaws.com"
+  source_account = data.aws_caller_identity.current.account_id
+  source_arn     = "${aws_api_gateway_rest_api.api.execution_arn}/${var.environment}/${each.key}/api/v1/chat/history"
 }
 
 ###############################

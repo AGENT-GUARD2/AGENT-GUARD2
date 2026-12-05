@@ -40,7 +40,7 @@ Vérifiez localement le format et la validité Terraform, puis examinez le plan 
 
 ### Backend
 
-L'API Python se trouve dans `backend/lambdas/api/src/` : `main.py` reçoit les événements Lambda, `routes.py` dirige les requêtes et `services.py` contient la logique associée. Placez le code dans la couche appropriée et référencez les nouvelles routes dans la spécification OpenAPI et la configuration d'intégration si nécessaire. Le service de réponses en streaming se trouve dans `backend/lambdas/stream/` ; gardez son contrat cohérent avec l'API et le frontend.
+L'API Python se trouve dans `backend/lambdas/api/src/` : `main.py` reçoit les événements Lambda et définit les routes, et les services contiennent la logique associée. Placez le code dans la couche appropriée et référencez les nouvelles routes dans la spécification OpenAPI et la configuration d'intégration si nécessaire. Le service de réponses en streaming se trouve dans `backend/lambdas/api/src/reply.py` ; gardez son contrat cohérent avec l'API et le frontend.
 
 Pour créer une Lambda, ajoutez un dossier `backend/lambdas/<nom>/` avec un nom en minuscules, chiffres et tirets. Pour Python, placez le code dans `src/`, les tests dans `tests/`, et ajoutez `pyproject.toml` et `uv.lock` ; le point d'entrée est `src/main.py` avec une fonction `lambda_handler`. Pour Node.js, ajoutez `package.json`, `package-lock.json` et les scripts `lint`, `test` et `build` ; listez les fichiers nécessaires dans `files` et utilisez `handler.handler` comme point d'entrée. Vous pouvez vous inspirer des services existants et de `backend/lambdas/mock/`.
 
@@ -54,7 +54,7 @@ Le frontend est construit puis déployé avec l'infrastructure par GitHub Action
 
 ### Tester et vérifier localement
 
-Ajoutez des tests ciblés pour les comportements non triviaux et les corrections de bugs lorsque c'est nécessaire. Couvrez les cas importants, les erreurs et les interactions concernées, sans tester uniquement les détails internes de l'implémentation. Les tests Python sont dans le dossier `tests/` de chaque service, ceux du streaming dans `backend/lambdas/stream/` et ceux du frontend à côté du code concerné ; les tests Terraform sont dans `infra/tests/`.
+Ajoutez des tests ciblés pour les comportements non triviaux et les corrections de bugs lorsque c'est nécessaire. Couvrez les cas importants, les erreurs et les interactions concernées, sans tester uniquement les détails internes de l'implémentation. Les tests Python sont dans le dossier `tests/` de chaque service, ceux du streaming dans `backend/lambdas/api/tests/` et ceux du frontend à côté du code concerné ; les tests Terraform sont dans `infra/tests/`.
 
 Avant de pousser, lancez les tests, contrôles de style, de types et de sécurité applicables à vos changements, avec les mêmes commandes que la CI. Depuis la racine, `python3 scripts/services.py check` vérifie tous les services backend et nécessite Docker ; `bash .github/ci/build.sh` construit les artefacts. Chaque service Python doit conserver au moins 85 % de couverture sur l'ensemble de son code applicatif. Les versions des outils et les commandes par composant sont indiquées dans le [guide CI](CI.md).
 

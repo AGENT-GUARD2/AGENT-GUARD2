@@ -530,6 +530,26 @@ textarea::placeholder {
   scrollbar-width: thin;
   padding: 48px max(32px, calc((100% - 760px) / 2));
 }
+.conversation:is([data-more-above], [data-more-below]) {
+  --top-fade: 0px;
+  --bottom-fade: 0px;
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--top-fade),
+    black calc(100% - var(--bottom-fade)),
+    transparent
+  );
+}
+.conversation[data-more-above] {
+  --top-fade: min(28px, 20%);
+}
+.conversation[data-more-below] {
+  --bottom-fade: min(28px, 20%);
+}
+.conversation-content {
+  display: flow-root;
+}
 .conversation.empty {
   display: flex;
   align-items: center;
@@ -599,8 +619,7 @@ textarea::placeholder {
   justify-content: space-between;
   gap: 12px;
 }
-.composer-caption,
-.count {
+.composer-caption {
   color: #aaaab1;
   font-size: 0.875rem;
 }
@@ -610,11 +629,11 @@ textarea::placeholder {
 .composer-actions {
   gap: 12px;
 }
-.count {
-  font-variant-numeric: tabular-nums;
-}
-.count.error {
+.message-limit-warning {
+  margin: 0 0 8px;
   color: #ff9c9c;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
 }
 .send-button {
   display: grid;
@@ -664,7 +683,7 @@ textarea::placeholder {
 .message {
   margin-bottom: 30px;
 }
-.message h2 {
+.message > h2 {
   font-size: 0.8rem;
   font-weight: 700;
   letter-spacing: 0;
@@ -673,12 +692,12 @@ textarea::placeholder {
   gap: 9px;
   margin: 0 0 13px;
 }
-.message h2 > span:not(.assistant-mark) {
+.message > h2 > span:not(.assistant-mark) {
   font-size: 0.7rem;
   font-weight: 400;
   color: #a3a3aa;
 }
-.message p {
+.message > p {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   line-height: 1.75;
@@ -695,6 +714,51 @@ textarea::placeholder {
 }
 .message.assistant {
   padding: 0 3px;
+}
+.assistant-markdown {
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+  line-height: 1.75;
+}
+.assistant-markdown > * {
+  margin: 0;
+}
+.assistant-markdown > * + * {
+  margin-top: 0.8em;
+}
+.assistant-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1.05em;
+  line-height: 1.4;
+}
+.assistant-markdown :is(ul, ol) {
+  padding-inline-start: 1.45em;
+}
+.assistant-markdown ul {
+  list-style: disc;
+}
+.assistant-markdown ol {
+  list-style: decimal;
+}
+.assistant-markdown blockquote {
+  padding-inline-start: 1em;
+  border-inline-start: 1px solid #77777f;
+}
+.assistant-markdown a {
+  color: #f0a8aa;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.assistant-markdown pre {
+  overflow-x: auto;
+  padding: 0.75em 1em;
+  border-radius: 8px;
+  background: #0009;
+}
+.assistant-markdown p code,
+.assistant-markdown li > code {
+  padding: 0.1em 0.25em;
+  border-radius: 4px;
+  background: #0009;
 }
 .muted-reply {
   color: #aaaab1;
@@ -1220,7 +1284,6 @@ textarea::placeholder {
     gap: 7px;
   }
   .composer-caption,
-  .count,
   .composer textarea::placeholder {
     font-size: 0.8rem;
   }

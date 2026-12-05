@@ -10,6 +10,23 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCANNER = "aquasec/trivy:0.76.2"
+EQUIVALENT_API_MUTATIONS = {
+    "history.x_valid_id__mutmut_10": (
+        '-            r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",',
+        '+            r"[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}",',
+        "The pattern matches case-insensitively.",
+    ),
+    "http_helpers.x_history_request__mutmut_87": (
+        '-        or not valid_text(t.get("reply"), 200 * 1024, False)',
+        '+        or not valid_text(t.get("reply"), 200 * 1024, None)',
+        "Both falsey values allow an empty reply.",
+    ),
+    "reply.x_reply__mutmut_22": (
+        "-    stopped = False",
+        "+    stopped = None",
+        "The stream checks only the truthiness of the stop flag.",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -85,10 +102,12 @@ def discover(root=ROOT):
     return services
 
 
-def run(*command, cwd=None):
+def run(*command, cwd=None, capture_output=False):
     print("+", *map(str, command), flush=True)
     # Tool arguments are passed without shell interpolation.
-    subprocess.run(command, cwd=cwd, check=True)  # nosec B603
+    return subprocess.run(  # nosec B603
+        command, cwd=cwd, check=True, capture_output=capture_output, text=True
+    )
 
 
 def validate(service):
@@ -149,28 +168,29 @@ def mutation(service):
     if service.language != "python":
         return
     path = service.path
+    mutmut = ("uv", "run", "--locked", "mutmut")
     run("uv", "sync", "--locked", cwd=path)
-    run("uv", "run", "--locked", "mutmut", "run", cwd=path)
-    # The mutation reporting command is fixed and runs without a shell.
-    result = subprocess.run(  # nosec B603
-        ("uv", "run", "--locked", "mutmut", "results"),
-        cwd=path,
-        check=True,
-        capture_output=True,
-        text=True,
+    run(*mutmut, "run", cwd=path)
+    results = run(*mutmut, "results", cwd=path, capture_output=True).stdout
+    equivalents = (
+        EQUIVALENT_API_MUTATIONS if path == ROOT / "backend/lambdas/api" else {}
     )
-    for line in result.stdout.splitlines():
-        print(line, flush=True)
-        run(
-            "uv",
-            "run",
-            "--locked",
-            "mutmut",
-            "show",
-            line.split()[0].rstrip(":"),
-            cwd=path,
+    unexpected = False
+    for line in results.splitlines():
+        name, _, status = line.strip().partition(": ")
+        diff = run(*mutmut, "show", name, cwd=path, capture_output=True).stdout
+        print(diff, end="", flush=True)
+        expected = equivalents.get(name) if status == "survived" else None
+        changes = tuple(
+            row
+            for row in diff.splitlines()
+            if row.startswith(("-", "+")) and not row.startswith(("--- ", "+++ "))
         )
-    if result.stdout.strip():
+        if expected and changes == expected[:2]:
+            print(f"Ignored equivalent mutation {name}. {expected[2]}", flush=True)
+        else:
+            unexpected = True
+    if unexpected:
         raise RuntimeError(f"Mutation survivors in {path}")
 
 

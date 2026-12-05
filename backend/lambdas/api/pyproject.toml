@@ -2,7 +2,10 @@
 name = "agent-guard-api"
 version = "0.1.0"
 requires-python = ">=3.14,<3.15"
-dependencies = ["aws-lambda-powertools[tracer]>=3.0,<4"]
+dependencies = [
+    "aws-lambda-powertools[tracer]>=3.0,<4",
+    "boto3>=1.40,<2",
+]
 
 [dependency-groups]
 dev = [

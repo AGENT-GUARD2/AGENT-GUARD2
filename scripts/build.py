@@ -1,6 +1,7 @@
 """Build immutable deployment inputs from the checked-out commit."""
 
 import ast
+import hashlib
 import re
 import shutil
 import subprocess  # nosec B404
@@ -9,6 +10,7 @@ import tarfile
 import tempfile
 import zipfile
 from pathlib import Path
+from urllib.request import urlopen
 
 from services import discover, run
 
@@ -29,7 +31,9 @@ def zip_tree(source: Path, target: Path):
                     path.relative_to(source).as_posix(), (2026, 1, 1, 0, 0, 0)
                 )
                 info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = 0o644 << 16
+                info.external_attr = (
+                    0o755 if path.name in {"bootstrap", "python3.14"} else 0o644
+                ) << 16
                 archive.writestr(info, path.read_bytes())
 
 
@@ -87,6 +91,52 @@ def python_package(service, stage, temporary):
                 raise ValueError(f"Lambda source conflicts with dependency: {target}")
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, target)
+
+
+PYTHON_RUNTIME_URL = (
+    "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/"
+    "cpython-3.14.10%2B20261026-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz"
+)
+PYTHON_RUNTIME_SHA256 = (
+    "90f48337bc3dd4ae6eda81e001e4c981236d403b6b5a07778bbdf94ee423dc00"
+)
+
+
+def add_custom_runtime(stage, temporary):
+    archive_path = temporary / "python-runtime.tar.gz"
+    with (
+        urlopen(PYTHON_RUNTIME_URL, timeout=60) as response,  # nosec B310
+        archive_path.open("wb") as output,
+    ):
+        shutil.copyfileobj(response, output)
+    with archive_path.open("rb") as downloaded:
+        if (
+            hashlib.file_digest(downloaded, "sha256").hexdigest()
+            != PYTHON_RUNTIME_SHA256
+        ):
+            raise ValueError("Python runtime archive checksum mismatch")
+    extracted = temporary / "python-runtime"
+    extracted.mkdir()
+    with tarfile.open(archive_path) as archive:
+        members = (
+            member
+            for member in archive
+            if member.name == "python/bin/python3.14"
+            or member.name.startswith("python/lib/")
+        )
+        archive.extractall(extracted, members=members, filter="data")
+    source = extracted / "python"
+    destination = stage / "python-runtime"
+    (destination / "bin").mkdir(parents=True)
+    shutil.copy2(source / "bin/python3.14", destination / "bin/python3.14")
+    shutil.copytree(
+        source / "lib",
+        destination / "lib",
+        symlinks=False,
+        ignore=shutil.ignore_patterns(
+            "test", "tests", "site-packages", "__pycache__", "config-*", "*.pyc"
+        ),
+    )
 
 
 def validate_npm_files(source, stage):
@@ -150,6 +200,8 @@ def main():
             (python_package if service.language == "python" else npm_package)(
                 service, stage, temporary
             )
+            if service.path.name == "api":
+                add_custom_runtime(stage, temporary)
             zip_tree(stage, output / f"{service.path.name}.zip")
     shutil.copy2(
         ROOT / "infra/openapi/openapi.json.tftpl", output / "openapi.json.tftpl"

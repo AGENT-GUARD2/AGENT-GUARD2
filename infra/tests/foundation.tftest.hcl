@@ -30,9 +30,19 @@ run "dev_security_boundaries" {
     values          = { arn = "arn:aws:kms:eu-west-3:000000000000:key/test" }
   }
   override_resource {
+    target          = aws_kms_key.chat_memory
+    override_during = plan
+    values          = { arn = "arn:aws:kms:eu-west-3:000000000000:key/chat-memory" }
+  }
+  override_resource {
     target          = aws_lambda_code_signing_config.app
     override_during = plan
     values          = { arn = "arn:aws:lambda:eu-west-3:000000000000:code-signing-config:test" }
+  }
+  override_resource {
+    target          = aws_bedrock_inference_profile.chat
+    override_during = plan
+    values          = { arn = "arn:aws:bedrock:eu-west-3:000000000000:application-inference-profile/test" }
   }
   variables {
     environment = "dev"
@@ -46,8 +56,37 @@ run "dev_security_boundaries" {
     error_message = "Both Lambdas must run on ARM64 with tracing."
   }
   assert {
-    condition     = aws_lambda_function.app["api"].runtime == "python3.14"
+    condition     = aws_lambda_function.app["api"].runtime == "provided.al2023"
     error_message = "The API Lambda must use Python 3.14."
+  }
+  assert {
+    condition = (
+      aws_dynamodb_table.chat_memory.hash_key == "user_partition_key" &&
+      aws_dynamodb_table.chat_memory.range_key == "record_sort_key" &&
+      aws_dynamodb_table.chat_memory.billing_mode == "PAY_PER_REQUEST" &&
+      aws_dynamodb_table.chat_memory.deletion_protection_enabled &&
+      aws_dynamodb_table.chat_memory.point_in_time_recovery[0].enabled &&
+      aws_dynamodb_table.chat_memory.server_side_encryption[0].kms_key_arn == aws_kms_key.chat_memory.arn
+    )
+    error_message = "Chat history must use protected, recoverable, encrypted storage."
+  }
+  assert {
+    condition = (
+      aws_lambda_function.app["api"].environment[0].variables.CHAT_MEMORY_TABLE == aws_dynamodb_table.chat_memory.name &&
+      aws_lambda_permission.history["POST"].statement_id == "Gateway-history-POST"
+    )
+    error_message = "History writes must target the chat table through the authenticated route."
+  }
+  assert {
+    condition = (alltrue([
+      for statement in jsondecode(aws_iam_role_policy.stream_bedrock.policy).Statement :
+      statement.Action == ["bedrock:InvokeModelWithResponseStream"] && statement.Effect == "Allow"
+      ]) && length(jsondecode(aws_iam_role_policy.stream_bedrock.policy).Statement[1].Resource) == 4 &&
+      jsondecode(aws_iam_role_policy.stream_bedrock.policy).Statement[0].Resource == aws_bedrock_inference_profile.chat.arn &&
+      jsondecode(aws_iam_role_policy.stream_bedrock.policy).Statement[1].Condition.StringEquals["bedrock:InferenceProfileArn"] == aws_bedrock_inference_profile.chat.arn &&
+      aws_lambda_function.app["api"].environment[0].variables.BEDROCK_INFERENCE_PROFILE_ARN == aws_bedrock_inference_profile.chat.arn &&
+    aws_bedrock_inference_profile.chat.model_source[0].copy_from == "arn:aws:bedrock:eu-west-3:000000000000:inference-profile/eu.amazon.nova-micro-v1:0")
+    error_message = "The streaming Lambda must only invoke the Nova Micro profile and its four EU model destinations."
   }
   assert {
     condition     = alltrue([for fn in aws_lambda_function.app : fn.kms_key_arn == aws_kms_key.logs.arn && fn.code_signing_config_arn == aws_lambda_code_signing_config.app.arn]) && aws_lambda_code_signing_config.app.policies[0].untrusted_artifact_on_deployment == "Enforce"
