@@ -70,6 +70,7 @@ jobs:
       - run: |
           npm ci --prefer-offline --no-audit
           npm run lint
+          npm run format:check
           npm exec --no -- vitest run
           npm run typecheck
           npm run build
@@ -181,9 +182,13 @@ jobs:
           key: terraform-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('infra/.terraform.lock.hcl') }}
       - name: Check runner Terraform
         run: terraform version -json | jq -e '.terraform_version == "1.13.5"'
+      - uses: terraform-linters/setup-tflint@v6
+        with:
+          tflint_version: v0.66.0
       - run: |
           test -f .terraform.lock.hcl
           terraform fmt -check -recursive
+          tflint
           terraform init -backend=false -input=false -lockfile=readonly
           terraform validate
           terraform test

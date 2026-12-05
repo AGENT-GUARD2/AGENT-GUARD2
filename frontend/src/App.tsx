@@ -33,25 +33,30 @@ export function App({ auth }: { auth: Auth }) {
       active = false;
     };
   }, [auth]);
-  const logout = useCallback((expired = false) => {
-    auth.logout();
-    setReady(false);
-    setNotice(expired ? "Your session has expired. Please sign in again." : "You have been signed out.");
-  }, [auth]);
+  const logout = useCallback(
+    (expired = false) => {
+      auth.logout();
+      setReady(false);
+      setNotice(
+        expired
+          ? "Your session has expired. Please sign in again."
+          : "You have been signed out.",
+      );
+    },
+    [auth],
+  );
   if (loading)
     return (
       <main className="loading" role="status">
-        <span className="pixel-loader" aria-hidden="true">{Array.from({ length: 9 }, (_, i) => <i key={i} />)}</span>
+        <span className="pixel-loader" aria-hidden="true">
+          {Array.from({ length: 9 }, (_, i) => (
+            <i key={i} />
+          ))}
+        </span>
         <span>Opening your workspace…</span>
       </main>
     );
-  if (ready)
-    return (
-      <Chat
-        auth={auth}
-        onLogout={logout}
-      />
-    );
+  if (ready) return <Chat auth={auth} onLogout={logout} />;
   return <Login auth={auth} notice={notice} onReady={() => setReady(true)} />;
 }
 function Login({
@@ -115,7 +120,7 @@ function Login({
     <div className="login-layout">
       <WatercolorBackground />
       <a className="login-brand" href="/" aria-label="AGENT-GUARD home">
-          <AsciiWordmark />
+        <AsciiWordmark />
       </a>
       <section className="intro" aria-hidden="true">
         <OrbitalSecurity />
@@ -146,7 +151,8 @@ function Login({
                   autoComplete="username"
                   value={email}
                   onChange={(e) => {
-                    const valid = e.target.value.trim() !== "" && e.target.validity.valid;
+                    const valid =
+                      e.target.value.trim() !== "" && e.target.validity.valid;
                     setEmail(e.target.value);
                     setEmailValid(valid);
                   }}
@@ -225,7 +231,9 @@ function Login({
               <div>
                 <button
                   className="primary full"
-                  disabled={busy || (mode === "login" && (!emailValid || !password))}
+                  disabled={
+                    busy || (mode === "login" && (!emailValid || !password))
+                  }
                 >
                   {busy
                     ? "Please wait…"
