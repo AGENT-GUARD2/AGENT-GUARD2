@@ -38,13 +38,20 @@ export default function WatercolorBackground() {
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const gl = canvas.getContext("webgl", { alpha: false, antialias: false, powerPreference: "low-power" });
+    const gl = canvas.getContext("webgl", {
+      alpha: false,
+      antialias: false,
+      powerPreference: "low-power",
+    });
     if (!gl) return;
     const program = gl.createProgram();
     const buffer = gl.createBuffer();
     if (!program || !buffer) return;
     const shaders: WebGLShader[] = [];
-    for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]] as const) {
+    for (const [kind, source] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment],
+    ] as const) {
       const shader = gl.createShader(kind);
       if (!shader) break;
       gl.shaderSource(shader, source);
@@ -53,7 +60,13 @@ export default function WatercolorBackground() {
       gl.attachShader(program, shader);
     }
     gl.linkProgram(program);
-    if (shaders.length !== 2 || !shaders.every((shader) => gl.getShaderParameter(shader, gl.COMPILE_STATUS)) || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    if (
+      shaders.length !== 2 ||
+      !shaders.every((shader) =>
+        gl.getShaderParameter(shader, gl.COMPILE_STATUS),
+      ) ||
+      !gl.getProgramParameter(program, gl.LINK_STATUS)
+    ) {
       shaders.forEach((shader) => gl.deleteShader(shader));
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
@@ -61,7 +74,11 @@ export default function WatercolorBackground() {
     }
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      new Float32Array([-1, -1, 3, -1, -1, 3]),
+      gl.STATIC_DRAW,
+    );
     const position = gl.getAttribLocation(program, "position");
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
@@ -81,7 +98,11 @@ export default function WatercolorBackground() {
     };
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
-      const scale = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(900000 / Math.max(1, rect.width * rect.height)));
+      const scale = Math.min(
+        window.devicePixelRatio || 1,
+        1.5,
+        Math.sqrt(900000 / Math.max(1, rect.width * rect.height)),
+      );
       canvas.width = Math.max(1, Math.round(rect.width * scale));
       canvas.height = Math.max(1, Math.round(rect.height * scale));
       if (!lost) paint();
@@ -101,9 +122,20 @@ export default function WatercolorBackground() {
         frame = requestAnimationFrame(tick);
       }
     };
-    const onLost = (event: Event) => { event.preventDefault(); lost = true; sync(); };
-    const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
-    const seen = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => { visible = entry.isIntersecting; sync(); });
+    const onLost = (event: Event) => {
+      event.preventDefault();
+      lost = true;
+      sync();
+    };
+    const sizes =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
+    const seen =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            visible = entry.isIntersecting;
+            sync();
+          });
     sizes?.observe(canvas);
     seen?.observe(canvas);
     window.addEventListener("resize", resize);
@@ -126,5 +158,7 @@ export default function WatercolorBackground() {
     };
   }, []);
 
-  return <canvas ref={ref} className="watercolor-background" aria-hidden="true" />;
+  return (
+    <canvas ref={ref} className="watercolor-background" aria-hidden="true" />
+  );
 }

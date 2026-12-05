@@ -2,7 +2,10 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { usePanel } from "./usePanel";
 
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 it("keeps a closing panel mounted, and cancels its removal if reopened", () => {
   vi.useFakeTimers();
   const { result } = renderHook(() => usePanel(true));

@@ -1,6 +1,13 @@
-export default function AsciiWordmark({ className = "ascii-wordmark" }: { className?: string }) {
+export default function AsciiWordmark({
+  className = "ascii-wordmark",
+}: {
+  className?: string;
+}) {
   return (
-    <pre className={className} aria-hidden="true">{String.raw`    /\      ____    _____    _   _    _____        ____    _   _      /\      ____     ____
+    <pre
+      className={className}
+      aria-hidden="true"
+    >{String.raw`    /\      ____    _____    _   _    _____        ____    _   _      /\      ____     ____
    /  \    / ___|  | ____|  | \ | |  |_   _|      / ___|  | | | |    /  \    |  _ \   |  _ \
   / /\ \  | |  _   |  _|    |  \| |    | |       | |  _   | | | |   / /\ \   | |_) |  | | | |
  / ____ \ | |_| |  | |___   | |\  |    | |       | |_| |  | |_| |  / ____ \  |  _ <   | |_| |
