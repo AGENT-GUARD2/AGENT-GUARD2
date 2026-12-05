@@ -69,7 +69,7 @@ test("errors are sanitized and rejected requests never call reply", async () => 
 test("demo service is deterministic and clearly labeled", async () => {
   let text = "";
   for await (const delta of reply()) text += delta;
-  assert.match(text, /^Demo response:/);
+  assert.match(text, /^This is a simulated response\./);
 });
 
 test("native handler wraps metadata and logs only operational fields", async () => {
