@@ -4,7 +4,8 @@ from unittest.mock import patch
 import pytest
 
 import runtime
-from main import lambda_handler, request_body, valid_text
+from http_helpers import request_body, valid_text
+from main import lambda_handler
 
 ID = "01234567-89ab-cdef-0123-456789abcdef"
 CTX = runtime.context({"Lambda-Runtime-Aws-Request-Id": "test"})
@@ -34,25 +35,30 @@ def test_history_route_save_load_rename_delete():
         "createdAt": 1,
     }
     conversation = {"id": ID, "title": "title"}
-    with patch("main.history") as history:
-        history.valid_id.return_value = True
+    with (
+        patch("history.save_turn") as save,
+        patch("history.rename_conversation") as rename,
+        patch("history.delete_conversation") as delete,
+        patch("history.list_conversations") as conversations,
+        patch("history.list_turns") as turns,
+    ):
         assert (
             call({"action": "save", "conversation": conversation, "turn": turn})[
                 "statusCode"
             ]
             == 200
         )
-        history.save_turn.assert_called_once_with("alice", conversation, turn)
-        history.list_conversations.return_value = [conversation]
-        history.list_turns.return_value = [turn]
+        save.assert_called_once_with("alice", conversation, turn)
+        conversations.return_value = [conversation]
+        turns.return_value = [turn]
         assert json.loads(call(method="GET")["body"]) == [
             {**conversation, "turns": [turn]}
         ]
         assert call({"action": "rename", "id": ID, "title": "new"})["statusCode"] == 200
-        history.rename_conversation.assert_called_once_with("alice", ID, "new")
+        rename.assert_called_once_with("alice", ID, "new")
         assert call({"action": "delete", "id": ID})["statusCode"] == 200
-        history.delete_conversation.assert_called_once_with("alice", ID)
-        history.list_conversations.side_effect = ValueError("secret")
+        delete.assert_called_once_with("alice", ID)
+        conversations.side_effect = ValueError("secret")
         assert json.loads(call(method="GET")["body"]) == {
             "error": "History unavailable"
         }

@@ -112,3 +112,28 @@ def delete_conversation(user_id, conversation_id):
             "record_sort_key": f"CONV#{conversation_id}",
         }
     )
+
+
+def read_history(user_id):
+    result = []
+    for conversation in list_conversations(user_id):
+        turns = [
+            {
+                key: turn[key]
+                for key in ("id", "prompt", "reply", "state", "stage", "createdAt")
+            }
+            for turn in list_turns(user_id, conversation["id"])
+        ]
+        result.append(
+            {"id": conversation["id"], "title": conversation["title"], "turns": turns}
+        )
+    return result
+
+
+def write_history(user_id, request):
+    if request["action"] == "save":
+        save_turn(user_id, request["conversation"], request["turn"])
+    elif request["action"] == "rename":
+        rename_conversation(user_id, request["id"], request["title"])
+    else:
+        delete_conversation(user_id, request["id"])

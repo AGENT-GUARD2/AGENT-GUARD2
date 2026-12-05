@@ -5,7 +5,8 @@ import os
 import time
 from types import SimpleNamespace
 
-from main import lambda_handler, request_body, valid_text
+from http_helpers import request_body, valid_text
+from main import lambda_handler
 from reply import reply
 from services import UnauthorizedError, identity
 
