@@ -45,7 +45,9 @@ Place each Lambda in `backend/lambdas/<name>/` and each AgentCore runtime in `ba
 
 Python services require `pyproject.toml`, `uv.lock`, `src/` and `tests/`, with Bandit, Ruff, pytest, pytest-cov and mutmut in the dev dependencies. The full `src/` must meet 85% line coverage. Python Lambda handlers use `src/main.py` and `main.lambda_handler`. npm services require `package.json`, `package-lock.json`, and `lint`, `test` and `build` scripts. npm Lambda packages also require an explicit `files` list that includes the handler and all runtime modules; the handler is `handler.handler` in `handler.mjs` or `handler.js`. JavaScript files outside test and dependency directories must be present in the npm package; include non-JavaScript runtime assets in `files` as well. CI installs locked dependencies and scans each service with Trivy. AgentCore services require a Dockerfile and are built for Linux ARM64 and image-scanned; recognized Python or npm manifests also receive their language checks.
 
-`bash .github/ci/build.sh` emits `artifacts/<lambda-name>.zip`, including the build-only `mock.zip`. Terraform explicitly selects `api.zip` and `stream.zip`; creating a service does not deploy it. Add the necessary Terraform mapping and review a runner plan before approving a deployment. AgentCore image deployment requires separate infrastructure and image-publishing work.
+`bash .github/ci/build.sh` emits `artifacts/<lambda-name>.zip`, including the build-only `mock.zip`. Terraform explicitly selects `api.zip`; creating a service does not deploy it. Add the necessary Terraform mapping and review a runner plan before approving a deployment. AgentCore image deployment requires separate infrastructure and image-publishing work.
+
+Run `python3 scripts/services.py mutation` to reproduce the backend mutation report. It prints the diff and reason for each ignored equivalent API mutation. An exception applies only when the survivor's ID and exact changed lines match the reviewed entry in `scripts/services.py`. Unreviewed survivors and untested mutants still fail the report.
 
 ## Caching
 

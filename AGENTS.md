@@ -23,6 +23,16 @@ Apply these rules to all coding tasks in this repository. They implement [Ponyta
 - Use mutmut to report whether backend tests detect changes to application behavior. Run it as a separate reporting job on backend pull requests, outside the required CI gate. Review survivors for meaningful test gaps and equivalent mutations.
 - Report failures and checks you could not run. All required CI checks must pass before merge. Never bypass or weaken a check to pass it.
 
+## Pull request descriptions
+
+Use the [pull request template](.github/pull_request_template.md) and replace its prompts with details a reviewer can act on.
+
+- **What** describes the observable change and who it affects.
+- **Why** explains the problem or goal and how the change addresses it.
+- **Changes** summarizes the implementation and decisions reviewers may want to inspect.
+- **Tests** gives the commands or manual scenarios, their results, and any required checks still pending.
+- **Notes** captures relevant rollout steps, compatibility, limitations, or follow-up. Keep optional categories only when they add information for reviewers.
+
 ## Local frontend preview
 
 - From `frontend/`, run `npm ci` if needed, then `npx vite --host 127.0.0.1 --config local-preview/vite.config.ts`. Open the URL Vite prints for the login page, or add `?view=chat` for the authenticated chat state. The preview uses simulated authentication and API responses; entering an email and password also opens the simulated chat. Do not enter real credentials.

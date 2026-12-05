@@ -4,21 +4,16 @@ import type { CSSProperties } from "react";
 
 import { DotMatrixBase } from "@/components/dotmatrix-core";
 import { useDotMatrixPhases } from "@/components/dotmatrix-hooks";
+import { trBlPathNormFromIndex } from "@/components/dotmatrix-core";
 import { usePrefersReducedMotion } from "@/components/dotmatrix-hooks";
-import type {
-  DotAnimationResolver,
-  DotMatrixCommonProps,
-} from "@/components/dotmatrix-core";
+import type { DotAnimationResolver } from "@/components/dotmatrix-core";
+import type { DotMatrixCommonProps } from "@/components/dotmatrix-core";
 
-export type DotmSquare12Props = DotMatrixCommonProps;
-
-// User-defined origin is cell (2,2) in a 1-based 5x5 grid => (row=1,col=1) in zero-based coords.
-const ORIGIN_ROW = 1;
-const ORIGIN_COL = 1;
-const MAX_MANHATTAN = 6;
+export type DotmSquare1Props = DotMatrixCommonProps;
 
 const animationResolver: DotAnimationResolver = ({
   isActive,
+  index,
   row,
   col,
   reducedMotion,
@@ -28,36 +23,33 @@ const animationResolver: DotAnimationResolver = ({
     return { className: "dmx-inactive" };
   }
 
-  const ring = Math.max(
-    0,
-    Math.min(
-      MAX_MANHATTAN,
-      Math.abs(row - ORIGIN_ROW) + Math.abs(col - ORIGIN_COL),
-    ),
-  );
+  const path = trBlPathNormFromIndex(index);
+  const slice = row + (4 - col);
+  const parity = slice % 2;
   const style = {
-    "--dmx-center-ripple-ring": ring,
+    "--dmx-path": path,
+    "--dmx-diagonal-parity": parity,
   } as CSSProperties;
 
   if (reducedMotion || phase === "idle") {
     return {
       style: {
         ...style,
-        opacity: 0.2 + (1 - ring / MAX_MANHATTAN) * 0.75,
+        opacity: parity === 0 ? 0.88 : 0.14,
       },
     };
   }
 
-  return { className: "dmx-center-origin-ripple", style };
+  return { className: "dmx-diagonal-alt-sweep", style };
 };
 
-export function DotmSquare12({
-  speed = 1.35,
+export function DotmSquare1({
+  speed = 1.1,
   pattern = "full",
   animated = true,
   hoverAnimated = false,
   ...rest
-}: DotmSquare12Props) {
+}: DotmSquare1Props) {
   const reducedMotion = usePrefersReducedMotion();
   const {
     phase: matrixPhase,
