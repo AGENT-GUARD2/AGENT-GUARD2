@@ -116,6 +116,7 @@ resource "aws_cloudfront_function" "navigation" {
   code    = file("${path.module}/navigation.js")
 }
 
+# Retain the old policy until both environments have detached it.
 resource "aws_cloudfront_response_headers_policy" "web" {
   name = local.name
   security_headers_config {
@@ -148,6 +149,10 @@ resource "aws_cloudfront_response_headers_policy" "web" {
   }
 }
 
+data "aws_cloudfront_response_headers_policy" "web" {
+  name = "Managed-SecurityHeadersPolicy"
+}
+
 ###############################
 # Frontend and API Distribution
 ###############################
@@ -156,24 +161,12 @@ resource "aws_cloudfront_distribution" "web" {
   enabled             = true
   is_ipv6_enabled     = true
   default_root_object = "index.html"
-  price_class         = "PriceClass_100"
+  price_class         = "PriceClass_All"
+  web_acl_id          = aws_wafv2_web_acl.web.arn
   origin {
     domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
     origin_id                = "web"
     origin_access_control_id = aws_cloudfront_origin_access_control.web.id
-  }
-  origin {
-    domain_name              = aws_s3_bucket.web_failover.bucket_regional_domain_name
-    origin_id                = "web-failover"
-    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
-  }
-  origin_group {
-    origin_id = "web-group"
-    failover_criteria {
-      status_codes = [500, 502, 503, 504]
-    }
-    member { origin_id = "web" }
-    member { origin_id = "web-failover" }
   }
   origin {
     domain_name = "${aws_api_gateway_rest_api.api.id}.execute-api.${var.region}.amazonaws.com"
@@ -188,12 +181,12 @@ resource "aws_cloudfront_distribution" "web" {
     }
   }
   default_cache_behavior {
-    target_origin_id           = "web-group"
+    target_origin_id           = "web"
     viewer_protocol_policy     = "redirect-to-https"
     allowed_methods            = ["GET", "HEAD"]
     cached_methods             = ["GET", "HEAD"]
     cache_policy_id            = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.web.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.web.id
     compress                   = true
     function_association {
       event_type   = "viewer-request"
@@ -208,7 +201,7 @@ resource "aws_cloudfront_distribution" "web" {
     cached_methods             = ["GET", "HEAD"]
     cache_policy_id            = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad"
     origin_request_policy_id   = "b689b0a8-53d0-40ab-baf2-68738e2966ac"
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.web.id
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.web.id
     compress                   = false
   }
   restrictions {
