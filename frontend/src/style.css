@@ -151,7 +151,7 @@ input::placeholder, textarea::placeholder { color: #a3a3aa; font-weight: 400; op
 .scrim[data-open="false"] { opacity: 0; }
 @starting-style { .scrim { opacity: 0; } }
 .sidebar-brand { display: block; min-width: 0; text-decoration: none; }
-.sidebar-ascii { font-size: 2.7px; color: #d8d5d6; }
+.sidebar-ascii { font-size: 3.1px; font-weight: 700; color: #d8d5d6; }
 .response-label { color: #a7a7af; font-size: .73rem !important; font-weight: 400 !important; }
 .composer { transition: border-color 180ms var(--ease), box-shadow 180ms var(--ease); }
 .composer:focus-within { box-shadow: 0 12px 32px #0005; }
@@ -187,12 +187,11 @@ input::placeholder, textarea::placeholder { color: #a3a3aa; font-weight: 400; op
 .composer textarea { flex: 1; min-width: 0; min-height: 1.6em; overflow-y: auto; }
 .composer-toolbar { flex: none; margin: 0; }
 .composer-caption { white-space: nowrap; }
-.composer textarea::placeholder { color: #aaaab1; font-size: 1.1rem; font-weight: 600; }
+.composer textarea::placeholder { color: #aaaab1; font-size: .875rem; }
 @media (max-width: 480px) {
   .composer { gap: 8px; padding-left: 14px; }
   .composer-actions { gap: 7px; }
-  .composer-caption, .count { font-size: .8rem; }
-  .composer textarea::placeholder { font-size: 1rem; }
+  .composer-caption, .count, .composer textarea::placeholder { font-size: .8rem; }
 }
 
 .chat-main { position: relative; isolation: isolate; background: #0d0d10; }
