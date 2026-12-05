@@ -1,5 +1,7 @@
 import {
+  memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -22,21 +24,18 @@ import {
 } from "@heroicons/react/24/outline";
 import { Avatar, Style } from "@dicebear/core";
 import glyphs from "@dicebear/styles/glyphs.json";
+import Markdown from "react-markdown";
 import { Auth, SessionExpired } from "./auth";
 import { readEvents } from "./stream";
 import {
   loadHistory,
-  saveHistory,
+  writeHistory,
   type Conversation,
   type RunState,
   type Turn,
 } from "./history";
 import Monitor from "./Monitor";
-import { DotmSquare4 } from "./components/ui/dotm-square-4";
-import { DotmSquare5 } from "./components/ui/dotm-square-5";
-import { DotmSquare11 } from "./components/ui/dotm-square-11";
-import { DotmSquare12 } from "./components/ui/dotm-square-12";
-import { DotmSquare14 } from "./components/ui/dotm-square-14";
+import { DotmSquare1 } from "./components/ui/dotm-square-1";
 import { Menu } from "@base-ui/react/menu";
 import { usePanel } from "./usePanel";
 import AsciiWordmark from "./AsciiWordmark";
@@ -44,13 +43,8 @@ import WatercolorBackground from "./WatercolorBackground";
 
 const greeting = "What’s on your mind?";
 const avatarStyle = new Style(glyphs);
-const loaders = [
-  DotmSquare5,
-  DotmSquare4,
-  DotmSquare11,
-  DotmSquare12,
-  DotmSquare14,
-];
+const messageLimit = 48 * 1024;
+const encoder = new TextEncoder();
 const greetingTimes = [
   0, 80, 145, 240, 350, 410, 510, 650, 725, 820, 970, 1040, 1100, 1210, 1290,
   1450, 1515, 1590, 1690, 1810,
@@ -62,6 +56,32 @@ const fresh = (): Conversation => ({
   turns: [],
 });
 
+const AssistantReply = memo(function AssistantReply({
+  text,
+}: {
+  text: string;
+}) {
+  return (
+    <div className="assistant-markdown">
+      <Markdown skipHtml disallowedElements={["img"]}>
+        {text}
+      </Markdown>
+    </div>
+  );
+});
+
+function syncTranscriptScroll(
+  viewport: HTMLElement,
+  followLatest = false,
+): boolean {
+  if (followLatest) viewport.scrollTop = viewport.scrollHeight;
+  const { scrollTop, scrollHeight, clientHeight } = viewport;
+  const hasMoreBelow = scrollHeight - clientHeight - scrollTop > 1;
+  viewport.toggleAttribute("data-more-above", scrollTop > 1);
+  viewport.toggleAttribute("data-more-below", hasMoreBelow);
+  return !hasMoreBelow;
+}
+
 export default function Chat({
   auth,
   onLogout,
@@ -71,6 +91,7 @@ export default function Chat({
 }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const conversationsRef = useRef<Conversation[]>([]);
+  const historyQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [selectedTurn, setSelectedTurn] = useState<string | null>(null);
   const [selectedStep, setSelectedStep] = useState(0);
@@ -88,8 +109,6 @@ export default function Chat({
     title: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [loaderIndex, setLoaderIndex] = useState(0);
-  const nextLoader = useRef(0);
   const [visible, setVisible] = useState(
     () => document.visibilityState !== "hidden",
   );
@@ -99,14 +118,22 @@ export default function Chat({
   const controller = useRef<AbortController | null>(null);
   const active = useRef<{ conversation: string; turn: string } | null>(null);
   const generation = useRef(0);
-  const bottom = useRef<HTMLDivElement>(null);
+  const transcript = useRef<HTMLElement>(null);
+  const transcriptContent = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const composer = useRef<HTMLTextAreaElement>(null);
   const monitorTrigger = useRef<HTMLButtonElement>(null);
   const current = conversations.find((item) => item.id === currentId);
   const turn =
     current?.turns.find((item) => item.id === selectedTurn) ??
     current?.turns.at(-1);
-  const Loader = loaders[loaderIndex];
+  const excessBytes = useMemo(
+    () => encoder.encode(input).length - messageLimit,
+    [input],
+  );
+  const overLimit = excessBytes > 0;
+  const message = input.trim();
+  const canSend = historyReady && !busy && Boolean(message) && !overLimit;
 
   useEffect(() => {
     const textarea = composer.current;
@@ -149,16 +176,12 @@ export default function Chat({
         )
           throw new Error("Invalid identity");
         if (!alive) return;
-        try {
-          const saved = loadHistory(data.id);
-          setIdentity(data.id);
-          conversationsRef.current = saved;
-          setConversations(saved);
-        } catch {
-          setStorageNotice(
-            "Saved history could not be loaded. New messages will stay in this session until storage is available.",
-          );
-        }
+        setIdentity(data.id);
+        const token = await auth.token();
+        const saved = await loadHistory(token, abort.signal);
+        if (!alive) return;
+        conversationsRef.current = saved;
+        setConversations(saved);
         setHistoryReady(true);
       })
       .catch((error: unknown) => {
@@ -192,23 +215,59 @@ export default function Chat({
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
   }, [setSidebar, setMonitor]);
+  useLayoutEffect(() => {
+    const viewport = transcript.current;
+    if (!viewport) return;
+    followLatest.current = syncTranscriptScroll(viewport, followLatest.current);
+  }, [currentId, current?.turns]);
   useEffect(() => {
-    bottom.current?.scrollIntoView?.({ block: "end" });
-  }, [current?.turns]);
+    const viewport = transcript.current;
+    const content = transcriptContent.current;
+    if (!viewport || !content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      followLatest.current = syncTranscriptScroll(
+        viewport,
+        followLatest.current,
+      );
+    });
+    observer.observe(viewport);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
   function update(fn: (items: Conversation[]) => Conversation[]) {
     const next = fn(conversationsRef.current);
     conversationsRef.current = next;
     setConversations(next);
-    if (identity) {
+  }
+  function persist(payload: object): Promise<boolean> {
+    const task = historyQueue.current.then(async () => {
       try {
-        saveHistory(identity, next);
-        setStorageNotice("");
-      } catch {
-        setStorageNotice(
-          "History could not be saved. Your messages are available in this session only.",
-        );
+        const token = await auth.token();
+        await writeHistory(token, payload);
+        return true;
+      } catch (error) {
+        if (error instanceof SessionExpired) onLogout(true);
+        else
+          setStorageNotice(
+            "History could not be saved. Changes may be lost when you leave this page.",
+          );
+        return false;
       }
-    }
+    });
+    historyQueue.current = task;
+    return task;
+  }
+  function persistTurn(conversationId: string, turnId: string) {
+    const conversation = conversationsRef.current.find(
+      (entry) => entry.id === conversationId,
+    );
+    const turn = conversation?.turns.find((entry) => entry.id === turnId);
+    if (!conversation || !turn) return Promise.resolve(false);
+    return persist({
+      action: "save",
+      conversation: { id: conversation.id, title: conversation.title },
+      turn: { ...turn },
+    });
   }
   function changeTurn(
     conversationId: string,
@@ -235,6 +294,7 @@ export default function Chat({
           item.id === renaming.id ? { ...item, title } : item,
         ),
       );
+    if (title) void persist({ action: "rename", id: renaming.id, title });
     setRenaming(null);
   }
   function stop(showStatus = true) {
@@ -247,6 +307,7 @@ export default function Chat({
         ...item,
         state: "stopped",
       }));
+      void persistTurn(conversation, turnId);
       active.current = null;
     }
     setBusy(false);
@@ -258,6 +319,7 @@ export default function Chat({
   }
   function switchConversation(id: string | null) {
     stop(false);
+    followLatest.current = true;
     setCurrentId(id);
     setSelectedTurn(null);
     setSelectedStep(0);
@@ -268,11 +330,7 @@ export default function Chat({
   }
   async function send(event: FormEvent) {
     event.preventDefault();
-    const message = input.trim();
-    if (!historyReady || busy || !message || Array.from(input).length > 4000)
-      return;
-    setLoaderIndex(nextLoader.current);
-    nextLoader.current = (nextLoader.current + 1) % loaders.length;
+    if (!canSend) return;
     const conversation = current ?? fresh();
     const turnId = uid();
     const item: Turn = {
@@ -281,11 +339,13 @@ export default function Chat({
       reply: "",
       state: "pending",
       stage: 0,
+      createdAt: Date.now(),
     };
     const id = ++generation.current;
     const abort = new AbortController();
     controller.current = abort;
     active.current = { conversation: conversation.id, turn: turnId };
+    followLatest.current = true;
     update((items) =>
       current
         ? items.map((entry) =>
@@ -294,7 +354,11 @@ export default function Chat({
               : entry,
           )
         : [
-            { ...conversation, title: message.slice(0, 48), turns: [item] },
+            {
+              ...conversation,
+              title: [...message].slice(0, 48).join(""),
+              turns: [item],
+            },
             ...items,
           ],
     );
@@ -318,6 +382,9 @@ export default function Chat({
                 : entry.stage,
       }));
     try {
+      const saved = await persistTurn(conversation.id, turnId);
+      if (id !== generation.current) return;
+      if (!saved) throw new Error("History could not be saved");
       const token = await auth.token();
       if (id !== generation.current) return;
       setState("checking");
@@ -327,8 +394,7 @@ export default function Chat({
         body: JSON.stringify({ message }),
         signal: abort.signal,
       });
-      if (response.status === 401 || response.status === 403)
-        throw new SessionExpired();
+      if (response.status === 401) throw new SessionExpired();
       if (
         !response.ok ||
         !response.body ||
@@ -347,11 +413,13 @@ export default function Chat({
       });
       if (id === generation.current) {
         setState("complete");
-        setStatus("Reply complete.");
+        await persistTurn(conversation.id, turnId);
+        if (id === generation.current) setStatus("");
       }
     } catch (error) {
       if (id !== generation.current) return;
       setState("failed");
+      void persistTurn(conversation.id, turnId);
       if (error instanceof SessionExpired) onLogout(true);
       else setStatus("Response interrupted. Please try again.");
     } finally {
@@ -486,6 +554,10 @@ export default function Chat({
                                       update((items) =>
                                         items.filter((c) => c.id !== entry.id),
                                       );
+                                      void persist({
+                                        action: "delete",
+                                        id: entry.id,
+                                      });
                                     }}
                                   >
                                     <TrashIcon />
@@ -507,7 +579,7 @@ export default function Chat({
               </nav>
               <div className="sidebar-footer">
                 <span>
-                  Workspace<small>Saved on this browser</small>
+                  Workspace<small>Saved to your account</small>
                 </span>
                 <Menu.Root>
                   <Menu.Trigger
@@ -592,74 +664,79 @@ export default function Chat({
         <section
           className={`conversation ${current?.turns.length ? "" : "empty"}`}
           aria-label="Conversation"
+          ref={transcript}
+          onScroll={(event) => {
+            followLatest.current = syncTranscriptScroll(event.currentTarget);
+          }}
         >
-          {current?.turns.length ? (
-            current.turns.map((entry) => (
-              <div className="turn" key={entry.id}>
-                <article className="message user">
-                  <h2>You</h2>
-                  <p>{entry.prompt}</p>
-                </article>
-                <article className="message assistant">
-                  <h2 className="response-label">Response</h2>
-                  {entry.reply ? (
-                    <p>{entry.reply}</p>
-                  ) : busy && active.current?.turn === entry.id ? (
-                    <div className="thinking">
-                      <Loader
-                        animated={visible}
-                        size={26}
-                        dotSize={3}
-                        color="#e88c8e"
-                        ariaLabel="Preparing reply"
-                      />
-                      <span>Preparing a reply</span>
-                    </div>
-                  ) : (
-                    <p className="muted-reply">
-                      {entry.state === "stopped"
-                        ? "Generation stopped."
-                        : "No reply received."}
-                    </p>
-                  )}
-                  <button
-                    className="inspect-turn"
-                    onClick={() => {
-                      setSelectedTurn(entry.id);
-                      setSelectedStep(0);
-                      setMonitor(true);
-                      if (window.innerWidth <= 900) setSidebar(false);
-                    }}
-                  >
-                    <Squares2X2Icon /> View simulated flow
-                  </button>
-                </article>
-              </div>
-            ))
-          ) : (
-            <div className="empty-copy">
-              <h1 aria-label={greeting}>
-                <span aria-hidden="true">
-                  {Array.from(greeting, (character, index) => (
-                    <span
-                      className="greeting-character"
-                      key={index}
-                      style={
-                        {
-                          "--typed-at": `${greetingTimes[index]}ms`,
-                          "--until-next": `${(greetingTimes[index + 1] ?? greetingTimes[index]) - greetingTimes[index]}ms`,
-                        } as CSSProperties
-                      }
+          <div className="conversation-content" ref={transcriptContent}>
+            {current?.turns.length ? (
+              current.turns.map((entry) => (
+                <div className="turn" key={entry.id}>
+                  <article className="message user">
+                    <h2>You</h2>
+                    <p>{entry.prompt}</p>
+                  </article>
+                  <article className="message assistant">
+                    <h2 className="response-label">Response</h2>
+                    {entry.reply ? (
+                      <AssistantReply text={entry.reply} />
+                    ) : busy && active.current?.turn === entry.id ? (
+                      <div className="thinking">
+                        <DotmSquare1
+                          animated={visible}
+                          size={26}
+                          dotSize={3}
+                          color="#e88c8e"
+                          ariaLabel="Preparing reply"
+                        />
+                        <span>Preparing a reply</span>
+                      </div>
+                    ) : (
+                      <p className="muted-reply">
+                        {entry.state === "stopped"
+                          ? "Generation stopped."
+                          : "No reply received."}
+                      </p>
+                    )}
+                    <button
+                      className="inspect-turn"
+                      onClick={() => {
+                        setSelectedTurn(entry.id);
+                        setSelectedStep(0);
+                        setMonitor(true);
+                        if (window.innerWidth <= 900) setSidebar(false);
+                      }}
                     >
-                      {character}
-                    </span>
-                  ))}
-                </span>
-              </h1>
-              <p>Ask anything to explore the workspace.</p>
-            </div>
-          )}
-          <div ref={bottom} />
+                      <Squares2X2Icon /> View simulated flow
+                    </button>
+                  </article>
+                </div>
+              ))
+            ) : (
+              <div className="empty-copy">
+                <h1 aria-label={greeting}>
+                  <span aria-hidden="true">
+                    {Array.from(greeting, (character, index) => (
+                      <span
+                        className="greeting-character"
+                        key={index}
+                        style={
+                          {
+                            "--typed-at": `${greetingTimes[index]}ms`,
+                            "--until-next": `${(greetingTimes[index + 1] ?? greetingTimes[index]) - greetingTimes[index]}ms`,
+                          } as CSSProperties
+                        }
+                      >
+                        {character}
+                      </span>
+                    ))}
+                  </span>
+                </h1>
+                <p>Ask anything to explore the workspace.</p>
+              </div>
+            )}
+          </div>
         </section>
         <div className="composer-area">
           {storageNotice && (
@@ -671,6 +748,16 @@ export default function Chat({
           <p className="stream-status" role="status">
             {status}
           </p>
+          {overLimit && (
+            <p
+              className="message-limit-warning"
+              id="message-limit"
+              role="alert"
+            >
+              Remove {excessBytes.toLocaleString()}{" "}
+              {excessBytes === 1 ? "byte" : "bytes"} to send your message.
+            </p>
+          )}
           <form className="composer" onSubmit={send}>
             <label className="sr-only" htmlFor="message">
               Your message
@@ -680,6 +767,8 @@ export default function Chat({
               ref={composer}
               placeholder="Message AGENT-GUARD…"
               value={input}
+              aria-invalid={overLimit || undefined}
+              aria-describedby={overLimit ? "message-limit" : undefined}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
                 if (
@@ -688,7 +777,7 @@ export default function Chat({
                   !e.nativeEvent.isComposing
                 ) {
                   e.preventDefault();
-                  e.currentTarget.form?.requestSubmit();
+                  if (canSend) e.currentTarget.form?.requestSubmit();
                 }
               }}
               rows={1}
@@ -696,13 +785,6 @@ export default function Chat({
             <div className="composer-toolbar">
               <div className="composer-actions">
                 <span className="composer-caption">No agent connected</span>
-                <span
-                  className={
-                    Array.from(input).length > 4000 ? "error count" : "count"
-                  }
-                >
-                  {Array.from(input).length.toLocaleString()} / 4,000
-                </span>
                 {busy ? (
                   <button
                     type="button"
@@ -718,11 +800,7 @@ export default function Chat({
                     className="send-button"
                     aria-label="Send message"
                     title="Send message"
-                    disabled={
-                      !historyReady ||
-                      !input.trim() ||
-                      Array.from(input).length > 4000
-                    }
+                    disabled={!canSend}
                   >
                     <ArrowUpIcon />
                   </button>
@@ -731,7 +809,8 @@ export default function Chat({
             </div>
           </form>
           <p className="privacy-note">
-            Replies are simulated. History is saved on this browser, not synced.
+            History is saved to your account. Each reply uses only your latest
+            message.
           </p>
         </div>
       </main>

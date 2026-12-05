@@ -196,3 +196,50 @@ def test_build_discovers_multiple_lambdas(tmp_path, monkeypatch):
     for name in ("first", "mock"):
         with zipfile.ZipFile(tmp_path / "artifacts" / f"{name}.zip") as archive:
             assert archive.namelist() == ["main.py", "nested/module.py"]
+
+
+def runtime_archive():
+    content = io.BytesIO()
+    with tarfile.open(fileobj=content, mode="w:gz") as archive:
+        for name, data in {
+            "python/bin/python3.14": b"interpreter",
+            "python/lib/python3.14/os.py": b"standard library",
+            "python/lib/python3.14/site-packages/pip.py": b"excluded",
+            "python/share/terminfo/irrelevant": b"excluded",
+        }.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            archive.addfile(info, io.BytesIO(data))
+    return content.getvalue()
+
+
+def test_custom_runtime_download_is_verified_and_excludes_packages(
+    tmp_path, monkeypatch
+):
+    import hashlib
+
+    content = runtime_archive()
+    monkeypatch.setattr(build, "urlopen", lambda *_args, **_kwargs: io.BytesIO(content))
+    monkeypatch.setattr(
+        build, "PYTHON_RUNTIME_SHA256", hashlib.sha256(content).hexdigest()
+    )
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    build.add_custom_runtime(stage, tmp_path)
+    assert (stage / "python-runtime/bin/python3.14").read_bytes() == b"interpreter"
+    assert (
+        stage / "python-runtime/lib/python3.14/os.py"
+    ).read_bytes() == b"standard library"
+    assert not (stage / "python-runtime/lib/python3.14/site-packages").exists()
+    assert not (tmp_path / "python-runtime/python/share").exists()
+
+
+def test_custom_runtime_rejects_checksum_mismatch(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        build, "urlopen", lambda *_args, **_kwargs: io.BytesIO(b"tampered")
+    )
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    with pytest.raises(ValueError, match="checksum mismatch"):
+        build.add_custom_runtime(stage, tmp_path)
+    assert not (stage / "python-runtime").exists()

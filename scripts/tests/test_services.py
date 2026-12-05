@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -123,6 +124,45 @@ def test_agentcore_build_and_scan(tmp_path, monkeypatch):
     assert any("--include-dev-deps" in command for command in calls)
     assert any("/scan/image.tar" in command for command in calls)
     assert any("--cov-fail-under=85" in command for command in calls)
+
+
+@pytest.mark.parametrize(
+    ("mutant", "status", "new_value", "service_path", "ignored"),
+    [
+        ("reply.x_reply__mutmut_22", "survived", "None", "api", True),
+        ("reply.x_reply__mutmut_22", "survived", "True", "api", False),
+        ("reply.x_reply__mutmut_22", "no tests", "None", "api", False),
+        ("reply.x_reply__mutmut_23", "survived", "None", "api", False),
+        ("reply.x_reply__mutmut_22", "survived", "None", "mock", False),
+    ],
+)
+def test_mutation_ignores_only_reviewed_survivors(
+    monkeypatch, capsys, mutant, status, new_value, service_path, ignored
+):
+    path = services.ROOT / "backend/lambdas" / service_path
+    service = services.Service(path, "lambdas", "python", False)
+    diff = (
+        f"# {mutant}: {status}\n--- src/reply.py\n+++ src/reply.py\n"
+        f"@@ -1 +1 @@\n-    stopped = False\n+    stopped = {new_value}\n"
+    )
+
+    def run(*command, **kwargs):
+        if command[-1] == "results":
+            return SimpleNamespace(stdout=f"    {mutant}: {status}\n")
+        if command[-2] == "show":
+            assert command[-1] == mutant
+            return SimpleNamespace(stdout=diff)
+        return None
+
+    monkeypatch.setattr(services, "run", run)
+    if ignored:
+        services.mutation(service)
+    else:
+        with pytest.raises(RuntimeError, match="Mutation survivors"):
+            services.mutation(service)
+    output = capsys.readouterr().out
+    assert diff in output
+    assert ("Ignored equivalent mutation" in output) == ignored
 
 
 def test_mutation_report_runs_remaining_services_after_failure(tmp_path, monkeypatch):
