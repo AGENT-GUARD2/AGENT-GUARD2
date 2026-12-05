@@ -4,21 +4,23 @@ import type { CSSProperties } from "react";
 
 import { DotMatrixBase } from "@/components/dotmatrix-core";
 import { useDotMatrixPhases } from "@/components/dotmatrix-hooks";
-import {
-  spiralInwardNormFromIndex,
-  spiralInwardOrderValue,
-} from "@/components/dotmatrix-core";
 import { usePrefersReducedMotion } from "@/components/dotmatrix-hooks";
 import type {
   DotAnimationResolver,
   DotMatrixCommonProps,
 } from "@/components/dotmatrix-core";
 
-export type DotmSquare3Props = DotMatrixCommonProps;
+export type DotmSquare12Props = DotMatrixCommonProps;
+
+// User-defined origin is cell (2,2) in a 1-based 5x5 grid => (row=1,col=1) in zero-based coords.
+const ORIGIN_ROW = 1;
+const ORIGIN_COL = 1;
+const MAX_MANHATTAN = 6;
 
 const animationResolver: DotAnimationResolver = ({
   isActive,
-  index,
+  row,
+  col,
   reducedMotion,
   phase,
 }) => {
@@ -26,29 +28,36 @@ const animationResolver: DotAnimationResolver = ({
     return { className: "dmx-inactive" };
   }
 
-  const order = spiralInwardOrderValue(index);
-  const pathNorm = spiralInwardNormFromIndex(index);
-  const style = { "--dmx-spiral-order": order } as CSSProperties;
+  const ring = Math.max(
+    0,
+    Math.min(
+      MAX_MANHATTAN,
+      Math.abs(row - ORIGIN_ROW) + Math.abs(col - ORIGIN_COL),
+    ),
+  );
+  const style = {
+    "--dmx-center-ripple-ring": ring,
+  } as CSSProperties;
 
   if (reducedMotion || phase === "idle") {
     return {
       style: {
         ...style,
-        opacity: 0.16 + pathNorm * 0.78,
+        opacity: 0.2 + (1 - ring / MAX_MANHATTAN) * 0.75,
       },
     };
   }
 
-  return { className: "dmx-spiral-snake", style };
+  return { className: "dmx-center-origin-ripple", style };
 };
 
-export function DotmSquare3({
+export function DotmSquare12({
   speed = 1.35,
   pattern = "full",
   animated = true,
   hoverAnimated = false,
   ...rest
-}: DotmSquare3Props) {
+}: DotmSquare12Props) {
   const reducedMotion = usePrefersReducedMotion();
   const {
     phase: matrixPhase,

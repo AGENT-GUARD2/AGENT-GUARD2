@@ -11,7 +11,21 @@ import { Auth, SessionExpired } from "./auth";
 import userEvent from "@testing-library/user-event";
 vi.mock("./OrbitalSecurity", () => ({ default: () => null }));
 vi.mock("./WatercolorBackground", () => ({ default: () => null }));
-vi.mock("./components/ui/dotm-square-3", () => ({ DotmSquare3: () => null }));
+vi.mock("./components/ui/dotm-square-5", () => ({
+  DotmSquare5: () => <span data-testid="prism-sweep" />,
+}));
+vi.mock("./components/ui/dotm-square-4", () => ({
+  DotmSquare4: () => <span data-testid="twin-orbit" />,
+}));
+vi.mock("./components/ui/dotm-square-11", () => ({
+  DotmSquare11: () => <span data-testid="echo-ring" />,
+}));
+vi.mock("./components/ui/dotm-square-12", () => ({
+  DotmSquare12: () => <span data-testid="origin-wave" />,
+}));
+vi.mock("./components/ui/dotm-square-14", () => ({
+  DotmSquare14: () => <span data-testid="prism-bloom" />,
+}));
 const identityResponse = () => ({
   ok: true,
   status: 200,
@@ -167,6 +181,37 @@ it("enforces input limits and stops generation", async () => {
   expect(
     (await screen.findAllByText("Generation stopped.")).length,
   ).toBeGreaterThan(0);
+});
+it("rotates response loaders on successive requests", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url, options) =>
+      url === "/api/v1/me"
+        ? Promise.resolve(identityResponse())
+        : new Promise((_resolve, reject) =>
+            options.signal.addEventListener("abort", () =>
+              reject(new DOMException("Aborted", "AbortError")),
+            ),
+          ),
+    ),
+  );
+  render(<App auth={service()} />);
+  const input = await screen.findByLabelText("Your message");
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  for (const loader of [
+    "prism-sweep",
+    "twin-orbit",
+    "echo-ring",
+    "origin-wave",
+    "prism-bloom",
+    "prism-sweep",
+  ]) {
+    fireEvent.change(input, { target: { value: "hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(await screen.findByTestId(loader)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stop generation" }));
+    await waitFor(() => expect(screen.queryByTestId(loader)).toBeNull());
+  }
 });
 it("clears chat and returns to login after authorization expires", async () => {
   vi.stubGlobal(

@@ -32,7 +32,11 @@ import {
   type Turn,
 } from "./history";
 import Monitor from "./Monitor";
-import { DotmSquare3 } from "./components/ui/dotm-square-3";
+import { DotmSquare4 } from "./components/ui/dotm-square-4";
+import { DotmSquare5 } from "./components/ui/dotm-square-5";
+import { DotmSquare11 } from "./components/ui/dotm-square-11";
+import { DotmSquare12 } from "./components/ui/dotm-square-12";
+import { DotmSquare14 } from "./components/ui/dotm-square-14";
 import { Menu } from "@base-ui/react/menu";
 import { usePanel } from "./usePanel";
 import AsciiWordmark from "./AsciiWordmark";
@@ -40,6 +44,13 @@ import WatercolorBackground from "./WatercolorBackground";
 
 const greeting = "What’s on your mind?";
 const avatarStyle = new Style(glyphs);
+const loaders = [
+  DotmSquare5,
+  DotmSquare4,
+  DotmSquare11,
+  DotmSquare12,
+  DotmSquare14,
+];
 const greetingTimes = [
   0, 80, 145, 240, 350, 410, 510, 650, 725, 820, 970, 1040, 1100, 1210, 1290,
   1450, 1515, 1590, 1690, 1810,
@@ -77,6 +88,8 @@ export default function Chat({
     title: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loaderIndex, setLoaderIndex] = useState(0);
+  const nextLoader = useRef(0);
   const [visible, setVisible] = useState(
     () => document.visibilityState !== "hidden",
   );
@@ -93,6 +106,7 @@ export default function Chat({
   const turn =
     current?.turns.find((item) => item.id === selectedTurn) ??
     current?.turns.at(-1);
+  const Loader = loaders[loaderIndex];
 
   useEffect(() => {
     const textarea = composer.current;
@@ -257,6 +271,8 @@ export default function Chat({
     const message = input.trim();
     if (!historyReady || busy || !message || Array.from(input).length > 4000)
       return;
+    setLoaderIndex(nextLoader.current);
+    nextLoader.current = (nextLoader.current + 1) % loaders.length;
     const conversation = current ?? fresh();
     const turnId = uid();
     const item: Turn = {
@@ -590,7 +606,7 @@ export default function Chat({
                     <p>{entry.reply}</p>
                   ) : busy && active.current?.turn === entry.id ? (
                     <div className="thinking">
-                      <DotmSquare3
+                      <Loader
                         animated={visible}
                         size={26}
                         dotSize={3}
