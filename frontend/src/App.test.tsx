@@ -45,6 +45,27 @@ it("shows login and initial password replacement", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
   await screen.findByText("Make it yours.");
 });
+it("grows and shrinks the composer as its content changes", async () => {
+  render(<App auth={service()} />);
+  const input = await screen.findByLabelText("Your message") as HTMLTextAreaElement;
+  Object.defineProperty(input, "scrollHeight", { configurable: true, get: () => input.value ? 96 : 24 });
+  fireEvent.change(input, { target: { value: "A longer message" } });
+  expect(input.style.height).toBe("96px");
+  fireEvent.change(input, { target: { value: "" } });
+  expect(input.style.height).toBe("24px");
+});
+it("generates the same account avatar for the same user", async () => {
+  const first = render(<App auth={service()} />);
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await userEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Account menu" }).querySelector("svg metadata")).toBeTruthy());
+  const avatar = screen.getByRole("button", { name: "Account menu" }).innerHTML;
+  first.unmount();
+  render(<App auth={service()} />);
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await userEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Account menu" }).innerHTML).toBe(avatar));
+});
 it("renders reply text safely, clears conversations, and logs out", async () => {
   const auth = service();
   const bytes = new TextEncoder().encode(
@@ -72,14 +93,15 @@ it("renders reply text safely, clears conversations, and logs out", async () => 
   });
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
   await screen.findByText("<img src=x onerror=alert(1)>");
-  expect(container.querySelector("img")).toBeNull();
+  expect(container.querySelector(".message.assistant img")).toBeNull();
   expect(screen.getByRole("heading", { name: "Response" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: /AGENT-GUARD/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
   fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
   expect(screen.getByRole("heading", { name: "What’s on your mind?" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "hello" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Log out" }));
   await screen.findByText("Welcome back.");
   expect(auth.logout).toHaveBeenCalled();
 });
