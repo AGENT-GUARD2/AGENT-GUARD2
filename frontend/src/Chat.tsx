@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { ArrowDownOnSquareIcon, ArrowRightOnRectangleIcon, ArrowUpIcon, Bars3BottomLeftIcon, ChevronDoubleLeftIcon, EllipsisHorizontalIcon, PencilSquareIcon, PlusIcon, Squares2X2Icon, StopIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
+import { ArrowDownOnSquareIcon, ArrowRightOnRectangleIcon, ArrowUpIcon, Bars3BottomLeftIcon, ChevronDoubleLeftIcon, EllipsisHorizontalIcon, PencilSquareIcon, PlusIcon, Squares2X2Icon, StopIcon, TrashIcon, UserCircleIcon } from "@heroicons/react/24/outline";
+import { Avatar, Style } from "@dicebear/core";
+import glyphs from "@dicebear/styles/glyphs.json";
 import { Auth, SessionExpired } from "./auth";
 import { readEvents } from "./stream";
 import { loadHistory, saveHistory, type Conversation, type RunState, type Turn } from "./history";
@@ -8,10 +10,10 @@ import { DotmSquare3 } from "./components/ui/dotm-square-3";
 import { Menu } from "@base-ui/react/menu";
 import { usePanel } from "./usePanel";
 import AsciiWordmark from "./AsciiWordmark";
-import LiquidGlass from "liquid-glass-react";
 import WatercolorBackground from "./WatercolorBackground";
 
 const greeting = "What’s on your mind?";
+const avatarStyle = new Style(glyphs);
 const greetingTimes = [0, 80, 145, 240, 350, 410, 510, 650, 725, 820, 970, 1040, 1100, 1210, 1290, 1450, 1515, 1590, 1690, 1810];
 const uid = () => crypto.randomUUID();
 const fresh = (): Conversation => ({ id: uid(), title: "New conversation", turns: [] });
@@ -24,6 +26,7 @@ export default function Chat({ auth, onLogout }: { auth: Auth; onLogout: (expire
   const [selectedStep, setSelectedStep] = useState(0);
   const [historyReady, setHistoryReady] = useState(false);
   const [identity, setIdentity] = useState<string | null>(null);
+  const accountAvatar = useMemo(() => identity ? new Avatar(avatarStyle, { seed: identity }).toString() : null, [identity]);
   const [storageNotice, setStorageNotice] = useState("");
   const [input, setInput] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
@@ -40,6 +43,19 @@ export default function Chat({ auth, onLogout }: { auth: Auth; onLogout: (expire
   const monitorTrigger = useRef<HTMLButtonElement>(null);
   const current = conversations.find((item) => item.id === currentId);
   const turn = current?.turns.find((item) => item.id === selectedTurn) ?? current?.turns.at(-1);
+
+  useEffect(() => {
+    const textarea = composer.current;
+    if (!textarea) return;
+    const resize = () => {
+      textarea.style.height = "auto";
+      textarea.style.height = `${textarea.scrollHeight}px`;
+    };
+    resize();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
+    if (textarea.parentElement) observer?.observe(textarea.parentElement);
+    return () => observer?.disconnect();
+  }, [input]);
 
   useEffect(() => {
     let alive = true;
@@ -168,13 +184,13 @@ export default function Chat({ auth, onLogout }: { auth: Auth; onLogout: (expire
         {renaming?.id === entry.id ? <input className="history-rename" aria-label="Conversation name" value={renaming.title} autoFocus maxLength={100} onFocus={(event) => event.currentTarget.select()} onChange={(event) => setRenaming({ id: entry.id, title: event.target.value })} onBlur={finishRename} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); finishRename(); } else if (event.key === "Escape") { event.stopPropagation(); setRenaming(null); } }} /> : <><button className="history-item" onClick={() => switchConversation(entry.id)} aria-current={currentId === entry.id ? "page" : undefined}><span>{entry.title}</span></button>
         <Menu.Root><Menu.Trigger className="icon-button conversation-menu-trigger" aria-label={`Actions for ${entry.title}`} title="Conversation actions"><EllipsisHorizontalIcon /></Menu.Trigger><Menu.Portal><Menu.Positioner className="conversation-menu-positioner" sideOffset={4} align="end"><Menu.Popup className="conversation-menu"><Menu.Item className="conversation-menu-item rename-menu-item" onClick={() => setRenaming({ id: entry.id, title: entry.title })}><PencilSquareIcon />Rename</Menu.Item><Menu.Item className="conversation-menu-item" onClick={() => { if (currentId === entry.id) switchConversation(null); update((items) => items.filter((c) => c.id !== entry.id)); }}><TrashIcon />Delete</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></>}
       </div>) : <p className="history-empty">Your conversations will appear here.</p>}</nav>
-      <div className="sidebar-footer"><span>Workspace<small>Saved on this browser</small></span><button className="icon-button" aria-label="Log out" title="Log out" onClick={() => { stop(false); onLogout(); }}><ArrowRightOnRectangleIcon /></button></div>
+      <div className="sidebar-footer"><span>Workspace<small>Saved on this browser</small></span><Menu.Root><Menu.Trigger className="account-trigger" aria-label="Account menu" title="Account menu">{accountAvatar ? <span aria-hidden="true" dangerouslySetInnerHTML={{ __html: accountAvatar }} /> : <UserCircleIcon aria-hidden="true" />}</Menu.Trigger><Menu.Portal><Menu.Positioner className="conversation-menu-positioner" side="top" align="end" sideOffset={8}><Menu.Popup className="conversation-menu"><Menu.Item className="conversation-menu-item" onClick={() => { stop(false); onLogout(); }}><ArrowRightOnRectangleIcon />Log out</Menu.Item></Menu.Popup></Menu.Positioner></Menu.Portal></Menu.Root></div>
     </aside></div></>}
     <main className="chat-main"><WatercolorBackground /><div className="workspace-header"><div className="header-left">{!sidebar && <button className="icon-button" aria-label="Open sidebar" title="Open sidebar" onClick={() => { setSidebar(true); if (window.innerWidth <= 900) setMonitor(false); }}><Bars3BottomLeftIcon /></button>}<span className="header-title">{current?.title ?? "New conversation"}</span></div>{!monitor && <button ref={monitorTrigger} className="monitor-toggle" aria-label="Open prompt monitor" aria-expanded={false} title="Open prompt monitor" onClick={() => { setMonitor(true); if (window.innerWidth <= 900) setSidebar(false); }}><Squares2X2Icon /><span>Prompt monitor</span></button>}</div>
       <section className={`conversation ${current?.turns.length ? "" : "empty"}`} aria-label="Conversation">
         {current?.turns.length ? current.turns.map((entry) => <div className="turn" key={entry.id}><article className="message user"><h2>You</h2><p>{entry.prompt}</p></article><article className="message assistant"><h2 className="response-label">Response</h2>{entry.reply ? <p>{entry.reply}</p> : busy && active.current?.turn === entry.id ? <div className="thinking"><DotmSquare3 animated={visible} size={26} dotSize={3} color="#e88c8e" ariaLabel="Preparing reply" /><span>Preparing a reply</span></div> : <p className="muted-reply">{entry.state === "stopped" ? "Generation stopped." : "No reply received."}</p>}<button className="inspect-turn" onClick={() => { setSelectedTurn(entry.id); setSelectedStep(0); setMonitor(true); if (window.innerWidth <= 900) setSidebar(false); }}><Squares2X2Icon /> View simulated flow</button></article></div>) : <div className="empty-copy"><h1 aria-label={greeting}><span aria-hidden="true">{Array.from(greeting, (character, index) => <span className="greeting-character" key={index} style={{ "--typed-at": `${greetingTimes[index]}ms`, "--until-next": `${(greetingTimes[index + 1] ?? greetingTimes[index]) - greetingTimes[index]}ms` } as CSSProperties}>{character}</span>)}</span></h1><p>Ask anything to explore the workspace.</p></div>}<div ref={bottom} />
       </section>
-      <div className="composer-area">{storageNotice && <p className="storage-notice" role="status"><ArrowDownOnSquareIcon />{storageNotice}</p>}<p className="stream-status" role="status">{status}</p><form className="composer" onSubmit={send}><div className="composer-glass" aria-hidden="true"><LiquidGlass style={{ position: "absolute", width: "100%", height: "100%" }} cornerRadius={22} blurAmount={0.45} elasticity={0} displacementScale={45} aberrationIntensity={1} padding="0"><span /></LiquidGlass></div><label className="sr-only" htmlFor="message">Your message</label><textarea id="message" ref={composer} placeholder="Message AGENT-GUARD…" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} rows={1} /><div className="composer-toolbar"><div className="composer-actions"><span className="composer-caption">No agent connected</span><span className={Array.from(input).length > 4000 ? "error count" : "count"}>{Array.from(input).length.toLocaleString()} / 4,000</span>{busy ? <button type="button" className="send-button" onClick={() => stop()} aria-label="Stop generation" title="Stop generation"><StopIcon /></button> : <button className="send-button" aria-label="Send message" title="Send message" disabled={!historyReady || !input.trim() || Array.from(input).length > 4000}><ArrowUpIcon /></button>}</div></div></form><p className="privacy-note">Replies are simulated. History is saved on this browser, not synced.</p></div>
+      <div className="composer-area">{storageNotice && <p className="storage-notice" role="status"><ArrowDownOnSquareIcon />{storageNotice}</p>}<p className="stream-status" role="status">{status}</p><form className="composer" onSubmit={send}><label className="sr-only" htmlFor="message">Your message</label><textarea id="message" ref={composer} placeholder="Message AGENT-GUARD…" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} rows={1} /><div className="composer-toolbar"><div className="composer-actions"><span className="composer-caption">No agent connected</span><span className={Array.from(input).length > 4000 ? "error count" : "count"}>{Array.from(input).length.toLocaleString()} / 4,000</span>{busy ? <button type="button" className="send-button" onClick={() => stop()} aria-label="Stop generation" title="Stop generation"><StopIcon /></button> : <button className="send-button" aria-label="Send message" title="Send message" disabled={!historyReady || !input.trim() || Array.from(input).length > 4000}><ArrowUpIcon /></button>}</div></div></form><p className="privacy-note">Replies are simulated. History is saved on this browser, not synced.</p></div>
     </main>
     {monitorMounted && <><button className="scrim monitor-scrim" data-open={monitor} inert={!monitor} aria-label="Close monitor overlay" onClick={closeMonitor} /><div className="panel-slot monitor-slot" data-open={monitor}><Monitor open={monitor} turn={turn} selected={selectedStep} onSelect={setSelectedStep} onClose={closeMonitor} /></div></>}
     {!sidebar && <button className="mobile-new icon-button" aria-label="New conversation" title="New conversation" onClick={() => switchConversation(null)}><PlusIcon /></button>}

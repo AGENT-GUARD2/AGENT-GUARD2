@@ -23,6 +23,11 @@ Apply these rules to all coding tasks in this repository. They implement [Ponyta
 - Use mutmut to report whether backend tests detect changes to application behavior. Run it as a separate reporting job on backend pull requests, outside the required CI gate. Review survivors for meaningful test gaps and equivalent mutations.
 - Report failures and checks you could not run. All required CI checks must pass before merge. Never bypass or weaken a check to pass it.
 
+## Local frontend preview
+
+- From `frontend/`, run `npm ci` if needed, then `npx vite --host 127.0.0.1 --config local-preview/vite.config.ts`. Open the URL Vite prints for the login page, or add `?view=chat` for the authenticated chat state. The preview uses simulated authentication and API responses; entering an email and password also opens the simulated chat. Do not enter real credentials.
+- For real Cognito authentication, run `npm run dev` with the public `runtime-config.json` from an approved environment served at `/runtime-config.json`; the ordinary Vite server does not generate this file. Never put credentials in frontend configuration.
+
 ## Terraform and AWS access
 
 - Manage infrastructure through Terraform code. Run Terraform operations that can change infrastructure or Terraform state only on a GitHub Actions runner, after explicit manual approval. This includes apply, destroy, import, and state changes. The restriction applies to the local terminal, scripts, MCP tools, and any other execution path. Never make direct infrastructure changes outside Terraform.

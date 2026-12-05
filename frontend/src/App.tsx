@@ -3,6 +3,7 @@ import { Auth } from "./auth";
 import Chat from "./Chat";
 import OrbitalSecurity from "./OrbitalSecurity";
 import AsciiWordmark from "./AsciiWordmark";
+import WatercolorBackground from "./WatercolorBackground";
 
 export function Brand() {
   return (
@@ -112,6 +113,7 @@ function Login({
   }
   return (
     <div className="login-layout">
+      <WatercolorBackground />
       <a className="login-brand" href="/" aria-label="AGENT-GUARD home">
           <AsciiWordmark />
       </a>
