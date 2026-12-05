@@ -1,9 +1,24 @@
 mock_provider "aws" {
+  mock_resource "aws_wafv2_web_acl" {
+    override_during = plan
+    defaults        = { arn = "arn:aws:wafv2:us-east-1:000000000000:global/webacl/test/test" }
+  }
+  mock_resource "aws_cloudfront_distribution" {
+    override_during = plan
+    defaults        = { arn = "arn:aws:cloudfront::000000000000:distribution/test" }
+  }
+  mock_resource "aws_cloudfront_response_headers_policy" {
+    override_during = plan
+    defaults        = { id = "legacy-headers-policy" }
+  }
   mock_data "aws_caller_identity" {
     defaults = { account_id = "000000000000" }
   }
   mock_data "aws_partition" {
     defaults = { partition = "aws" }
+  }
+  mock_data "aws_cloudfront_response_headers_policy" {
+    defaults = { id = "67f7725c-6f97-4210-82d7-5512b31e9d03" }
   }
 }
 
@@ -64,12 +79,40 @@ run "dev_security_boundaries" {
     error_message = "The frontend origin must remain private."
   }
   assert {
-    condition     = aws_s3_bucket_public_access_block.web_failover.block_public_acls && aws_s3_bucket_public_access_block.web_failover.block_public_policy && aws_s3_bucket_public_access_block.web_failover.ignore_public_acls && aws_s3_bucket_public_access_block.web_failover.restrict_public_buckets && aws_cloudfront_distribution.web.default_cache_behavior[0].target_origin_id == "web-group" && toset(one(aws_cloudfront_distribution.web.origin_group).failover_criteria[0].status_codes) == toset([500, 502, 503, 504])
-    error_message = "The frontend failover bucket must stay private and receive traffic on origin errors."
+    condition     = aws_s3_bucket_public_access_block.web_failover.block_public_acls && aws_s3_bucket_public_access_block.web_failover.block_public_policy && aws_s3_bucket_public_access_block.web_failover.ignore_public_acls && aws_s3_bucket_public_access_block.web_failover.restrict_public_buckets && aws_cloudfront_distribution.web.default_cache_behavior[0].target_origin_id == "web" && length(aws_cloudfront_distribution.web.origin_group) == 0
+    error_message = "The backup bucket must stay private and the distribution must use the primary origin."
+  }
+  assert {
+    condition     = aws_cloudfront_distribution.web.default_cache_behavior[0].response_headers_policy_id == "67f7725c-6f97-4210-82d7-5512b31e9d03" && aws_cloudfront_distribution.web.ordered_cache_behavior[0].response_headers_policy_id == "67f7725c-6f97-4210-82d7-5512b31e9d03"
+    error_message = "Both behaviors must use the AWS-managed security headers policy."
+  }
+  assert {
+    condition     = aws_cloudfront_response_headers_policy.web.name == "agent-guard-dev" && aws_cloudfront_distribution.web.default_cache_behavior[0].response_headers_policy_id != aws_cloudfront_response_headers_policy.web.id && aws_cloudfront_distribution.web.ordered_cache_behavior[0].response_headers_policy_id != aws_cloudfront_response_headers_policy.web.id
+    error_message = "Keep the old headers policy managed while both behaviors switch away from it."
   }
   assert {
     condition     = aws_cloudfront_distribution.web.ordered_cache_behavior[0].path_pattern == "/api/*" && aws_cloudfront_distribution.web.ordered_cache_behavior[0].cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" && !aws_cloudfront_distribution.web.ordered_cache_behavior[0].compress
     error_message = "API responses must bypass caching and compression."
+  }
+  assert {
+    condition = (
+      aws_cloudfront_distribution.web.web_acl_id == aws_wafv2_web_acl.web.arn &&
+      aws_cloudfront_distribution.web.price_class == "PriceClass_All" &&
+      aws_wafv2_web_acl.web.region == "us-east-1" &&
+      aws_wafv2_web_acl.web.scope == "CLOUDFRONT" &&
+      length(aws_wafv2_web_acl.web.rule) == 3 &&
+      aws_pricingplanmanager_subscription.web.plan_tier == "FREE" &&
+      aws_pricingplanmanager_subscription.web.plan_family == "CloudFront" &&
+      toset(aws_pricingplanmanager_subscription.web.resource_arns) == toset([aws_cloudfront_distribution.web.arn, aws_wafv2_web_acl.web.arn])
+    )
+    error_message = "Dev must associate its CloudFront WAF with a Free subscription."
+  }
+  assert {
+    condition = (
+      one([for r in aws_wafv2_web_acl.web.rule : r.statement[0].rate_based_statement[0].limit if r.name == "rate-limit"]) == 2000 &&
+      toset([for r in aws_wafv2_web_acl.web.rule : r.statement[0].managed_rule_group_statement[0].name if r.name != "rate-limit"]) == toset(["AWSManagedRulesCommonRuleSet", "AWSManagedRulesKnownBadInputsRuleSet"])
+    )
+    error_message = "Dev must use the intended rate limit and managed rule groups."
   }
 }
 run "prod_account_ownership" {
@@ -80,5 +123,9 @@ run "prod_account_ownership" {
   assert {
     condition     = length(aws_api_gateway_account.logs) == 0
     error_message = "Only dev may own the shared API Gateway account logging setting."
+  }
+  assert {
+    condition     = aws_cloudfront_distribution.web.web_acl_id == aws_wafv2_web_acl.web.arn && aws_pricingplanmanager_subscription.web.plan_tier == "FREE" && length(aws_wafv2_web_acl.web.rule) == 3
+    error_message = "Production must use the same WAF and Free plan configuration as dev."
   }
 }
