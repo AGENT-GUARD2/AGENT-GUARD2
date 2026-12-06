@@ -31,7 +31,8 @@ jobs:
           HEAD: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
-          test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
+          source .github/ci/report.sh
+          ci_run 'Require same-repository PR' 'Fork PRs cannot use the isolated runners.' test "$HEAD_REPO" = "$GITHUB_REPOSITORY"
           changes=$(bash .github/ci/checks.sh changes "$BASE" "$HEAD")
           echo "changes=$changes" >> "$GITHUB_OUTPUT"
 
@@ -46,7 +47,9 @@ jobs:
       - env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          docker run --rm -v "$PWD:/repo:ro" -e GIT_CONFIG_COUNT=1 \
+          source .github/ci/report.sh
+          ci_run 'Scan PR history for secrets' 'Use the Gitleaks command in ci.yml with the same base and merge SHAs; keep --redact=100.' \
+            docker run --rm -v "$PWD:/repo:ro" -e GIT_CONFIG_COUNT=1 \
             -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks:v8.24.3 \
             git --redact=100 --config=/repo/.gitleaks.toml --gitleaks-ignore-path=/repo/.gitleaksignore --log-opts="--diff-merges=first-parent $BASE..$GITHUB_SHA" /repo
 
@@ -68,12 +71,13 @@ jobs:
           path: .ci-cache/npm
           key: npm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('frontend/package-lock.json') }}
       - run: |
-          npm ci --prefer-offline --no-audit
-          npm run lint
-          npm run format:check
-          npm exec --no -- vitest run
-          npm run typecheck
-          npm run build
+          source "$GITHUB_WORKSPACE/.github/ci/report.sh"
+          ci_run 'Install frontend dependencies' 'cd frontend && npm ci --prefer-offline --no-audit' npm ci --prefer-offline --no-audit
+          ci_run 'Lint frontend' 'cd frontend && npm run lint' npm run lint
+          ci_run 'Check frontend formatting' 'cd frontend && npm run format:check' npm run format:check
+          ci_test 'Frontend tests' 'cd frontend && npm exec --no -- vitest run' npm exec --no -- vitest run --reporter=default --reporter=junit --outputFile
+          ci_run 'Typecheck frontend' 'cd frontend && npm run typecheck' npm run typecheck
+          ci_run 'Build frontend' 'cd frontend && npm run build' npm run build
         working-directory: frontend
 
   backend:
@@ -104,10 +108,11 @@ jobs:
       - name: Check shared scripts
         working-directory: backend/lambdas/api
         run: |
-          uv run --locked pytest ../../../scripts/tests
-          uv run --locked ruff check ../../../scripts
-          uv run --locked ruff format --check ../../../scripts
-          uv run --locked bandit -r ../../../scripts -x ../../../scripts/tests
+          source "$GITHUB_WORKSPACE/.github/ci/report.sh"
+          ci_test 'Shared script tests' 'cd backend/lambdas/api && uv run --locked pytest ../../../scripts/tests' uv run --locked pytest ../../../scripts/tests --junitxml
+          ci_run 'Lint shared scripts' 'cd backend/lambdas/api && uv run --locked ruff check ../../../scripts' uv run --locked ruff check ../../../scripts
+          ci_run 'Check shared-script formatting' 'cd backend/lambdas/api && uv run --locked ruff format --check ../../../scripts' uv run --locked ruff format --check ../../../scripts
+          ci_run 'Security-check shared scripts' 'cd backend/lambdas/api && uv run --locked bandit -r ../../../scripts -x ../../../scripts/tests' uv run --locked bandit -r ../../../scripts -x ../../../scripts/tests
 
   mutation:
     name: Backend mutation report
@@ -186,12 +191,13 @@ jobs:
         with:
           tflint_version: v0.66.0
       - run: |
-          test -f .terraform.lock.hcl
-          terraform fmt -check -recursive
-          tflint
-          terraform init -backend=false -input=false -lockfile=readonly
-          terraform validate
-          terraform test
+          source "$GITHUB_WORKSPACE/.github/ci/report.sh"
+          ci_run 'Require Terraform lockfile' 'cd infra && test -f .terraform.lock.hcl' test -f .terraform.lock.hcl
+          ci_run 'Check Terraform formatting' 'cd infra && terraform fmt -check -recursive' terraform fmt -check -recursive
+          ci_run 'Lint Terraform' 'cd infra && tflint' tflint
+          ci_run 'Initialize Terraform checks' 'cd infra && terraform init -backend=false -input=false -lockfile=readonly' terraform init -backend=false -input=false -lockfile=readonly
+          ci_run 'Validate Terraform' 'cd infra && terraform validate' terraform validate
+          ci_test 'Terraform tests' 'cd infra && terraform test' terraform test -junit-xml
         working-directory: infra
 
   infra_scan:
@@ -203,7 +209,9 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 \
+          source .github/ci/report.sh
+          ci_run 'Scan infrastructure security' 'Use the Checkov command in ci.yml from the repo root.' \
+            docker run --rm -v "$PWD/infra:/infra:ro" bridgecrew/checkov:3.2.524 \
             -d /infra --framework terraform --config-file /infra/.checkov.yaml --quiet
 
   workflow:
@@ -215,7 +223,8 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -color
+          source .github/ci/report.sh
+          ci_run 'Lint GitHub workflows' 'From repo root: actionlint (version 1.7.7)' docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.7 -color
           bash .github/ci/self-check.sh
 
   gate:

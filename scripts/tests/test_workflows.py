@@ -1,5 +1,6 @@
 import json
 import re
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -117,6 +118,7 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
         "scripts/build.py",
         "scripts/services.py",
         ".github/ci/build.sh",
+        ".github/ci/report.sh",
         ".github/workflows/terraform.yml",
     ):
         assert f"HEAD:{path}" in workflow
@@ -125,3 +127,76 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
     assert "if: steps.build_cache.outputs.cache-hit != 'true'" in workflow
     assert "actions/cache/restore@v4" in workflow
     assert "actions/cache/save@v4" in workflow
+
+
+@pytest.mark.parametrize(
+    "workflow,jobs,actions",
+    [
+        (
+            "ci",
+            {
+                "route",
+                "secrets",
+                "frontend",
+                "backend",
+                "mutation",
+                "frontend_scan",
+                "infra",
+                "infra_scan",
+                "workflow",
+                "gate",
+            },
+            {
+                "actions/checkout@v4": 10,
+                "actions/cache@v4": 6,
+                "terraform-linters/setup-tflint@v6": 1,
+            },
+        ),
+        (
+            "terraform",
+            {"plan", "apply"},
+            {
+                "actions/checkout@v4": 4,
+                "actions/cache@v4": 5,
+                "actions/cache/restore@v4": 1,
+                "actions/cache/save@v4": 1,
+                "aws-actions/configure-aws-credentials@v4": 2,
+                "actions/upload-artifact@v4": 1,
+                "actions/download-artifact@v4": 1,
+            },
+        ),
+    ],
+)
+def test_observability_preserves_jobs_and_action_overhead(workflow, jobs, actions):
+    root = Path(__file__).resolve().parents[2]
+    text = (root / ".github/workflows" / f"{workflow}.yml").read_text()
+    assert (
+        set(re.findall(r"^  (\w+):\n", text.split("jobs:\n", 1)[1], re.MULTILINE))
+        == jobs
+    )
+    assert Counter(re.findall(r"uses: (\S+)", text)) == actions
+    assert (
+        "cancel-in-progress: false" in text
+        if workflow == "terraform"
+        else "cancel-in-progress: true" in text
+    )
+
+
+def test_observability_preserves_cache_install_and_deployment_guards():
+    root = Path(__file__).resolve().parents[2]
+    ci = (root / ".github/workflows/ci.yml").read_text()
+    deployment = (root / ".github/workflows/terraform.yml").read_text()
+    for text in (ci, deployment):
+        assert "npm-${{ runner.os }}-${{ runner.arch }}-" in text
+        assert "terraform-v1-${{ runner.os }}-${{ runner.arch }}-" in text
+        assert "uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-" in text
+    assert (
+        "needs: [route, secrets, frontend, backend, frontend_scan, infra, infra_scan, workflow]"
+        in ci
+    )
+    assert "environment: ${{ inputs.target }}" in deployment
+    assert "needs: plan" in deployment
+    assert "retention-days: 1" in deployment
+    assert "-input=false -lock=false" in deployment
+    assert "-lock-timeout=60s" in deployment
+    assert "sha256sum" in deployment
