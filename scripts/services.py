@@ -1,10 +1,14 @@
 """Discover and validate backend services for CI and deployment packaging."""
 
 import json
+import os
 import re
+import shlex
 import subprocess  # nosec B404
 import sys
 import tempfile
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -102,12 +106,99 @@ def discover(root=ROOT):
     return services
 
 
-def run(*command, cwd=None, capture_output=False):
-    print("+", *map(str, command), flush=True)
-    # Tool arguments are passed without shell interpolation.
-    return subprocess.run(  # nosec B603
-        command, cwd=cwd, check=True, capture_output=capture_output, text=True
+def annotation(value):
+    return str(value).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def summary(markdown):
+    target = os.environ.get("GITHUB_STEP_SUMMARY")
+    if target:
+        try:
+            with open(target, "a") as output:
+                output.write(markdown)
+        except OSError:
+            print(
+                "::warning::Could not append CI execution summary. See the operation log.",
+                file=sys.stderr,
+                flush=True,
+            )
+
+
+@contextmanager
+def operation(name, reproduce):
+    started = time.monotonic()
+    code = 0
+    print(
+        f"::group::{annotation(name)}\nReproduce/context: {annotation(reproduce)}",
+        file=sys.stderr,
+        flush=True,
     )
+    try:
+        yield
+    except BaseException as error:
+        if isinstance(error, subprocess.CalledProcessError):
+            code = error.returncode
+        elif isinstance(error, KeyboardInterrupt):
+            code = 130
+        elif isinstance(error, SystemExit) and isinstance(error.code, int):
+            code = error.code
+        else:
+            code = 1
+        if code:
+            print(
+                f"::error::{annotation(name)} failed (exit {code}). {annotation(reproduce)}",
+                file=sys.stderr,
+                flush=True,
+            )
+        raise
+    finally:
+        elapsed = time.monotonic() - started
+        status = "failure" if code else "success"
+        print(
+            f"{annotation(name)}: {status} (exit {code}, {elapsed:.3f}s)\n::endgroup::",
+            file=sys.stderr,
+            flush=True,
+        )
+        cell = (
+            name.replace("&", "&amp;")
+            .replace("<", "&lt;")
+            .replace("|", "&#124;")
+            .replace("\n", " ")
+            .replace("\r", " ")
+        )
+        summary(
+            f"\n| Operation | Status | Exit code | Duration |\n| --- | --- | --- | --- |\n| {cell} | {status} | {code} | {elapsed:.3f}s |\n\n"
+        )
+
+
+def run(*command, cwd=None, capture_output=False):
+    command_text = shlex.join(map(str, command))
+    directory = Path(cwd or Path.cwd())
+    reproduce = f"cd {shlex.quote(str(directory))} && {command_text}"
+    with operation(f"{directory.name}: {command_text}", reproduce):
+        try:
+            # Tool arguments are passed without shell interpolation.
+            result = subprocess.run(  # nosec B603
+                command, cwd=cwd, check=True, capture_output=capture_output, text=True
+            )
+        except subprocess.CalledProcessError as error:
+            if capture_output:
+                print(error.stdout or "", end="", flush=True)
+                print(error.stderr or "", end="", file=sys.stderr, flush=True)
+            raise
+        if capture_output:
+            print(result.stdout or "", end="", flush=True)
+            print(result.stderr or "", end="", file=sys.stderr, flush=True)
+        return result
+
+
+def cli(main):
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        raise SystemExit(
+            error.returncode if error.returncode >= 0 else 128 - error.returncode
+        ) from None
 
 
 def validate(service):
@@ -179,7 +270,6 @@ def mutation(service):
     for line in results.splitlines():
         name, _, status = line.strip().partition(": ")
         diff = run(*mutmut, "show", name, cwd=path, capture_output=True).stdout
-        print(diff, end="", flush=True)
         expected = equivalents.get(name) if status == "survived" else None
         changes = tuple(
             row
@@ -206,7 +296,7 @@ def mutation_report(services):
         raise SystemExit(1)
 
 
-if __name__ == "__main__":
+def main():
     operation = sys.argv[1]
     if operation not in {"check", "mutation"}:
         raise SystemExit("Usage: services.py {check|mutation}")
@@ -216,3 +306,7 @@ if __name__ == "__main__":
     else:
         for item in items:
             validate(item)
+
+
+if __name__ == "__main__":
+    cli(main)

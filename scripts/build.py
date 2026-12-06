@@ -2,9 +2,9 @@
 
 import ast
 import hashlib
+import json
 import re
 import shutil
-import subprocess  # nosec B404
 import sys
 import tarfile
 import tempfile
@@ -12,7 +12,7 @@ import zipfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from services import discover, run
+from services import cli, discover, operation, run
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -160,14 +160,15 @@ def npm_package(service, stage, temporary):
     run("npm", "ci", "--prefer-offline", "--no-audit", cwd=service.path)
     run("npm", "run", "build", cwd=service.path)
     # npm receives an argument vector and runs without a shell.
-    result = subprocess.run(  # nosec B603 B607
-        ["npm", "pack", "--json", "--pack-destination", str(temporary)],
+    result = run(
+        "npm",
+        "pack",
+        "--json",
+        "--pack-destination",
+        str(temporary),
         cwd=service.path,
-        check=True,
         capture_output=True,
-        text=True,
     )
-    import json
 
     package = temporary / json.loads(result.stdout)[0]["filename"]
     with tarfile.open(package, "r:gz") as archive:
@@ -187,9 +188,12 @@ def npm_package(service, stage, temporary):
 def main():
     output = ROOT / "artifacts"
     frontend = output / "frontend"
-    if frontend.exists():
-        shutil.rmtree(frontend)
-    shutil.copytree(ROOT / "frontend/dist", frontend)
+    with operation(
+        "Stage frontend artifacts", "From repo root: bash .github/ci/build.sh"
+    ):
+        if frontend.exists():
+            shutil.rmtree(frontend)
+        shutil.copytree(ROOT / "frontend/dist", frontend)
     for service in discover(ROOT):
         if service.kind != "lambdas":
             continue
@@ -201,11 +205,22 @@ def main():
                 service, stage, temporary
             )
             if service.path.name == "api":
-                add_custom_runtime(stage, temporary)
-            zip_tree(stage, output / f"{service.path.name}.zip")
-    shutil.copy2(
-        ROOT / "infra/openapi/openapi.json.tftpl", output / "openapi.json.tftpl"
-    )
+                with operation(
+                    "Package verified Python runtime",
+                    "From repo root: bash .github/ci/build.sh",
+                ):
+                    add_custom_runtime(stage, temporary)
+            with operation(
+                f"Archive Lambda {service.path.name}",
+                "From repo root: bash .github/ci/build.sh",
+            ):
+                zip_tree(stage, output / f"{service.path.name}.zip")
+    with operation(
+        "Stage OpenAPI template", "From repo root: bash .github/ci/build.sh"
+    ):
+        shutil.copy2(
+            ROOT / "infra/openapi/openapi.json.tftpl", output / "openapi.json.tftpl"
+        )
 
 
 def prepare():
@@ -215,10 +230,14 @@ def prepare():
     output.mkdir()
 
 
-if __name__ == "__main__":
+def entrypoint():
     if sys.argv[1:] == ["--prepare"]:
         prepare()
     elif not sys.argv[1:]:
         main()
     else:
         raise SystemExit("Usage: build.py [--prepare]")
+
+
+if __name__ == "__main__":
+    cli(entrypoint)

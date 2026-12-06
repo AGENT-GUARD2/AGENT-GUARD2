@@ -151,6 +151,7 @@ def test_mutation_ignores_only_reviewed_survivors(
             return SimpleNamespace(stdout=f"    {mutant}: {status}\n")
         if command[-2] == "show":
             assert command[-1] == mutant
+            print(diff, end="")
             return SimpleNamespace(stdout=diff)
         return None
 

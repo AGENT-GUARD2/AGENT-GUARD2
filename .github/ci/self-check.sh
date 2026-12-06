@@ -2,8 +2,22 @@
 set -euo pipefail
 
 helpers=$(cd "$(dirname "$0")" && pwd)
+if [[ ${1:-} != --fixtures ]]; then
+  source "$helpers/report.sh"
+  log=$(mktemp)
+  trap 'status=$?; rm -f "$log" || printf "::warning::Could not remove self-check log.\n" >&2; exit "$status"' EXIT
+  fixtures() {
+    local code=0
+    bash "$helpers/self-check.sh" --fixtures > "$log" 2>&1 || code=$?
+    if (( code != 0 )); then cat "$log"; fi
+    return "$code"
+  }
+  ci_run 'Check CI helper behavior' 'From repo root: bash .github/ci/self-check.sh' fixtures
+  exit
+fi
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+trap 'status=$?; rm -rf "$scratch" || printf "::warning::Could not remove self-check scratch directory.\n" >&2; exit "$status"' EXIT
+export GITHUB_STEP_SUMMARY="$scratch/summary"
 cd "$scratch"
 git init -q
 git config user.name CI
@@ -46,6 +60,12 @@ for result in failure cancelled skipped; do
     exit 1
   fi
 done
+
+touch .github/ci/report.sh
+git add .
+git commit -qm reporting
+bash "$helpers/checks.sh" changes HEAD^ HEAD |
+  jq -e 'all(.[]; .)' >/dev/null
 
 for result in failure cancelled skipped; do
   if jq --arg result "$result" '.backend.result = $result' <<< "$needs" |

@@ -51,7 +51,7 @@ Run `python3 scripts/services.py mutation` to reproduce the backend mutation rep
 
 ## Caching
 
-For the proposed deployment performance work and its validation plan, see [CI performance implementation plan](CI-PERFORMANCE-PLAN.md).
+For reporting overhead and workflow comparison criteria, see [Observability and performance validation](#observability-and-performance-validation).
 
 npm and uv download caches use stable workspace paths, keyed by runner architecture and lockfile. npm still performs a clean, lockfile-based install; uv installs the locked dependencies for each job. Trivy remains the required dependency vulnerability scan.
 
@@ -64,6 +64,38 @@ Terraform caches only provider packages, keyed by runner OS, architecture, and `
 The tf-summarize archive also uses a stable relative cache path. Its checksum is verified after every restore or download.
 
 GitHub caches are branch-scoped. The first run for a key is cold, and feature branches can reuse default-branch caches once that branch has populated them. Cache hits reduce downloads but do not skip installs, integrity checks, or tests.
+
+## Observability and performance validation
+
+Grouped Bash operations remain in their existing jobs and run blocks. `.github/ci/report.sh` adds native log groups, success/failure, whole-second durations, native exit codes, safe reproduction context and per-operation summary tables. Python packaging and service commands use the existing shared subprocess helper with monotonic timings; captured stdout and stderr are replayed once while returned stdout remains available for parsing. Ordinary command output streams directly. Reporting metadata uses stderr, so changed-path JSON on stdout remains machine-readable. The CI gate lists each job's expected and actual result.
+
+Source the helper and call `ci_run 'Operation name' 'Safe reproduction instructions' command arguments` directly under `set -euo pipefail`. For a pipeline, put it in a named shell function and pass that function to `ci_run`. Do not call the wrapper from `if`, `!`, `&&` or `||`: Bash disables strict failure handling in those contexts. Wrap leaf operations only, since GitHub log groups do not nest. Commands that change the parent shell's environment must stay in the parent shell. Avoid putting credentials in names, instructions or arguments printed by Python; deployment instructions never expand secrets or authorization headers. Raw Terraform plan JSON stays in the summarizer pipeline.
+
+Summaries append as operations finish, including failure paths, and an unavailable summary file produces a warning without replacing the command status. Local runs need no `GITHUB_STEP_SUMMARY`. Cleanup preserves the original exit status; cleanup failures warn. Forced termination cannot guarantee a final report or cleanup. CI helper tests isolate expected negative-test diagnostics and summaries, so a successful self-check does not emit fixture error annotations into the real run.
+
+No jobs, checkouts, third-party actions, dependency installations, artifact transfers or runtime network requests were added for observability. Runner selection, pinned tools, command order, job dependencies, parallelization, installation flags and cache paths/conditions are retained. The deployment build digest now includes the reporting helper, so changing it intentionally produces a new build key once. Provider and dependency cache keys remain unchanged. Mutation reporting continues across services and remains outside the required gate.
+
+### Baseline evidence
+
+These successful runs from December 5, 2026 are reference points, not controlled before/after samples:
+
+| Run | Representative timings | Cache evidence |
+| --- | --- | --- |
+| [PR CI 47551086687](https://github.com/AGENT-GUARD2/AGENT-GUARD2/actions/runs/47551086687), commit `77a5a44` | 495s elapsed; infra job 419s, including 12s setup, 160s packaging and 134s grouped Terraform checks | Classify individual cache outcomes from logs before comparing |
+| [Deploy dev 47551068038](https://github.com/AGENT-GUARD2/AGENT-GUARD2/actions/runs/47551068038), commit `77a5a44` | Plan job 538s: setup 14s, build 163s, plan step 180s, artifact upload 28s. Plan logs: initialization 22s, planning 111s, summarization 39s, bundle creation 2s, encryption 5s | npm, uv, provider and tf-summarize hits; deployment-build miss |
+| [Deploy dev 47552502827](https://github.com/AGENT-GUARD2/AGENT-GUARD2/actions/runs/47552502827), commit `c7359a5` | Plan job 542s; build 160s. Apply job 184s. The long interval between jobs includes an approval wait | Build ran; do not infer other cache outcomes from timings |
+
+On December 6, 2026, a local macOS ARM64 Bash 3.2.57 benchmark compared 100 direct no-ops against 100 `ci_run` calls, with summary writes enabled and logs directed to `/dev/null`. Across seven samples per variant, median times were 0.0031s and 0.2333s: about **2.30 ms added per operation**, or 0.230s per 100 operations. This measures helper overhead on this machine, not Linux runner, command execution or GitHub log-ingestion performance. Reproduce with Bash strict mode, a temporary `GITHUB_STEP_SUMMARY`, a 100-iteration loop and a monotonic timer around each fresh Bash process; the wrapped loop sources the helper once and runs `ci_run fixture context :` on each iteration.
+
+### Acceptance comparison
+
+Post-change GitHub measurements are pending authorized workflow executions. Do not treat the local benchmark or historical timing variation as proof of end-to-end equivalence.
+
+- Compare the same selected suites, runner pool/architecture, dependency inputs and deployment build inputs, allowing only the observability changes. Separate dependency/provider cold and warm caches from deployment-build hits, misses and forced builds. Do not invalidate production caches to obtain a sample.
+- Target at least three successful comparable samples per revision and cache condition. Use existing history and naturally occurring authorized runs first; report unavailable conditions and run-to-run spread rather than claiming statistical certainty.
+- Obtain step/job timestamps and cache outcomes with read-only `gh run view <id> --json jobs,createdAt,updatedAt,headSha` and `gh run view <id> --log`. Record runner setup/action download and initialization, checkout, dependency installation, actual commands, cache transfers, artifact upload/download, total elapsed time, and summed active runner time as a cost proxy. Where setup sub-phases are unavailable, label them combined or unknown.
+- Compare median active workflow time along its dependency path, excluding queue delays and human approval waits; report those delays separately. Include command-level timings and any unexplained slowdowns. Do not sum parallel jobs to represent elapsed time.
+- A repeatable median increase exceeding **both 5% and 5 seconds** blocks acceptance pending explicit approval. Document smaller differences too. No additional benchmarking jobs or telemetry dependencies are required. Dispatches, reruns, pushes, deployment approvals and AWS changes still require their existing explicit authorizations.
 
 ## Review and apply in the same run
 
@@ -101,6 +133,8 @@ Create an active branch ruleset for `main` and `develop`: require pull requests 
 ## Local validation
 
 Run `bash .github/ci/self-check.sh`, Actionlint 1.7.7, and `backend/lambdas/api/.venv/bin/python -m pytest scripts/tests` after CI changes. The self-check covers changed-path routing, failure propagation, production branch restrictions, missing approval gates, administrator bypass, encryption round trips, and wrong or missing keys. Run the component commands above when those components change. No CI dispatch, commit, push, or apply is implied by local validation.
+
+Observability validation on December 6, 2026 passed the Bash self-checks and syntax checks, 82 shared-script tests, Ruff lint/format checks, Bandit, Actionlint 1.7.7, Gitleaks 8.24.3, the complete deployment packaging build, and `python3 scripts/services.py check` including both Trivy scans. API coverage was 99.57% and mock coverage was 100%, above the unchanged 85% gate. The mutation report passed with 866 API mutations killed and three reviewed equivalent survivors, plus eight mock mutations killed; mutmut reused cached results and warned about changed dependency files, so this validates reporting without claiming a fresh full mutation campaign. Terraform failure/cleanup paths were exercised using mocked commands, with no AWS or infrastructure changes. No repository-wide Markdown checker is configured; documentation received whitespace and local-anchor checks.
 
 ## Shared runner role
 
