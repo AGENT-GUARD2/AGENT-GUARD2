@@ -67,6 +67,12 @@ git commit -qm reporting
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
   jq -e 'all(.[]; .)' >/dev/null
 
+touch .github/ci/known-issues.sh
+git add .
+git commit -qm known-issues
+bash "$helpers/checks.sh" changes HEAD^ HEAD |
+  jq -e '.backend and .infra and .workflow and (.frontend or .frontend_scan | not)' >/dev/null
+
 for result in failure cancelled skipped; do
   if jq --arg result "$result" '.backend.result = $result' <<< "$needs" |
     bash "$helpers/checks.sh" gate; then
