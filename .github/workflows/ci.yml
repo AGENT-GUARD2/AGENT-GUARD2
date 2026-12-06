@@ -75,7 +75,7 @@ jobs:
           ci_run 'Install frontend dependencies' 'cd frontend && npm ci --prefer-offline --no-audit' npm ci --prefer-offline --no-audit
           ci_run 'Lint frontend' 'cd frontend && npm run lint' npm run lint
           ci_run 'Check frontend formatting' 'cd frontend && npm run format:check' npm run format:check
-          ci_run 'Test frontend' 'cd frontend && npm exec --no -- vitest run' npm exec --no -- vitest run
+          ci_test 'Frontend tests' 'cd frontend && npm exec --no -- vitest run' npm exec --no -- vitest run --reporter=default --reporter=junit --outputFile
           ci_run 'Typecheck frontend' 'cd frontend && npm run typecheck' npm run typecheck
           ci_run 'Build frontend' 'cd frontend && npm run build' npm run build
         working-directory: frontend
@@ -109,7 +109,7 @@ jobs:
         working-directory: backend/lambdas/api
         run: |
           source "$GITHUB_WORKSPACE/.github/ci/report.sh"
-          ci_run 'Test shared scripts' 'cd backend/lambdas/api && uv run --locked pytest ../../../scripts/tests' uv run --locked pytest ../../../scripts/tests
+          ci_test 'Shared script tests' 'cd backend/lambdas/api && uv run --locked pytest ../../../scripts/tests' uv run --locked pytest ../../../scripts/tests --junitxml
           ci_run 'Lint shared scripts' 'cd backend/lambdas/api && uv run --locked ruff check ../../../scripts' uv run --locked ruff check ../../../scripts
           ci_run 'Check shared-script formatting' 'cd backend/lambdas/api && uv run --locked ruff format --check ../../../scripts' uv run --locked ruff format --check ../../../scripts
           ci_run 'Security-check shared scripts' 'cd backend/lambdas/api && uv run --locked bandit -r ../../../scripts -x ../../../scripts/tests' uv run --locked bandit -r ../../../scripts -x ../../../scripts/tests
@@ -197,7 +197,7 @@ jobs:
           ci_run 'Lint Terraform' 'cd infra && tflint' tflint
           ci_run 'Initialize Terraform checks' 'cd infra && terraform init -backend=false -input=false -lockfile=readonly' terraform init -backend=false -input=false -lockfile=readonly
           ci_run 'Validate Terraform' 'cd infra && terraform validate' terraform validate
-          ci_run 'Test Terraform' 'cd infra && terraform test' terraform test
+          ci_test 'Terraform tests' 'cd infra && terraform test' terraform test -junit-xml
         working-directory: infra
 
   infra_scan:

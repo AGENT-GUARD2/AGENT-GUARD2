@@ -8,6 +8,10 @@ import subprocess  # nosec B404
 import sys
 import tempfile
 import time
+
+# Reports are decoded as UTF-8 and DTD/entity declarations are rejected before parsing.
+import xml.etree.ElementTree as ET  # nosec B405
+from collections import Counter
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -124,6 +128,49 @@ def summary(markdown):
             )
 
 
+def test_summary(name, report):
+    if not os.environ.get("GITHUB_STEP_SUMMARY"):
+        return
+    try:
+        document = Path(report).read_text(encoding="utf-8-sig")
+        if "<!DOCTYPE" in document or "<!ENTITY" in document:
+            raise ValueError(
+                "DTD/entity declarations are not permitted in test reports"
+            )
+        root = ET.fromstring(document)  # nosec B314
+    except (OSError, ValueError, ET.ParseError):
+        print(
+            "::warning::Could not read test results. See the test log.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return
+    counts = Counter()
+    for case in root.iter("testcase"):
+        result = next(
+            (
+                label
+                for tag, label in (
+                    ("failure", "failed"),
+                    ("error", "errored"),
+                    ("skipped", "skipped"),
+                )
+                if case.find(tag) is not None
+            ),
+            "passed",
+        )
+        counts[result] += 1
+    results = (
+        " · ".join(
+            f"{counts[label]} {label}"
+            for label in ("passed", "failed", "errored", "skipped")
+            if counts[label]
+        )
+        or "No tests executed."
+    )
+    summary(f"### {name}\n\n{results}\n\n")
+
+
 @contextmanager
 def operation(name, reproduce):
     started = time.monotonic()
@@ -158,16 +205,6 @@ def operation(name, reproduce):
             f"{annotation(name)}: {status} (exit {code}, {elapsed:.3f}s)\n::endgroup::",
             file=sys.stderr,
             flush=True,
-        )
-        cell = (
-            name.replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace("|", "&#124;")
-            .replace("\n", " ")
-            .replace("\r", " ")
-        )
-        summary(
-            f"\n| Operation | Status | Exit code | Duration |\n| --- | --- | --- | --- |\n| {cell} | {status} | {code} | {elapsed:.3f}s |\n\n"
         )
 
 
@@ -217,7 +254,23 @@ def validate(service):
             ("pytest", "--cov=src", "--cov-fail-under=85"),
             ("python", "-m", "compileall", "-q", "src"),
         ):
-            run("uv", "run", "--locked", *command, cwd=path)
+            if command[0] == "pytest":
+                with tempfile.TemporaryDirectory() as temp:
+                    report = Path(temp) / "results.xml"
+                    try:
+                        run(
+                            "uv",
+                            "run",
+                            "--locked",
+                            *command,
+                            "--junitxml",
+                            str(report),
+                            cwd=path,
+                        )
+                    finally:
+                        test_summary(f"{path.name} tests", report)
+            else:
+                run("uv", "run", "--locked", *command, cwd=path)
     run(
         "docker",
         "run",
@@ -266,7 +319,7 @@ def mutation(service):
     equivalents = (
         EQUIVALENT_API_MUTATIONS if path == ROOT / "backend/lambdas/api" else {}
     )
-    unexpected = False
+    unexpected = equivalent = 0
     for line in results.splitlines():
         name, _, status = line.strip().partition(": ")
         diff = run(*mutmut, "show", name, cwd=path, capture_output=True).stdout
@@ -277,9 +330,18 @@ def mutation(service):
             if row.startswith(("-", "+")) and not row.startswith(("--- ", "+++ "))
         )
         if expected and changes == expected[:2]:
+            equivalent += 1
             print(f"Ignored equivalent mutation {name}. {expected[2]}", flush=True)
         else:
-            unexpected = True
+            unexpected += 1
+    result = (
+        f"{unexpected} unexpected mutation results"
+        if unexpected
+        else "No unexpected mutation results."
+    )
+    if equivalent:
+        result += f" {equivalent} reviewed equivalent survivors."
+    summary(f"### {path.name} mutation tests\n\n{result}\n\n")
     if unexpected:
         raise RuntimeError(f"Mutation survivors in {path}")
 
@@ -298,8 +360,13 @@ def mutation_report(services):
 
 def main():
     operation = sys.argv[1]
+    if operation == "test-summary" and len(sys.argv) == 4:
+        test_summary(sys.argv[2], sys.argv[3])
+        return
     if operation not in {"check", "mutation"}:
-        raise SystemExit("Usage: services.py {check|mutation}")
+        raise SystemExit(
+            "Usage: services.py {check|mutation} or test-summary <name> <junit-report>"
+        )
     items = discover()
     if operation == "mutation":
         mutation_report(items)

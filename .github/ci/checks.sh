@@ -47,10 +47,8 @@ gate() {
         elif $expected[$job] then "success" else "skipped" end
       else "absent" end), ($jobs[$job].result // "missing")] | @tsv
   ')
-  ci_summary $'\n| Job | Expected | Actual |\n| --- | --- | --- |'
   while IFS=$'\t' read -r job expected actual; do
     printf '%s: expected %s, actual %s\n' "$(ci_escape "$job")" "$expected" "$(ci_escape "$actual")" >&2
-    ci_summary "| $(ci_cell "$job") | $expected | $(ci_cell "$actual") |"
     if [[ "$expected" == absent || "$expected" != "$actual" ]]; then
       printf '::error::CI gate: %s expected %s, actual %s. Inspect that job in this run.\n' \
         "$(ci_escape "$job")" "$(ci_escape "$expected")" "$(ci_escape "$actual")" >&2

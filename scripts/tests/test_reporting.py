@@ -37,7 +37,7 @@ def bash(body, tmp_path, summary=True):
 
 
 @pytest.mark.parametrize("code", [0, 7, 42])
-def test_bash_diagnostics_status_summary_and_cleanup(tmp_path, code):
+def test_bash_diagnostics_and_cleanup_stay_in_logs(tmp_path, code):
     result = bash(
         f"""trap 'saved=$?; touch cleaned; exit "$saved"' EXIT
 ci_run fixture 'Run fixture locally' bash -c 'echo original-out; echo original-err >&2; exit {code}'
@@ -53,10 +53,7 @@ touch reached
     assert f"exit {code}" in result.stderr
     assert (tmp_path / "cleaned").exists()
     assert (tmp_path / "reached").exists() == (code == 0)
-    assert (
-        f"| fixture | {'failure' if code else 'success'} | {code} |"
-        in (tmp_path / "summary.md").read_text()
-    )
+    assert not (tmp_path / "summary.md").exists()
 
 
 def test_pipeline_and_compound_failures_stop_at_original_error(tmp_path):
@@ -79,11 +76,11 @@ def test_reporting_does_not_corrupt_machine_stdout(tmp_path):
 
 
 @pytest.mark.parametrize("code", [0, 42])
-def test_bash_summary_failure_never_changes_status(tmp_path, monkeypatch, code):
+def test_bash_operations_ignore_summary_configuration(tmp_path, monkeypatch, code):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "missing/summary"))
     result = bash(f"ci_run fixture context bash -c 'exit {code}'", tmp_path)
     assert result.returncode == code
-    assert "::warning::" in result.stderr
+    assert "::warning::" not in result.stderr
     result = bash(
         f"ci_run fixture context bash -c 'exit {code}'", tmp_path, summary=False
     )
@@ -91,13 +88,11 @@ def test_bash_summary_failure_never_changes_status(tmp_path, monkeypatch, code):
     assert "::warning::" not in result.stderr
 
 
-def test_annotation_and_markdown_escaping(tmp_path):
+def test_annotation_escaping_does_not_create_summary(tmp_path):
     result = bash("ci_run $'name|<tag>%\\n::error::injected' context true", tmp_path)
     assert result.returncode == 0
     assert "::group::name|<tag>%25%0A::error::injected" in result.stderr
-    assert (
-        "name&#124;&lt;tag>% ::error::injected" in (tmp_path / "summary.md").read_text()
-    )
+    assert not (tmp_path / "summary.md").exists()
 
 
 @pytest.mark.parametrize("capture", [False, True])
@@ -115,7 +110,7 @@ def test_python_original_output_and_failure_code(tmp_path, capfd, capture):
     assert output.err.count("original-err\n") == 1
     assert "exit 42" in output.err
     assert output.err.count("::group::") == output.err.count("::endgroup::") == 1
-    assert "| failure | 42 |" in (tmp_path / "summary.md").read_text()
+    assert not (tmp_path / "summary.md").exists()
 
 
 def test_python_capture_preserves_data_and_stderr(tmp_path, capfd):
@@ -129,7 +124,7 @@ def test_python_capture_preserves_data_and_stderr(tmp_path, capfd):
     output = capfd.readouterr()
     assert output.out == "data\n"
     assert output.err.count("diagnostic\n") == 1
-    assert "| success | 0 |" in (tmp_path / "summary.md").read_text()
+    assert not (tmp_path / "summary.md").exists()
 
 
 @pytest.mark.parametrize("code,expected", [(7, 7), (42, 42), (-15, 143)])
@@ -143,7 +138,7 @@ def test_python_cli_preserves_subprocess_status(code, expected):
 
 
 @pytest.mark.parametrize("code", [0, 7])
-def test_python_summary_failure_does_not_replace_result(
+def test_python_operations_ignore_summary_configuration(
     tmp_path, monkeypatch, capfd, code
 ):
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "missing/summary"))
@@ -153,7 +148,7 @@ def test_python_summary_failure_does_not_replace_result(
         assert caught.value.returncode == code
     else:
         assert services.run(sys.executable, "-c", "pass").returncode == 0
-    assert "::warning::" in capfd.readouterr().err
+    assert "::warning::" not in capfd.readouterr().err
 
 
 def test_npm_pack_failure_uses_shared_diagnostics(tmp_path, monkeypatch, capfd):
@@ -266,9 +261,11 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
     assert result.returncode == code
     assert not list(tmp_path.glob("tmp.*"))
     assert "raw-plan-json-fixture" not in result.stdout + result.stderr
-    report = (tmp_path / "summary.md").read_text()
+    report_file = tmp_path / "summary.md"
+    report = report_file.read_text() if report_file.exists() else ""
     assert ("Reviewed plan table" in report) == (stage == "pack")
-    assert f"| failure | {code} |" in report
+    assert "Operation | Status" not in report
+    assert "Exit code" not in report
 
 
 @pytest.mark.parametrize(
@@ -300,7 +297,7 @@ def test_gate_explains_mismatched_jobs(tmp_path, change):
     assert result.returncode == 1
     assert f"actual {change if change != 'extra' else 'success'}" in result.stderr
     assert "::error::CI gate:" in result.stderr
-    assert "| Expected | Actual |" in (tmp_path / "summary.md").read_text()
+    assert not (tmp_path / "summary.md").exists()
 
 
 def test_python_interruption_is_not_reported_as_success(tmp_path, capfd):
@@ -310,7 +307,7 @@ def test_python_interruption_is_not_reported_as_success(tmp_path, capfd):
     ):
         raise KeyboardInterrupt
     assert "exit 130" in capfd.readouterr().err
-    assert "| failure | 130 |" in (tmp_path / "summary.md").read_text()
+    assert not (tmp_path / "summary.md").exists()
 
 
 @pytest.mark.parametrize(
@@ -333,7 +330,8 @@ def test_gate_reports_unavailable_routing(tmp_path, route):
         f"route: expected success, actual {route['result'] if route else 'missing'}"
         in result.stderr
     )
-    assert "unknown (routing unavailable)" in (tmp_path / "summary.md").read_text()
+    assert "unknown (routing unavailable)" in result.stderr
+    assert not (tmp_path / "summary.md").exists()
 
 
 def test_deployment_http_failure_retains_code_without_logging_token(
@@ -358,10 +356,8 @@ def test_deployment_http_failure_retains_code_without_logging_token(
     assert result.returncode == 22
     assert "original-http-error" in result.stderr
     assert "exit 22" in result.stderr
-    assert (
-        "fixture-private-marker"
-        not in result.stderr + result.stdout + (tmp_path / "summary.md").read_text()
-    )
+    assert "fixture-private-marker" not in result.stderr + result.stdout
+    assert not (tmp_path / "summary.md").exists()
 
 
 @pytest.mark.parametrize(
@@ -436,3 +432,84 @@ if (( $# == 0 )); then cat >/dev/null; echo fixture-backend; else echo original-
     assert "original-checksum-error" in result.stderr
     assert "Read encrypted bundle checksum failed (exit 42)" in result.stderr
     assert "::group::Verify encrypted bundle checksum" not in result.stderr
+
+
+@pytest.mark.parametrize("code", [0, 42])
+@pytest.mark.parametrize("writable", [True, False])
+def test_test_result_summary_preserves_command_status(
+    tmp_path, monkeypatch, code, writable
+):
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    if not writable:
+        monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "missing/summary"))
+    case = "<testcase><failure/></testcase>" if code else "<testcase/>"
+    document = f"<testsuite>{case}</testsuite>"
+    result = bash(
+        f"""ci_test 'Suite tests' context bash -c 'printf "%s" "$1" > "$3"; echo original-out; echo original-err >&2; exit "$2"' fixture '{document}' {code}""",
+        tmp_path,
+    )
+    assert result.returncode == code
+    assert result.stdout == "original-out\n"
+    assert "original-err" in result.stderr
+    assert not list(tmp_path.glob("tmp.*"))
+    if writable:
+        assert (
+            tmp_path / "summary.md"
+        ).read_text() == f"### Suite tests\n\n1 {'failed' if code else 'passed'}\n\n"
+    else:
+        assert "::warning::Could not append" in result.stderr
+
+
+def test_native_junit_summary_counts_nested_suites(tmp_path):
+    report = tmp_path / "tests.xml"
+    report.write_text("""<testsuites><testsuite>
+      <testcase/><testcase><failure/></testcase>
+      <testsuite><testcase><error/></testcase><testcase><skipped/></testcase><testcase/></testsuite>
+    </testsuite></testsuites>""")
+    services.test_summary("Backend tests", report)
+    assert (
+        (tmp_path / "summary.md").read_text()
+        == "### Backend tests\n\n2 passed · 1 failed · 1 errored · 1 skipped\n\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        None,
+        "invalid xml",
+        '<!DOCTYPE testsuite [<!ENTITY x "unexpected">]><testsuite>&x;</testsuite>',
+    ],
+)
+def test_missing_invalid_or_dtd_report_only_warns_in_logs(tmp_path, capfd, document):
+    report = tmp_path / "tests.xml"
+    if document is not None:
+        report.write_text(document)
+    services.test_summary("Tests", report)
+    assert "::warning::Could not read test results" in capfd.readouterr().err
+    assert not (tmp_path / "summary.md").exists()
+
+
+def test_empty_test_report_is_clear(tmp_path):
+    report = tmp_path / "tests.xml"
+    report.write_text("<testsuites/>")
+    services.test_summary("Tests", report)
+    assert (
+        tmp_path / "summary.md"
+    ).read_text() == "### Tests\n\nNo tests executed.\n\n"
+
+
+def test_backend_pytest_summary_is_written_after_failure(tmp_path, monkeypatch):
+    service = services.Service(tmp_path / "api", "lambdas", "python", False)
+
+    def run(*command, **kwargs):
+        if "pytest" in command:
+            report = Path(command[command.index("--junitxml") + 1])
+            report.write_text("<testsuite><testcase><failure/></testcase></testsuite>")
+            raise subprocess.CalledProcessError(42, command)
+
+    monkeypatch.setattr(services, "run", run)
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        services.validate(service)
+    assert caught.value.returncode == 42
+    assert (tmp_path / "summary.md").read_text() == "### api tests\n\n1 failed\n\n"

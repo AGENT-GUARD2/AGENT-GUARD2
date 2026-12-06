@@ -15,16 +15,6 @@ ci_summary() {
   fi
 }
 
-ci_cell() {
-  local value=$1
-  value=${value//'&'/'&amp;'}
-  value=${value//'<'/'&lt;'}
-  value=${value//'|'/'&#124;'}
-  value=${value//$'\r'/' '}
-  value=${value//$'\n'/' '}
-  printf '%s' "$value"
-}
-
 ci_finish() {
   local code=$1 elapsed=$((SECONDS - ci_started)) status=success
   (( code == 0 )) || status=failure
@@ -32,11 +22,6 @@ ci_finish() {
   if (( code != 0 )); then
     printf '::error::%s failed (exit %s). %s\n' "$(ci_escape "$ci_name")" "$code" "$(ci_escape "$ci_reproduce")" >&2 || :
   fi
-  ci_summary "
-| Operation | Status | Exit code | Duration |
-| --- | --- | --- | --- |
-| $(ci_cell "$ci_name") | $status | $code | ${elapsed}s |
-"
   exit "$code"
 }
 
@@ -48,4 +33,15 @@ ci_run() (
   trap 'ci_finish "$?"' EXIT
   printf '::group::%s\nReproduce/context: %s\n' "$(ci_escape "$ci_name")" "$(ci_escape "$ci_reproduce")" >&2 || :
   "$@"
+)
+
+# The command's final option must accept the path of its native JUnit report.
+ci_test() (
+  set -euo pipefail
+  ci_test_name=$1 ci_test_reproduce=$2
+  shift 2
+  ci_test_publisher="${BASH_SOURCE[0]%/*}/../../scripts/services.py"
+  ci_test_report=$(mktemp)
+  trap 'ci_test_code=$?; python3 "$ci_test_publisher" test-summary "$ci_test_name" "$ci_test_report" || printf "::warning::Could not publish test results. See the test log.\n" >&2; rm -f "$ci_test_report" || printf "::warning::Could not remove test report.\n" >&2; exit "$ci_test_code"' EXIT
+  ci_run "$ci_test_name" "$ci_test_reproduce" "$@" "$ci_test_report"
 )

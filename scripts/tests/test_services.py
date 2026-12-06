@@ -137,7 +137,7 @@ def test_agentcore_build_and_scan(tmp_path, monkeypatch):
     ],
 )
 def test_mutation_ignores_only_reviewed_survivors(
-    monkeypatch, capsys, mutant, status, new_value, service_path, ignored
+    tmp_path, monkeypatch, capsys, mutant, status, new_value, service_path, ignored
 ):
     path = services.ROOT / "backend/lambdas" / service_path
     service = services.Service(path, "lambdas", "python", False)
@@ -164,6 +164,9 @@ def test_mutation_ignores_only_reviewed_survivors(
     output = capsys.readouterr().out
     assert diff in output
     assert ("Ignored equivalent mutation" in output) == ignored
+    report = (tmp_path / "summary.md").read_text()
+    assert ("No unexpected mutation results." in report) == ignored
+    assert ("1 reviewed equivalent survivors." in report) == ignored
 
 
 def test_mutation_report_runs_remaining_services_after_failure(tmp_path, monkeypatch):
