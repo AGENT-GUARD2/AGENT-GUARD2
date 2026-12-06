@@ -113,9 +113,6 @@ jobs:
           ci_run 'Lint shared scripts' 'cd backend/lambdas/api && uv run --locked ruff check ../../../scripts' uv run --locked ruff check ../../../scripts
           ci_run 'Check shared-script formatting' 'cd backend/lambdas/api && uv run --locked ruff format --check ../../../scripts' uv run --locked ruff format --check ../../../scripts
           ci_run 'Security-check shared scripts' 'cd backend/lambdas/api && uv run --locked bandit -r ../../../scripts -x ../../../scripts/tests' uv run --locked bandit -r ../../../scripts -x ../../../scripts/tests
-          if [[ ${GITHUB_HEAD_REF:-} == fix/ci-output ]]; then
-            bash "$GITHUB_WORKSPACE/.github/ci/known-issues.sh" bandit
-          fi
 
   mutation:
     name: Backend mutation report
@@ -137,11 +134,7 @@ jobs:
           path: .ci-cache/uv
           key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('backend/**/uv.lock') }}
       - name: Run mutation tests for Python services
-        run: |
-          python3 scripts/services.py mutation
-          if [[ ${GITHUB_HEAD_REF:-} == fix/ci-output ]]; then
-            bash .github/ci/known-issues.sh mutation
-          fi
+        run: python3 scripts/services.py mutation
 
   frontend_scan:
     needs: route
@@ -205,9 +198,6 @@ jobs:
           ci_run 'Initialize Terraform checks' 'cd infra && terraform init -backend=false -input=false -lockfile=readonly' terraform init -backend=false -input=false -lockfile=readonly
           ci_run 'Validate Terraform' 'cd infra && terraform validate' terraform validate
           ci_run 'Test Terraform' 'cd infra && terraform test' terraform test
-          if [[ ${GITHUB_HEAD_REF:-} == fix/ci-output ]]; then
-            bash "$GITHUB_WORKSPACE/.github/ci/known-issues.sh" terraform
-          fi
         working-directory: infra
 
   infra_scan:

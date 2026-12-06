@@ -11,7 +11,6 @@ changes() (
   while IFS= read -r -d '' path; do
     case "$path" in
       .github/ci/report.sh) frontend=true; frontend_scan=true; backend=true; infra=true; workflow=true ;;
-      .github/ci/known-issues.sh) backend=true; infra=true; workflow=true ;;
       .github/ci/build.sh) backend=true; infra=true; workflow=true ;;
       .github/ci/trivy.sh) frontend_scan=true; backend=true; workflow=true ;;
       .github/workflows/terraform.yml) backend=true; infra=true; workflow=true ;;
