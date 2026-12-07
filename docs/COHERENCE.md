@@ -17,13 +17,13 @@ python3 -m venv .venv
 ```
 
 Sous Windows, utiliser `.venv\Scripts\python` et `.venv\Scripts\coherence`.
-Depuis AGENT-GUARD2, remplacer `<outil>` par le chemin du clone :
+Les fichiers de l’outil sont regroupés dans `docs/coherence/`. Depuis la racine AGENT-GUARD2, remplacer `<outil>` par le chemin du clone :
 
 ```sh
-<outil>/.venv/bin/coherence start
-<outil>/.venv/bin/coherence check
-<outil>/.venv/bin/coherence impact EXG-002
-<outil>/.venv/bin/coherence report
+<outil>/.venv/bin/coherence start --root docs/coherence
+<outil>/.venv/bin/coherence check --root docs/coherence
+<outil>/.venv/bin/coherence impact EXG-002 --root docs/coherence
+<outil>/.venv/bin/coherence report --root docs/coherence
 ```
 
 `check`, `start` et `impact` sont locaux et sans IA ; `report` écrit un rapport
@@ -34,7 +34,7 @@ il exige une destination vide et son modèle contient des fichiers déjà prése
 
 ## Maintenir l'index
 
-`docs/SPEC.md` et le cahier des charges restent les sources de référence. Les
+`docs/SPEC.md` détaille les scénarios. Pour le périmètre du premier jalon, suivre les [choix techniques de la PR 21](https://github.com/AGENT-GUARD2/AGENT-GUARD2/blob/1137699d9b3224838398c3caf8a0fab7be30678c/docs/CHOIX_TECHNIQUES.md). Le [cahier des charges](Cahier%20des%20charges%20-%20Agent%20guard%20equipe%202.md) précise les exigences et les critères de recette du premier jalon. Les
 entrées `EXG` regroupent les références d'origine `EF` afin de respecter le
 format à trois chiffres de l'outil ; elles ne prétendent pas être une conversion
 exhaustive des exigences. Les critères `CRT` pointent vers les scénarios détaillés
@@ -42,10 +42,9 @@ et les composants `CPT` décrivent l'architecture cible. Aucun statut n'est
 validé automatiquement. Compléter l'index à mesure que le projet progresse et
 vérifier sa cohérence avec les documents de référence.
 
-Ajouter dans `preuves/index.yml` uniquement des preuves réellement disponibles,
+Ajouter dans `docs/coherence/preuves/index.yml` uniquement des preuves réellement disponibles,
 liées aux exigences correspondantes et accompagnées de leurs limites. Les preuves de la fondation web sont partielles et ne valident pas les contrôles
-agent. Les avertissements sur les exigences encore sans preuve sont attendus
-à ce stade et ne doivent pas être supprimés sans preuve réelle. Confirmer avec l'établissement le campus,
+agent. La preuve de conception PRV-003 ne remplace pas les résultats des essais. Confirmer avec l'établissement le campus,
 le calendrier et la grille pédagogique avant de les renseigner.
 
 ## Utiliser Bedrock pour les commandes IA
@@ -53,24 +52,20 @@ le calendrier et la grille pédagogique avant de les renseigner.
 Le lanceur du dépôt utilise l'API Responses compatible OpenAI de Bedrock avec le
 client existant de l'outil. Il ne modifie pas le code du dépôt externe. Activer
 l'environnement virtuel de l'outil pour que `coherence` soit dans le PATH, puis
-configurer la région, un modèle compatible et une clé API Bedrock dans le terminal :
+configurer la région et une clé API Bedrock dans le terminal :
 
 ```sh
 source <outil>/.venv/bin/activate
 export AWS_REGION=eu-west-3
-export BEDROCK_MODEL_ID='<profil-ou-modele-compatible>'
 # Fournir AWS_BEARER_TOKEN_BEDROCK par un moyen sécurisé, sans l'écrire dans Git.
-scripts/coherence-bedrock.sh ask "Quelles preuves restent à indexer ?"
-scripts/coherence-bedrock.sh propose "Examiner la traçabilité des exigences"
-scripts/coherence-bedrock.sh audit
+scripts/coherence-bedrock.sh ask "Quelles preuves restent à indexer ?" --root docs/coherence
+scripts/coherence-bedrock.sh propose "Examiner la traçabilité des exigences" --root docs/coherence
+scripts/coherence-bedrock.sh audit --root docs/coherence
 ```
 
 La clé doit être une [clé API Bedrock](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html),
 pas une clé OpenAI ; les identifiants AWS CLI seuls ne suffisent pas à ce client.
-Choisir un modèle ou profil accessible dans la région et compatible avec l'API
-Responses ainsi qu'avec les sorties JSON Schema strictes utilisées par l'outil.
-Vérifier les régions de traitement du profil choisi : un profil global peut
-traiter des données hors de la région demandée. Le lanceur impose l'endpoint
+Le lanceur impose le profil `global.amazon.ergo-1.0` pour les commandes IA et refuse `--model`. Ce profil global peut traiter des données hors de la région demandée ; vérifier que cela est autorisé avant utilisation. Le lanceur impose l'endpoint
 `bedrock-runtime` et n'utilise pas une éventuelle clé OpenAI existante. Les
 permissions Bedrock nécessaires et la disponibilité du modèle doivent être
 vérifiées dans le compte autorisé. L'appel réel peut engendrer des coûts.
@@ -85,12 +80,12 @@ revue humaine des propositions.
 ## État du projet
 
 Voir [l'état des réalisations et les travaux ouverts](ETAT-PROJET.md). Les
-écarts structurés dans `ecarts/index.yml` relient les travaux non terminés aux
+écarts structurés dans `docs/coherence/ecarts/index.yml` relient les travaux non terminés aux
 exigences, critères et preuves partielles.
 
 ## IA et confidentialité
 
-L'assistance et l'évaluation IA sont désactivées dans `confidentialite.yml`.
+L'assistance et l'évaluation IA sont désactivées dans `docs/coherence/confidentialite.yml`.
 Avant de les activer, l'équipe doit confirmer les autorisations applicables,
 définir une liste minimale de fichiers autorisés et de chemins modifiables, et
 choisir un modèle et un fournisseur autorisés. Ne jamais placer de clé API dans

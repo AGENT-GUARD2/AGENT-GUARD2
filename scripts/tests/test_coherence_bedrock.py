@@ -27,7 +27,6 @@ def launcher(tmp_path):
     env.update(
         PATH=f"{tmp_path}:{env['PATH']}",
         AWS_REGION="eu-west-3",
-        BEDROCK_MODEL_ID="test.model",
         AWS_BEARER_TOKEN_BEDROCK="test-bedrock-key",
         OPENAI_BASE_URL="https://example.invalid",
         OPENAI_API_KEY="wrong-key",
@@ -50,7 +49,7 @@ def test_routes_commands_to_bedrock(launcher):
     )
     assert json.loads(result.stdout) == {
         "url": "https://bedrock-runtime.eu-west-3.amazonaws.com/openai/v1",
-        "model": "test.model",
+        "model": "global.amazon.ergo-1.0",
         "key_matches": True,
         "org": None,
         "project": None,
@@ -59,7 +58,7 @@ def test_routes_commands_to_bedrock(launcher):
 
 
 @pytest.mark.parametrize(
-    "name", ["AWS_REGION", "BEDROCK_MODEL_ID", "AWS_BEARER_TOKEN_BEDROCK"]
+    "name", ["AWS_REGION", "AWS_BEARER_TOKEN_BEDROCK"]
 )
 def test_missing_configuration_fails_closed(launcher, name):
     del launcher[name]
@@ -74,6 +73,18 @@ def test_invalid_region_fails_closed(launcher):
     launcher["AWS_REGION"] = "eu-west-3.example.com"
     result = subprocess.run(
         [str(SCRIPT), "ask", "question"], env=launcher, capture_output=True, check=False
+    )
+    assert result.returncode != 0
+    assert not result.stdout
+
+
+@pytest.mark.parametrize("option", ["--model", "--model=other.model"])
+def test_model_override_is_rejected(launcher, option):
+    result = subprocess.run(
+        [str(SCRIPT), "ask", "question", option],
+        env=launcher,
+        capture_output=True,
+        check=False,
     )
     assert result.returncode != 0
     assert not result.stdout

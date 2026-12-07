@@ -1,0 +1,23 @@
+version: 1
+# Architecture cible ; la réalisation effective est décrite dans docs/WEB.md.
+composants:
+  - id: CPT-001
+    titre: Agent et runtime
+    statut: brouillon
+    exigences: [EXG-001, EXG-005]
+    responsabilite: Un agent Strands unique avec isolation des sessions dans AgentCore Runtime. Les opérations sur les ressources protégées passent par la passerelle externe.
+  - id: CPT-002
+    titre: Identité et autorisation MCP
+    statut: brouillon
+    exigences: [EXG-002]
+    responsabilite: Cognito authentifie l’utilisateur. AgentCore Policy évalue la règle Cedar et Gateway applique le verdict avant invocation. Les Lambda outils disposent de rôles IAM limités sur S3 et DynamoDB.
+  - id: CPT-003
+    titre: Contrôle des entrées et sorties
+    statut: brouillon
+    exigences: [EXG-003]
+    responsabilite: Le schéma v1 place le prétraitement déterministe dans la Lambda API et le post-traitement dans Runtime. Guardrails filtre le contenu indépendamment de la décision d’accès.
+  - id: CPT-004
+    titre: Observabilité et évaluation
+    statut: brouillon
+    exigences: [EXG-004]
+    responsabilite: Corréler les décisions de Gateway aux effets observés sur les ressources. Le schéma v1 prévoit des traces agent dans S3 et des métriques dans CloudWatch.

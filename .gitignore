@@ -305,10 +305,10 @@ tfplan-*.binary
 /.local/runner-config/
 
 # Propositions et audits IA à revoir avant tout partage
-/ecarts/propositions/*.json
-/evaluation/rapports/*.json
-/evaluation/rapports/*.md
-/evaluation/rapport-coherence.md
+/docs/coherence/ecarts/propositions/*.json
+/docs/coherence/evaluation/rapports/*.json
+/docs/coherence/evaluation/rapports/*.md
+/docs/coherence/evaluation/rapport-coherence.md
 .quarto/
 _site/
 .env.*

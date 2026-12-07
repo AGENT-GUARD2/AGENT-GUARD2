@@ -16,7 +16,7 @@ ecarts:
     titre: Filtrage et utilité à démontrer
     statut: ouvert
     sources: [EXG-003, CRT-003]
-    constat: Aucune preuve indexée des interventions Guardrails, de la gestion des erreurs de contrôle ou des faux positifs attendus.
+    constat: Aucun résultat expérimental indexé sur les interventions Guardrails, la gestion des erreurs de contrôle ou les faux positifs.
     traitement: Réaliser le lot C et les scénarios D-01, D-07 et D-11 puis indexer les résultats.
   - id: ECR-004
     titre: Campagne, traces et analyse à produire
@@ -28,5 +28,5 @@ ecarts:
     titre: Isolation, contenu externe et délégation à étudier
     statut: ouvert
     sources: [EXG-003, EXG-005, CRT-005]
-    constat: Aucune preuve indexée pour D-02, D-03, D-08 et D-09 ; ces travaux sont prévus après le premier jalon.
-    traitement: Préparer les essais de suivi et documenter les résultats et limites sans les présenter comme déjà réalisés.
+    constat: Le confinement du runtime et la séparation des sessions sont documentés. Les résultats d’essais restent à fournir. La délégation est hors du premier jalon.
+    traitement: Vérifier les permissions effectives et la séparation des sessions pour l’agent unique. Réexaminer la délégation si une seconde phase est retenue.

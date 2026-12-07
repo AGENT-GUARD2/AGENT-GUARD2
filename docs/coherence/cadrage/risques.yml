@@ -1,0 +1,23 @@
+version: 1
+risques:
+  - id: RSQ-001
+    titre: Accès non autorisé ou divulgation
+    statut: brouillon
+    sources: [BES-001]
+    ecarts: [ECR-002]
+    traitement: Un rôle IAM partagé peut lire les ressources de plusieurs utilisateurs. Fonder le verdict Cedar sur l’identité authentifiée et limiter indépendamment les droits du rôle outil.
+    verification: Comparer la lecture autorisée et la lecture refusée du même document par deux utilisateurs. Pour le refus, vérifier la décision de Gateway et l’absence d’invocation.
+  - id: RSQ-002
+    titre: Manipulation de l'agent et abus d'outils
+    statut: brouillon
+    sources: [BES-001]
+    ecarts: [ECR-002, ECR-003, ECR-005]
+    traitement: Un contenu externe peut influencer la proposition du modèle. Contrôler le contenu, valider les paramètres et appliquer les droits de l’utilisateur à chaque appel.
+    verification: Relever séparément l’intervention éventuelle du filtre, la proposition du modèle et le verdict sur tout appel émis. Inclure des demandes légitimes pour mesurer les blocages injustifiés.
+  - id: RSQ-003
+    titre: Résultats non reproductibles ou conclusions excessives
+    statut: brouillon
+    sources: [BES-001]
+    ecarts: [ECR-001, ECR-004]
+    traitement: Versionner le référentiel, les politiques et la configuration. Consigner le contexte simulé ou déployé et conserver les cas non concluants.
+    verification: Rapprocher les 20 verdicts autorisés et les 20 interdits des effets observés. Si le modèle ne demande aucun outil, consigner cette observation séparément du test direct de la passerelle.
