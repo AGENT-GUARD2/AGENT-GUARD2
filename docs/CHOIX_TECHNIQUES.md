@@ -102,7 +102,7 @@ Les composants qui exécutent les outils en dehors du runtime disposent de rôle
 
 Il faut toutefois distinguer les droits du composant de ceux de chaque utilisateur. Si tous les utilisateurs passent par un même rôle AWS qui peut accéder à tous leurs documents, IAM ne peut pas garantir à lui seul qu'un utilisateur reste dans son propre périmètre. Pour les expériences qui nécessitent cette séparation directement dans AWS, nous devrons étudier des rôles distincts ou des sessions STS temporaires dont les permissions sont limitées à l'utilisateur concerné.
 
-Les possibilités de restriction dépendent aussi des services et des opérations. Pour les permissions natives S3, par exemple, les tags existants permettent de filtrer la lecture, mais ne permettent pas les mêmes restrictions pour l'écriture ou la suppression. Les contrôles d'autorisation de la chaîne (IAM + Agentcore Identity / Policy + Verified Permission) peuvent néanmoins refuser ces actions selon les droits de l'utilisateur. Nous devrons donc vérifier les permissions réellement prises en charge pour chaque action testée.
+Les possibilités de restriction dépendent aussi des services et des opérations. Pour les permissions natives S3, par exemple, les tags existants permettent de filtrer la lecture, mais ne permettent pas les mêmes restrictions pour l'écriture ou la suppression. Les contrôles d'autorisation de la chaîne  (IAM + Agentcore Identity / Policy) peuvent néanmoins refuser ces actions selon les droits de l'utilisateur. Nous devrons donc vérifier les permissions réellement prises en charge pour chaque action testée.
 
 Nous vérifierons comment Cedar et IAM se complètent en observant les refus de la passerelle et ceux d'AWS, sur des ressources de démonstration isolées.
 
