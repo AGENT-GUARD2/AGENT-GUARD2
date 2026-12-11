@@ -1,0 +1,33 @@
+version: 1
+# Ces preuves portent sur la fondation web ; elles ne valident pas le jalon agent.
+preuves:
+  - id: PRV-001
+    titre: Tests locaux des claims et de la validation des requêtes web
+    type: essai
+    statut: brouillon
+    exigences: [EXG-002]
+    emplacement: backend/lambdas/api/tests/test_api.py ; backend/lambdas/api/tests/test_integration.py
+    protocole: Exécuter les tests API Python avec couverture, y compris les tests streaming.
+    resultat: Le 2026-12-05, 68 tests API ont réussi localement ; couverture API 99,57 %.
+    limites: Claims et réponses simulés ; aucune preuve des deux profils MCP, de Cedar ou d'une authentification AWS déployée.
+    accessible_evaluateur: true
+  - id: PRV-002
+    titre: Tests locaux de la gestion des erreurs et des journaux du streaming
+    type: essai
+    statut: brouillon
+    exigences: [EXG-004]
+    emplacement: backend/lambdas/api/tests/test_api.py ; backend/lambdas/api/tests/test_integration.py
+    protocole: Exécuter les tests API Python avec couverture.
+    resultat: Le 2026-12-05, les tests vérifient notamment la sanitisation de certaines erreurs de réponse API et streaming.
+    limites: Aucun résultat de campagne ni corrélation de décisions agent ou de métriques AWS ; les tests ne prouvent pas l'absence générale de données sensibles.
+    accessible_evaluateur: true
+  - id: PRV-003
+    titre: Conception du premier jalon et critères de vérification
+    type: document
+    statut: brouillon
+    exigences: [EXG-001, EXG-002, EXG-003, EXG-004, EXG-005]
+    emplacement: https://github.com/AGENT-GUARD2/AGENT-GUARD2/blob/1137699d9b3224838398c3caf8a0fab7be30678c/docs/CHOIX_TECHNIQUES.md
+    protocole: Relire les décisions des sections 3 et 4 avec le schéma v1.
+    resultat: Le document définit le parcours à agent unique, les frontières de contrôle et les objectifs mesurables de la campagne.
+    limites: Preuve de conception uniquement. Les décisions décrites ne démontrent ni déploiement, ni isolation effective, ni réussite des essais.
+    accessible_evaluateur: true

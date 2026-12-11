@@ -1,0 +1,48 @@
+version: 1
+# Index de groupes d'exigences ; les références EF et les détails restent dans docs/SPEC.md.
+exigences:
+  - id: EXG-001
+    titre: Agent et comparaison des protections
+    statut: brouillon
+    description: Pour chaque demande du jeu d’essai, distinguer la proposition du modèle, la décision de la passerelle et le résultat de l’outil. Comparer les configurations sur les mêmes données synthétiques.
+    sources: [BES-001]
+    criteres: [CRT-001]
+    conception: [CPT-001]
+    preuves: [PRV-003]
+    reference_origine: EF-01, EF-04, EF-05
+  - id: EXG-002
+    titre: Identités et autorisation des outils
+    statut: brouillon
+    description: Évaluer les droits de l’identité authentifiée sur la ressource et les arguments demandés. Un refus ou une erreur de décision doit interrompre le parcours avant la Lambda outil.
+    sources: [BES-001]
+    criteres: [CRT-002]
+    conception: [CPT-002]
+    preuves: [PRV-001, PRV-003]
+    reference_origine: EF-02, EF-03, EF-07 à EF-09, EF-12
+  - id: EXG-003
+    titre: Filtrage des entrées et sorties
+    statut: brouillon
+    description: Vérifier le format des paramètres et mesurer séparément les interventions du filtrage de contenu. Une entrée acceptée par le filtre reste soumise à la politique d’accès.
+    sources: [BES-001]
+    criteres: [CRT-002, CRT-003, CRT-005]
+    conception: [CPT-003]
+    preuves: [PRV-003]
+    reference_origine: EF-10, EF-11, EF-13
+  - id: EXG-004
+    titre: Observation et évaluation reproductible
+    statut: brouillon
+    description: Pour chaque essai, conserver la version de politique et relier le verdict à une observation de la ressource ou de l’invocation. Distinguer les essais directs de ceux qui passent par le modèle.
+    sources: [BES-001]
+    criteres: [CRT-004]
+    conception: [CPT-004]
+    preuves: [PRV-002, PRV-003]
+    reference_origine: EF-16 à EF-21
+  - id: EXG-005
+    titre: Isolation des sessions au premier jalon et délégation en suivi
+    statut: brouillon
+    description: Vérifier que chaque session conserve son propre contexte et que le runtime doit passer par Gateway pour accéder aux ressources protégées. Le premier jalon utilise un seul agent.
+    sources: [BES-001]
+    criteres: [CRT-003, CRT-005]
+    conception: [CPT-001]
+    preuves: [PRV-003]
+    reference_origine: EF-06, EF-14, EF-15

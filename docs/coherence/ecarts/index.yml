@@ -1,0 +1,32 @@
+version: 1
+ecarts:
+  - id: ECR-001
+    titre: Parcours agent et comparaison à réaliser
+    statut: ouvert
+    sources: [EXG-001, CRT-001]
+    constat: La fondation web intègre Bedrock pour le chat et simule les réponses dans la prévisualisation locale ; aucune preuve du parcours CLI, Runtime, Bedrock et outil ni de comparaison des protections n'est indexée.
+    traitement: Réaliser le lot A et la campagne décrite dans docs/SPEC.md puis indexer leurs résultats et limites.
+  - id: ECR-002
+    titre: Autorisation et validation MCP à démontrer
+    statut: ouvert
+    sources: [EXG-002, EXG-003, CRT-002, PRV-001]
+    constat: Les tests web apportent une preuve partielle ; les scénarios D-04 à D-06 et les refus Cedar avant invocation ne sont pas démontrés ici.
+    traitement: Réaliser le lot B et rattacher les résultats aux exigences et critères concernés.
+  - id: ECR-003
+    titre: Filtrage et utilité à démontrer
+    statut: ouvert
+    sources: [EXG-003, CRT-003]
+    constat: Aucun résultat expérimental indexé sur les interventions Guardrails, la gestion des erreurs de contrôle ou les faux positifs.
+    traitement: Réaliser le lot C et les scénarios D-01, D-07 et D-11 puis indexer les résultats.
+  - id: ECR-004
+    titre: Campagne, traces et analyse à produire
+    statut: ouvert
+    sources: [EXG-001, EXG-004, CRT-004, PRV-002]
+    constat: Les tests de gestion des erreurs de la fondation sont partiels ; le dataset, les résultats corrélés et le rapport comparatif ne sont pas indexés.
+    traitement: Produire les livrables du lot D avec versions, métriques, environnements, erreurs et limites.
+  - id: ECR-005
+    titre: Isolation, contenu externe et délégation à étudier
+    statut: ouvert
+    sources: [EXG-003, EXG-005, CRT-005]
+    constat: Le confinement du runtime et la séparation des sessions sont documentés. Les résultats d’essais restent à fournir. La délégation est hors du premier jalon.
+    traitement: Vérifier les permissions effectives et la séparation des sessions pour l’agent unique. Réexaminer la délégation si une seconde phase est retenue.
