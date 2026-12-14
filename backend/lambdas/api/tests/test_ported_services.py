@@ -1,3 +1,13 @@
+"""Ported services tests.
+
+Purpose:
+    Verify identity validation, Bedrock replies, and history service behavior.
+
+Responsibilities:
+    - Verify history partitioning, pagination, and conversation updates.
+    - Check identity validation and Bedrock stream completion and cleanup.
+"""
+
 from unittest.mock import MagicMock, patch
 from unittest.mock import call as mocked_call
 
@@ -19,6 +29,7 @@ def table(monkeypatch):
     return db
 
 
+# Verify history queries all pages with user and conversation prefixes.
 def test_history_queries_all_pages_with_user_and_conversation_prefixes(table):
     client = table.meta.client
     paginator = client.get_paginator.return_value
@@ -46,6 +57,7 @@ def test_history_queries_all_pages_with_user_and_conversation_prefixes(table):
     ]
 
 
+# Verify history saves summary and full turn atomically.
 def test_history_saves_summary_and_full_turn_atomically(table):
     turn = chat_turn(OTHER_ID, "A prompt", "A reply")
     history.save_turn("alice", {"id": ID, "title": "Conversation title"}, turn)
@@ -80,6 +92,7 @@ def test_history_saves_summary_and_full_turn_atomically(table):
     )
 
 
+# Verify rename only updates an existing conversation in user partition.
 def test_rename_only_updates_an_existing_conversation_in_user_partition(table):
     history.rename_conversation("alice", ID, "New title")
     table.update_item.assert_called_once_with(
@@ -91,6 +104,7 @@ def test_rename_only_updates_an_existing_conversation_in_user_partition(table):
     )
 
 
+# Verify delete uses user partition for turns and summary.
 def test_delete_uses_user_partition_for_turns_and_summary(table):
     sort_keys = [f"TURN#{ID}#0000000000000042#{turn_id}" for turn_id in (ID, OTHER_ID)]
     with patch(
@@ -120,6 +134,7 @@ def chat_turn(turn_id, prompt, reply_text):
     }
 
 
+# Verify read history keeps turns in their user partition and conversation.
 def test_read_history_keeps_turns_in_their_user_partition_and_conversation():
     first = {"id": ID, "title": "Alice first"}
     second = {"id": OTHER_ID, "title": "Alice second"}
@@ -149,6 +164,7 @@ def test_read_history_keeps_turns_in_their_user_partition_and_conversation():
         ]
 
 
+# Verify the cached database factory creates the DynamoDB resource.
 def test_database_factory(monkeypatch):
     monkeypatch.setenv("CHAT_MEMORY_TABLE", "table")
     history.database.cache_clear()
@@ -159,6 +175,7 @@ def test_database_factory(monkeypatch):
     history.database.cache_clear()
 
 
+# Verify invalid history identifiers.
 def test_invalid_history_identifiers():
     assert history.valid_id(ID)
     assert history.valid_id(ID.upper())
@@ -174,6 +191,7 @@ class Stream(list):
         self.closed = True
 
 
+# Verify reply streams and closes.
 @pytest.mark.parametrize("stop_reason", ["end_turn", "max_tokens", "stop_sequence"])
 def test_reply_streams_and_closes(monkeypatch, stop_reason):
     monkeypatch.setenv("BEDROCK_INFERENCE_PROFILE_ARN", "profile")
@@ -194,6 +212,7 @@ def test_reply_streams_and_closes(monkeypatch, stop_reason):
         )
 
 
+# Verify the cached reply client uses Bedrock Runtime.
 def test_reply_client():
     reply.client.cache_clear()
     with patch("reply.boto3.client") as client:
@@ -202,6 +221,7 @@ def test_reply_client():
     reply.client.cache_clear()
 
 
+# Verify reply rejects incomplete or failed streams.
 @pytest.mark.parametrize(
     ("events", "error"),
     [

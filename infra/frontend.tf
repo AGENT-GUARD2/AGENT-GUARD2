@@ -1,3 +1,14 @@
+/*
+ * Frontend delivery infrastructure.
+ *
+ * Purpose:
+ *   Serve private frontend assets and API requests through CloudFront.
+ *
+ * Responsibilities:
+ *   - Configure private primary and backup asset buckets.
+ *   - Route frontend and API traffic through CloudFront and publish runtime configuration.
+ */
+
 ###############################
 # Private Frontend Storage
 ###############################
@@ -208,28 +219,6 @@ resource "aws_cloudfront_distribution" "web" {
     geo_restriction { restriction_type = "none" }
   }
   viewer_certificate { cloudfront_default_certificate = true }
-}
-
-###############################
-# Frontend Origin Permissions
-###############################
-
-resource "aws_s3_bucket_policy" "web" {
-  bucket = aws_s3_bucket.web.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Principal = { Service = "cloudfront.amazonaws.com" }, Action = "s3:GetObject", Resource = "${aws_s3_bucket.web.arn}/*", Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.web.arn } } },
-    { Effect = "Deny", Principal = "*", Action = "s3:*", Resource = [aws_s3_bucket.web.arn, "${aws_s3_bucket.web.arn}/*"], Condition = { Bool = { "aws:SecureTransport" = "false" } } }
-  ] })
-  depends_on = [aws_s3_bucket_public_access_block.web]
-}
-
-resource "aws_s3_bucket_policy" "web_failover" {
-  bucket = aws_s3_bucket.web_failover.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Principal = { Service = "cloudfront.amazonaws.com" }, Action = "s3:GetObject", Resource = "${aws_s3_bucket.web_failover.arn}/*", Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.web.arn } } },
-    { Effect = "Deny", Principal = "*", Action = "s3:*", Resource = [aws_s3_bucket.web_failover.arn, "${aws_s3_bucket.web_failover.arn}/*"], Condition = { Bool = { "aws:SecureTransport" = "false" } } }
-  ] })
-  depends_on = [aws_s3_bucket_public_access_block.web_failover]
 }
 
 ###############################
