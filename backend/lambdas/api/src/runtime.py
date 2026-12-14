@@ -1,3 +1,13 @@
+"""Custom Lambda runtime.
+
+Purpose:
+    Process Lambda Runtime API invocations and stream chat responses.
+
+Responsibilities:
+    - Poll the Lambda Runtime API and dispatch invocations.
+    - Send buffered or incremental streaming responses with invocation metadata.
+"""
+
 import http.client
 import itertools
 import json

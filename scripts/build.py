@@ -1,4 +1,12 @@
-"""Build immutable deployment inputs from the checked-out commit."""
+"""Deployment artifact construction.
+
+Purpose:
+    Build immutable deployment inputs from the checked-out commit.
+
+Responsibilities:
+    - Build frontend, OpenAPI, and Lambda deployment artifacts.
+    - Package locked dependencies and the custom Python runtime.
+"""
 
 import ast
 import hashlib
@@ -160,6 +168,7 @@ def npm_package(service, stage, temporary):
     run("npm", "ci", "--prefer-offline", "--no-audit", cwd=service.path)
     run("npm", "run", "build", cwd=service.path)
     # npm receives an argument vector and runs without a shell.
+
     result = run(
         "npm",
         "pack",
