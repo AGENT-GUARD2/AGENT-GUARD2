@@ -1,3 +1,13 @@
+"""Integration tests.
+
+Purpose:
+    Verify API and streaming runtime integration with simulated dependencies.
+
+Responsibilities:
+    - Exercise history operations and streaming responses across service boundaries.
+    - Verify runtime polling, invocation metadata, and incremental HTTP delivery.
+"""
+
 import json
 import os
 from unittest.mock import Mock, patch
@@ -27,6 +37,7 @@ def call(body=None, method="POST", auth=True):
     return lambda_handler(event(method, body, auth=auth), CTX)
 
 
+# Verify history route save load rename delete.
 def test_history_route_save_load_rename_delete():
     turn = {
         "id": ID,
@@ -67,6 +78,7 @@ def test_history_route_save_load_rename_delete():
     assert call(auth=False)["statusCode"] == 401
 
 
+# Verify malformed chat history requests are rejected.
 @pytest.mark.parametrize(
     "body",
     [
@@ -90,6 +102,7 @@ STREAM_PATH = "/api/v1/chat/messages/stream"
 RESPONSE_PATH = "/2018-06-01/runtime/invocation/abc/response"
 
 
+# Verify stream rejects invalid requests.
 @pytest.mark.parametrize(
     ("request_event", "code", "error"),
     [
@@ -117,6 +130,7 @@ def test_stream_rejects_invalid_requests(request_event, code, error):
         reply.assert_not_called()
 
 
+# Verify streaming emits incremental chat events and completion.
 def test_stream_events():
     message = "é" * 24576
     with patch("runtime.reply", return_value=iter(["first", "second"])) as reply:
@@ -133,6 +147,7 @@ def test_stream_events():
         reply.assert_called_once_with(message)
 
 
+# Verify stream emits sanitized error after partial reply.
 def test_stream_emits_sanitized_error_after_partial_reply():
     def generate(_message):
         yield "first"
@@ -147,6 +162,7 @@ def test_stream_emits_sanitized_error_after_partial_reply():
         ]
 
 
+# Verify runtime posts stream and buffered.
 def test_runtime_posts_stream_and_buffered(monkeypatch):
     conn = Mock()
     conn.getresponse.return_value.status = 299
@@ -199,6 +215,7 @@ def test_runtime_posts_stream_and_buffered(monkeypatch):
     conn.close.assert_called_once_with()
 
 
+# Verify runtime only streams post to stream path.
 @pytest.mark.parametrize(
     ("method", "path"), [("POST", "/api/v1/chat/history"), ("GET", STREAM_PATH)]
 )
@@ -222,6 +239,7 @@ def test_runtime_only_streams_post_to_stream_path(monkeypatch, method, path):
     )
 
 
+# Verify runtime propagates rejected response.
 def test_runtime_propagates_rejected_response(monkeypatch):
     conn = Mock()
     conn.getresponse.return_value.status = 300
@@ -236,6 +254,7 @@ def test_runtime_propagates_rejected_response(monkeypatch):
     conn.close.assert_called_once_with()
 
 
+# Verify runtime polls and dispatches multiple invocations.
 def test_runtime_polls_and_dispatches_multiple_invocations(monkeypatch):
     monkeypatch.setenv("AWS_LAMBDA_RUNTIME_API", "localhost:9001")
     first, second = Mock(), Mock()
@@ -270,6 +289,7 @@ def test_runtime_polls_and_dispatches_multiple_invocations(monkeypatch):
     ]
 
 
+# Verify runtime context metadata and deadline.
 def test_runtime_context_metadata_and_deadline(monkeypatch):
     metadata = {
         "AWS_LAMBDA_FUNCTION_NAME": ("function_name", "agent-guard"),
@@ -308,6 +328,7 @@ def test_runtime_context_metadata_and_deadline(monkeypatch):
         assert getattr(context, attribute) == ""
 
 
+# Verify malformed request bodies fail validation.
 def test_body_validation():
     assert request_body({"body": "[]"}) is None
     assert request_body({"body": "{"}) is None
@@ -315,6 +336,7 @@ def test_body_validation():
     assert not valid_text("é" * 5, 9)
 
 
+# Verify runtime HTTP protocol streams incrementally.
 def test_runtime_http_protocol_streams_incrementally(monkeypatch):
     import http.server
     import threading
@@ -371,6 +393,7 @@ def test_runtime_http_protocol_streams_incrementally(monkeypatch):
     assert b"event: done" in captured[3]
 
 
+# Verify invalid Unicode and state are rejected.
 def test_invalid_unicode_and_state_are_rejected():
     assert request_body({"body": "\ud800"}) is None
     assert not valid_text("\ud800", 10)
