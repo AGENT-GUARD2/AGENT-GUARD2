@@ -1,3 +1,13 @@
+"""Chat history persistence.
+
+Purpose:
+    Read, write, and delete user-partitioned chat history in DynamoDB.
+
+Responsibilities:
+    - Query chat summaries and turns within the authenticated user partition.
+    - Save, rename, and delete conversation records.
+"""
+
 import os
 import re
 from functools import lru_cache

@@ -1,3 +1,14 @@
+/*
+ * REST API infrastructure.
+ *
+ * Purpose:
+ *   Deploy the REST API, access logging, stage settings, and API alarms.
+ *
+ * Responsibilities:
+ *   - Render the OpenAPI definition and deploy the REST API stage.
+ *   - Configure access logs, tracing, throttling, and operational alarms.
+ */
+
 ###############################
 # OpenAPI and REST API Deployment
 ###############################
@@ -73,26 +84,9 @@ resource "aws_api_gateway_method_settings" "api" {
 
 resource "aws_iam_role" "gateway_logs" {
   name               = "${local.name}-gateway-logs"
-  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{ Effect = "Allow", Principal = { Service = "apigateway.amazonaws.com" }, Action = "sts:AssumeRole" }] })
+  assume_role_policy = data.aws_iam_policy_document.gateway_trust.json
 }
 
-resource "aws_iam_role_policy" "gateway_logs" {
-  role = aws_iam_role.gateway_logs.id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
-    {
-      Effect = "Allow"
-      Action = ["logs:CreateLogGroup", "logs:CreateLogStream", "logs:DescribeLogStreams", "logs:PutLogEvents", "logs:GetLogEvents", "logs:FilterLogEvents"]
-      Resource = [
-        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/agent-guard-*",
-        # API Gateway creates this group to validate the account logging role.
-        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/welcome",
-        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/welcome:*"
-      ]
-    },
-    # DescribeLogGroups does not support resource-level permissions.
-    { Effect = "Allow", Action = ["logs:DescribeLogGroups"], Resource = "*" }
-  ] })
-}
 # API Gateway uses one logging role per account/region; share this across dev/prod.
 resource "aws_api_gateway_account" "logs" {
   count               = var.environment == "dev" ? 1 : 0

@@ -1,3 +1,13 @@
+"""Shared script test fixtures.
+
+Purpose:
+    Isolate execution summaries for shared script tests.
+
+Responsibilities:
+    - Provide automatic isolation for CI summary output.
+    - Keep shared script tests independent of the surrounding environment.
+"""
+
 import pytest
 
 

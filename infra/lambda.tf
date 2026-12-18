@@ -1,7 +1,19 @@
+/*
+ * API Lambda infrastructure.
+ *
+ * Purpose:
+ *   Package, sign, deploy, and monitor the API Lambda runtime.
+ *
+ * Responsibilities:
+ *   - Store and sign deployment artifacts before function deployment.
+ *   - Configure runtime dependencies, invocation permissions, encrypted logs, and alarms.
+ */
+
 ###############################
-# Lambda Runtime Configuration
+# Runtime configuration
 ###############################
 
+# Describe the deployed function runtime.
 locals {
   functions = {
     api = { runtime = "provided.al2023", handler = "main.lambda_handler", timeout = 25 }
@@ -9,38 +21,22 @@ locals {
 }
 
 ###############################
-# Lambda Log Groups
+# Execution role
 ###############################
 
-resource "aws_cloudwatch_log_group" "lambda" {
-  for_each          = local.functions
-  name              = "/aws/lambda/${local.name}-${each.key}"
-  retention_in_days = 365
-  kms_key_id        = aws_kms_key.logs.arn
-}
 
-###############################
-# Lambda Execution Permissions
-###############################
-
+# Allow Lambda to assume its runtime role.
 resource "aws_iam_role" "lambda" {
-  for_each = local.functions
-  name     = "${local.name}-${each.key}"
-  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{
-    Effect = "Allow", Principal = { Service = "lambda.amazonaws.com" }, Action = "sts:AssumeRole"
-  }] })
+  for_each           = local.functions
+  name               = "${local.name}-${each.key}"
+  assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
 }
 
-resource "aws_iam_role_policy" "lambda" {
-  for_each = local.functions
-  role     = aws_iam_role.lambda[each.key].id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = ["logs:CreateLogStream", "logs:PutLogEvents"], Resource = "${aws_cloudwatch_log_group.lambda[each.key].arn}:*" },
-    # X-Ray ingestion actions do not support resource-level permissions.
-    { Effect = "Allow", Action = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"], Resource = "*" }
-  ] })
-}
+###############################
+# Bedrock inference
+###############################
 
+# Track model usage through the application inference profile.
 resource "aws_bedrock_inference_profile" "chat" {
   name        = "${local.name}-chat-nova-micro"
   description = "Nova Micro usage for the chat application"
@@ -49,33 +45,11 @@ resource "aws_bedrock_inference_profile" "chat" {
   }
 }
 
-resource "aws_iam_role_policy" "stream_bedrock" {
-  role = aws_iam_role.lambda["api"].id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
-    {
-      Effect   = "Allow"
-      Action   = ["bedrock:InvokeModelWithResponseStream"]
-      Resource = aws_bedrock_inference_profile.chat.arn
-    },
-    {
-      Effect = "Allow"
-      Action = ["bedrock:InvokeModelWithResponseStream"]
-      Resource = [for region in ["eu-central-1", "eu-north-1", "eu-west-1", "eu-west-3"] :
-        "arn:${data.aws_partition.current.partition}:bedrock:${region}::foundation-model/amazon.nova-micro-v1:0"
-      ]
-      Condition = { StringEquals = { "bedrock:InferenceProfileArn" = aws_bedrock_inference_profile.chat.arn } }
-    }
-  ] })
-}
+###############################
+# Package storage
+###############################
 
-resource "aws_iam_role_policy" "stream_history" {
-  role = aws_iam_role.lambda["api"].id
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Effect = "Allow", Action = ["dynamodb:Query", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem"], Resource = aws_dynamodb_table.chat_memory.arn },
-    { Effect = "Allow", Action = ["kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey"], Resource = aws_kms_key.chat_memory.arn }
-  ] })
-}
-
+# Store versioned unsigned and signed deployment packages privately.
 resource "aws_s3_bucket" "lambda_packages" {
   bucket_prefix = "${local.name}-lambda-packages-"
 }
@@ -124,6 +98,11 @@ resource "aws_s3_object" "lambda_package" {
   depends_on  = [aws_s3_bucket_versioning.lambda_packages]
 }
 
+###############################
+# Artifact signing
+###############################
+
+# Sign deployment packages and enforce trusted publishers.
 resource "aws_signer_signing_profile" "lambda" {
   platform_id = "AWSLambda-SHA384-ECDSA"
   name_prefix = "agent_guard_${var.environment}_"
@@ -157,9 +136,10 @@ resource "aws_lambda_code_signing_config" "app" {
 }
 
 ###############################
-# API and Streaming Functions
+# Function deployment
 ###############################
 
+# Deploy the signed API runtime and configure its service dependencies.
 resource "aws_lambda_function" "app" {
   for_each                       = local.functions
   function_name                  = "${local.name}-${each.key}"
@@ -191,9 +171,10 @@ resource "aws_lambda_function" "app" {
 }
 
 ###############################
-# API Gateway Invocation Permissions
+# API invocation permissions
 ###############################
 
+# Restrict API Gateway invocation to the configured routes.
 resource "aws_lambda_permission" "api" {
   for_each       = toset(["healthz", "me"])
   statement_id   = "Gateway-${each.key}"
@@ -224,21 +205,22 @@ resource "aws_lambda_permission" "history" {
 }
 
 ###############################
-# Application Log Encryption
+# Observability
 ###############################
 
+# Encrypt application logs and detect function errors and throttling.
 resource "aws_kms_key" "logs" {
   description         = "${local.name} application logs"
   enable_key_rotation = true
-  policy = jsonencode({ Version = "2012-10-17", Statement = [
-    { Sid = "AccountAdministration", Effect = "Allow", Principal = { AWS = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root" }, Action = "kms:*", Resource = "*" },
-    { Sid = "LogEncryption", Effect = "Allow", Principal = { Service = "logs.${var.region}.amazonaws.com" }, Action = ["kms:Encrypt", "kms:Decrypt", "kms:ReEncrypt*", "kms:GenerateDataKey*", "kms:DescribeKey"], Resource = "*", Condition = { ArnLike = { "kms:EncryptionContext:aws:logs:arn" = "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name}*" } } }
-  ] })
+  policy              = data.aws_iam_policy_document.logs.json
 }
 
-###############################
-# Lambda Error and Throttle Alarms
-###############################
+resource "aws_cloudwatch_log_group" "lambda" {
+  for_each          = local.functions
+  name              = "/aws/lambda/${local.name}-${each.key}"
+  retention_in_days = 365
+  kms_key_id        = aws_kms_key.logs.arn
+}
 
 resource "aws_cloudwatch_metric_alarm" "lambda" {
   for_each            = { for pair in setproduct(keys(local.functions), ["Errors", "Throttles"]) : "${pair[0]}-${pair[1]}" => pair }

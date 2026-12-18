@@ -1,4 +1,12 @@
-"""Discover and validate backend services for CI and deployment packaging."""
+"""Backend service tooling.
+
+Purpose:
+    Discover and validate backend services for CI and deployment packaging.
+
+Responsibilities:
+    - Discover backend services and validate packaging contracts.
+    - Run service checks and report CI test and mutation results.
+"""
 
 import json
 import os
@@ -215,6 +223,7 @@ def run(*command, cwd=None, capture_output=False):
     with operation(f"{directory.name}: {command_text}", reproduce):
         try:
             # Tool arguments are passed without shell interpolation.
+
             result = subprocess.run(  # nosec B603
                 command, cwd=cwd, check=True, capture_output=capture_output, text=True
             )

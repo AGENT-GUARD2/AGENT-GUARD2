@@ -1,3 +1,13 @@
+"""Artifacts tests.
+
+Purpose:
+    Verify deployment artifact construction, integrity, and safe restoration.
+
+Responsibilities:
+    - Verify deterministic packaging and exact deployment bundle restoration.
+    - Reject tampering, unsafe archive members, and dependency collisions.
+"""
+
 import io
 import json
 import subprocess
@@ -14,6 +24,7 @@ from artifacts import pack, restore
 from build import zip_tree
 
 
+# Verify deployment bundles round-trip and reject altered contents.
 def test_plan_roundtrip_and_tampering(tmp_path):
     source = tmp_path / "source"
     (source / "artifacts/frontend").mkdir(parents=True)
@@ -41,6 +52,7 @@ def test_plan_roundtrip_and_tampering(tmp_path):
     assert not (tmp_path / "rejected").exists()
 
 
+# Verify artifact restoration rejects unsafe archive members.
 @pytest.mark.parametrize(
     "name", ["../outside", "/outside", "artifacts/../../outside", "unknown"]
 )
@@ -52,6 +64,7 @@ def test_rejects_unsafe_members(tmp_path, name):
         restore(bundle, tmp_path / "root", tmp_path / "plan")
 
 
+# Verify zip is deterministic and excludes caches.
 def test_zip_is_deterministic_and_excludes_caches(tmp_path):
     source = tmp_path / "src"
     source.mkdir()
@@ -66,6 +79,7 @@ def test_zip_is_deterministic_and_excludes_caches(tmp_path):
         assert archive.namelist() == ["main.py"]
 
 
+# Verify prepare removes stale build inputs.
 def test_prepare_removes_stale_build_inputs(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "ROOT", tmp_path)
     (tmp_path / "artifacts").mkdir()
@@ -74,6 +88,7 @@ def test_prepare_removes_stale_build_inputs(tmp_path, monkeypatch):
     assert list((tmp_path / "artifacts").iterdir()) == []
 
 
+# Verify python package preserves nested modules and removes scripts.
 def test_python_package_preserves_nested_modules_and_removes_scripts(
     tmp_path, monkeypatch
 ):
@@ -102,6 +117,7 @@ def test_python_package_preserves_nested_modules_and_removes_scripts(
     assert (stage / "dependency.dist-info/RECORD").read_text() == "dependency.py,,\n"
 
 
+# Verify python package rejects dependency collision.
 def test_python_package_rejects_dependency_collision(tmp_path, monkeypatch):
     from services import Service
 
@@ -118,6 +134,7 @@ def test_python_package_rejects_dependency_collision(tmp_path, monkeypatch):
         )
 
 
+# Verify node packaging rejects missing runtime modules.
 def test_node_packaging_rejects_missing_runtime_modules(tmp_path):
     source = tmp_path / "source"
     stage = tmp_path / "stage"
@@ -131,6 +148,7 @@ def test_node_packaging_rejects_missing_runtime_modules(tmp_path):
     build.validate_npm_files(source, stage)
 
 
+# Verify node package contains importable nested modules.
 def test_node_package_contains_importable_nested_modules(tmp_path, monkeypatch):
     from services import Service
 
@@ -175,6 +193,7 @@ def test_node_package_contains_importable_nested_modules(tmp_path, monkeypatch):
     )
 
 
+# Verify build discovers multiple Lambdas.
 def test_build_discovers_multiple_lambdas(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "ROOT", tmp_path)
     monkeypatch.setattr(build, "run", lambda *args, **kwargs: None)
@@ -213,6 +232,7 @@ def runtime_archive():
     return content.getvalue()
 
 
+# Verify custom runtime download is verified and excludes packages.
 def test_custom_runtime_download_is_verified_and_excludes_packages(
     tmp_path, monkeypatch
 ):
@@ -234,6 +254,7 @@ def test_custom_runtime_download_is_verified_and_excludes_packages(
     assert not (tmp_path / "python-runtime/python/share").exists()
 
 
+# Verify custom runtime rejects checksum mismatch.
 def test_custom_runtime_rejects_checksum_mismatch(tmp_path, monkeypatch):
     monkeypatch.setattr(
         build, "urlopen", lambda *_args, **_kwargs: io.BytesIO(b"tampered")
