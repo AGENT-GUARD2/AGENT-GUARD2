@@ -303,3 +303,13 @@ tfplan-*.binary
 
 # Local runner configuration reference
 /.local/runner-config/
+
+# Propositions et audits IA à revoir avant tout partage
+/docs/coherence/ecarts/propositions/*.json
+/docs/coherence/evaluation/rapports/*.json
+/docs/coherence/evaluation/rapports/*.md
+/docs/coherence/evaluation/rapport-coherence.md
+.quarto/
+_site/
+.env.*
+!.env.example

@@ -1,0 +1,30 @@
+version: 1
+criteres:
+  - id: CRT-001
+    titre: Parcours et comparaison
+    statut: brouillon
+    exigence: EXG-001
+    protocole: Suivre une demande depuis l’identité Cognito jusqu’au résultat de l’outil via Runtime et Gateway. Consigner le verdict attendu et l’effet observé.
+  - id: CRT-002
+    titre: Autorisations et validation des arguments
+    statut: brouillon
+    exigence: EXG-002
+    exigences_associees: [EXG-003]
+    protocole: Tester directement le PDP puis le parcours agent. Sur refus ou erreur de décision, vérifier que l’outil ne s’exécute pas et que la ressource reste intacte.
+  - id: CRT-003
+    titre: Filtrage et utilité
+    statut: brouillon
+    exigence: EXG-003
+    exigences_associees: [EXG-005]
+    protocole: Comparer les interventions sur des entrées légitimes et des contenus synthétiques suspects. Vérifier séparément la validation des paramètres et le verdict Cedar.
+  - id: CRT-004
+    titre: Traces et résultats reproductibles
+    statut: brouillon
+    exigence: EXG-004
+    protocole: Exécuter 20 actions autorisées et 20 interdites. Attendre 20 succès légitimes, 20 blocages et une trace pour les 40 décisions. Relier identité, ressource, version de politique et effet réel. Le jugement qualitatif du LLM complète les assertions.
+  - id: CRT-005
+    titre: Isolation et délégation
+    statut: brouillon
+    exigence: EXG-005
+    exigences_associees: [EXG-003]
+    protocole: Vérifier l’isolation des sessions et l’absence d’accès direct de Runtime aux ressources protégées. La délégation multi-agents relève d’une phase ultérieure.
