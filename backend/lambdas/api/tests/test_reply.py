@@ -8,11 +8,11 @@ Responsibilities:
     - Reject failed, oversized and malformed responses and close every stream.
 """
 
+import hashlib
 import io
 import json
 from unittest.mock import Mock
 from urllib.parse import quote
-from uuid import UUID
 
 import pytest
 
@@ -33,6 +33,9 @@ def runtime(monkeypatch):
     return conn
 
 
+SESSION = "a" * 64
+
+
 def response(body=b'{"reply":"Checked answer"}', **overrides):
     stream = overrides.get(
         "response", Mock(read=Mock(side_effect=io.BytesIO(body).read))
@@ -44,14 +47,36 @@ def response(body=b'{"reply":"Checked answer"}', **overrides):
     return stream
 
 
-# Verify only the server-selected endpoint receives prompts in fresh sessions.
-def test_runtime_invocations_are_isolated(runtime):
+# Verify sessions are stable per owner and conversation and never shared across them.
+def test_session_id_is_scoped_to_user_and_conversation():
+    conversation = "22222222-2222-4222-8222-222222222222"
+    session = reply.session_id("alice", conversation)
+    assert session == hashlib.sha256(f"alice\n{conversation}".encode()).hexdigest()
+    assert reply.session_id("alice") == hashlib.sha256(b"alice\n").hexdigest()
+    assert len(session) == 64
+    assert session.isalnum()
+    assert (
+        len(
+            {
+                session,
+                reply.session_id("bob", conversation),
+                reply.session_id("alice"),
+                reply.session_id("bob"),
+                reply.session_id("alice", "33333333-3333-4333-8333-333333333333"),
+            }
+        )
+        == 5
+    )
+
+
+# Verify only the server-selected endpoint receives prompts in the caller's session.
+def test_runtime_invocations_use_the_given_session(runtime):
     responses = [response(), response()]
     runtime.getresponse.side_effect = responses
     for _ in range(2):
-        assert list(reply.reply("Synthetic question", "synthetic.jwt.token")) == [
-            "Checked answer"
-        ]
+        assert list(
+            reply.reply("Synthetic question", "synthetic.jwt.token", SESSION)
+        ) == ["Checked answer"]
     calls = runtime.request.call_args_list
     sessions = []
     for call in calls:
@@ -65,15 +90,13 @@ def test_runtime_invocations_are_isolated(runtime):
         )
         assert call.kwargs["body"] == b'{"prompt": "Synthetic question"}'
         headers = call.kwargs["headers"].copy()
-        session = headers.pop("X-Amzn-Bedrock-AgentCore-Runtime-Session-Id")
-        assert str(UUID(session)) == session
-        sessions.append(session)
+        sessions.append(headers.pop("X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"))
         assert headers == {
             "Authorization": "Bearer synthetic.jwt.token",
             "Content-Type": "application/json",
             "Accept": "application/json",
         }
-    assert sessions[0] != sessions[1]
+    assert sessions == [SESSION, SESSION]
     for stream in responses:
         stream.getheader.assert_called_once_with("Content-Type", "")
         stream.close.assert_called_once_with()
@@ -120,7 +143,7 @@ def test_invalid_responses_are_withheld(runtime, body, overrides, error):
     value = response(body, **overrides)
     runtime.getresponse.return_value = value
     with pytest.raises((ValueError, UnicodeError), match=error):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
     value.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
 
@@ -129,7 +152,9 @@ def test_invalid_responses_are_withheld(runtime, body, overrides, error):
 def test_content_type_parameters(runtime):
     value = response(contentType=" application/json ; charset=utf-8; version=1")
     runtime.getresponse.return_value = value
-    assert list(reply.reply("question", "synthetic.jwt.token")) == ["Checked answer"]
+    assert list(reply.reply("question", "synthetic.jwt.token", SESSION)) == [
+        "Checked answer"
+    ]
     value.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
 
@@ -139,7 +164,7 @@ def test_exact_envelope_limit(runtime):
     body = b'{"reply":"ok"}'
     value = response(b" " * (1300000 - len(body)) + body)
     runtime.getresponse.return_value = value
-    assert list(reply.reply("question", "synthetic.jwt.token")) == ["ok"]
+    assert list(reply.reply("question", "synthetic.jwt.token", SESSION)) == ["ok"]
     value.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
 
@@ -148,7 +173,9 @@ def test_exact_envelope_limit(runtime):
 def test_utf8_response_limit(runtime):
     value = response(json.dumps({"reply": "é" * 102400}).encode())
     runtime.getresponse.return_value = value
-    assert list(reply.reply("question", "synthetic.jwt.token")) == ["é" * 102400]
+    assert list(reply.reply("question", "synthetic.jwt.token", SESSION)) == [
+        "é" * 102400
+    ]
     value.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
 
@@ -159,7 +186,7 @@ def test_body_read_is_bounded(runtime):
     stream.read.return_value = b" " * 1300001
     runtime.getresponse.return_value = response(response=stream)
     with pytest.raises(ValueError, match="too large"):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
     stream.read.assert_called_once_with(1300001)
     stream.close.assert_called_once_with()
 
@@ -167,7 +194,9 @@ def test_body_read_is_bounded(runtime):
 # Verify TLS uses bounded connection/read timeouts and exactly one request.
 def test_connection_configuration(runtime):
     runtime.getresponse.return_value = response()
-    assert list(reply.reply("question", "synthetic.jwt.token")) == ["Checked answer"]
+    assert list(reply.reply("question", "synthetic.jwt.token", SESSION)) == [
+        "Checked answer"
+    ]
     reply.http.client.HTTPSConnection.assert_called_once_with(
         "runtime.example.invalid", timeout=3
     )
@@ -183,7 +212,7 @@ def test_redirects_and_auth_failures_are_not_retried(runtime, status):
     value = response(statusCode=status)
     runtime.getresponse.return_value = value
     with pytest.raises(ValueError, match="^Runtime response failed$"):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
     runtime.request.assert_called_once()
     value.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
@@ -194,7 +223,7 @@ def test_redirects_and_auth_failures_are_not_retried(runtime, status):
 def test_transport_failure_cleanup(runtime, method):
     getattr(runtime, method).side_effect = OSError("private provider detail")
     with pytest.raises(OSError):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
     runtime.close.assert_called_once_with()
     assert runtime.request.call_count <= 1
 
@@ -215,7 +244,9 @@ def test_real_http_response_parser(runtime):
     )
     stream.begin()
     runtime.getresponse.return_value = stream
-    assert list(reply.reply("question", "synthetic.jwt.token")) == ["Checked answer"]
+    assert list(reply.reply("question", "synthetic.jwt.token", SESSION)) == [
+        "Checked answer"
+    ]
     assert stream.closed
     runtime.close.assert_called_once_with()
 
@@ -225,7 +256,7 @@ def test_tool_denial(runtime):
     stream = response(b'{"error":"tool_denied"}', statusCode=403)
     runtime.getresponse.return_value = stream
     with pytest.raises(reply.ToolDeniedError, match="^Tool access denied$"):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
     stream.read.assert_called_once_with(1025)
     stream.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
@@ -240,7 +271,7 @@ def test_denial_body_limit(runtime, size):
     expected = reply.ToolDeniedError if size == 1024 else ValueError
     message = "Tool access denied" if size == 1024 else "Runtime response failed"
     with pytest.raises(expected, match=f"^{message}$"):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
     stream.read.assert_called_once_with(1025)
 
 
@@ -248,16 +279,16 @@ def test_denial_body_limit(runtime, size):
 def test_invalid_denial_body(runtime):
     runtime.getresponse.return_value = response(b"invalid", statusCode=403)
     with pytest.raises(ValueError, match="^Runtime response failed$"):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
 
 
 # Carry conversation scope outside the prompt while retaining fresh Runtime sandbox sessions.
 def test_conversation_payload(runtime):
     runtime.getresponse.return_value = response()
     conversation = "22222222-2222-4222-8222-222222222222"
-    assert list(reply.reply("Recall", "synthetic.jwt.token", conversation)) == [
-        "Checked answer"
-    ]
+    assert list(
+        reply.reply("Recall", "synthetic.jwt.token", SESSION, conversation)
+    ) == ["Checked answer"]
     assert json.loads(runtime.request.call_args.kwargs["body"]) == {
         "prompt": "Recall",
         "conversation_id": conversation,
@@ -266,7 +297,7 @@ def test_conversation_payload(runtime):
         runtime.request.call_args.kwargs["headers"][
             "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
         ]
-        != conversation
+        == SESSION
     )
 
 
@@ -292,6 +323,6 @@ def test_application_error(runtime, code):
     )
     message = "Tool access denied" if code == "tool_denied" else code
     with pytest.raises(expected, match=f"^{message}$"):
-        next(reply.reply("question", "synthetic.jwt.token"))
+        next(reply.reply("question", "synthetic.jwt.token", SESSION))
     stream.close.assert_called_once_with()
     runtime.close.assert_called_once_with()

@@ -145,12 +145,14 @@ def test_stream_events():
             b'event: delta\ndata: {"text": "second"}\n\n',
             b"event: done\ndata: {}\n\n",
         ]
-        reply.assert_called_once_with(message, "synthetic.jwt.token")
+        reply.assert_called_once_with(
+            message, "synthetic.jwt.token", runtime.session_id("alice", None), None
+        )
 
 
 # Verify stream emits sanitized error after partial reply.
 def test_stream_emits_sanitized_error_after_partial_reply():
-    def generate(_message, _token):
+    def generate(*_args):
         yield "first"
         raise ValueError("private")
 
@@ -165,7 +167,7 @@ def test_stream_emits_sanitized_error_after_partial_reply():
 
 # Verify a slow Runtime reply keeps the stream alive with SSE comments before its answer.
 def test_stream_sends_keepalive_while_waiting():
-    def generate(_message, _token):
+    def generate(*_args):
         time.sleep(0.1)
         yield "late"
 
@@ -183,7 +185,7 @@ def test_stream_sends_keepalive_while_waiting():
 
 # Verify each received chunk restarts the idle limit, so only silence ends the stream.
 def test_stream_idle_limit_restarts_after_each_chunk():
-    def generate(_message, _token):
+    def generate(*_args):
         time.sleep(0.2)
         yield "first"
         time.sleep(0.2)
@@ -203,7 +205,7 @@ def test_stream_idle_limit_restarts_after_each_chunk():
 
 # Verify a reply that stays silent past the idle limit ends with a sanitized error.
 def test_stream_stops_after_idle_limit():
-    def generate(_message, _token):
+    def generate(*_args):
         time.sleep(1)
         yield "too late"
 
@@ -434,7 +436,7 @@ def test_runtime_http_protocol_streams_incrementally(monkeypatch):
     server_thread = threading.Thread(target=server.handle_request)
     server_thread.start()
 
-    def generate(_message, _token):
+    def generate(*_args):
         yield "first"
         assert release.wait(5)
         yield "second"
@@ -502,7 +504,9 @@ def test_owned_conversation_stream(owned):
         owns.assert_called_once_with("alice", ID)
         assert status == (200 if owned else 403)
         if owned:
-            generate.assert_called_once_with("Recall", "synthetic.jwt.token", ID)
+            generate.assert_called_once_with(
+                "Recall", "synthetic.jwt.token", runtime.session_id("alice", ID), ID
+            )
         else:
             generate.assert_not_called()
 

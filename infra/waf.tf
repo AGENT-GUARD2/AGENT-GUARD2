@@ -5,7 +5,7 @@
  *   Protect CloudFront with managed WAF rules and associate the Free plan.
  *
  * Responsibilities:
- *   - Enforce per-IP rate limits and AWS managed threat protections.
+ *   - Enforce per-IP rate limits, exempting only the playground canary address, and AWS managed threat protections.
  *   - Associate the edge resources with the CloudFront Free subscription.
  */
 
@@ -19,7 +19,7 @@ resource "aws_wafv2_web_acl" "web" {
     allow {}
   }
 
-  # Block IP addresses exceeding 2,000 requests in five minutes.
+  # Block IP addresses exceeding 2,000 requests in five minutes, except the playground canary address.
   rule {
     name     = "rate-limit"
     priority = 0
@@ -31,6 +31,18 @@ resource "aws_wafv2_web_acl" "web" {
         aggregate_key_type    = "IP"
         evaluation_window_sec = 300
         limit                 = 2000
+        dynamic "scope_down_statement" {
+          for_each = aws_wafv2_ip_set.canary
+          content {
+            not_statement {
+              statement {
+                ip_set_reference_statement {
+                  arn = scope_down_statement.value.arn
+                }
+              }
+            }
+          }
+        }
       }
     }
     visibility_config {

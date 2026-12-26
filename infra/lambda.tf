@@ -20,6 +20,9 @@ locals {
     mock      = { runtime = "python3.14", handler = "main.lambda_handler", timeout = 30 }
     workbench = { runtime = "python3.14", handler = "main.lambda_handler", timeout = 60 }
   }
+  # Playground also serves the 100-user load canary in synthetics.tf; elsewhere keep the tight caps.
+  api_concurrency  = var.environment == "playground" ? 150 : 25
+  mock_concurrency = var.environment == "playground" ? 25 : 5
 }
 
 ###############################
@@ -151,7 +154,8 @@ resource "aws_lambda_code_signing_config" "app" {
 ###############################
 
 # Deploy the signed API runtime and configure its service dependencies; the
-# concurrency cap leaves room for four acceptance shards resetting at once.
+# concurrency cap leaves room for four acceptance shards resetting at once, and
+# in playground for the 100-user load canary.
 resource "aws_lambda_function" "app" {
   for_each                       = { api = local.functions.api }
   function_name                  = "${local.name}-${each.key}"
@@ -161,7 +165,7 @@ resource "aws_lambda_function" "app" {
   timeout                        = each.value.timeout
   memory_size                    = 256
   architectures                  = ["arm64"]
-  reserved_concurrent_executions = 25
+  reserved_concurrent_executions = local.api_concurrency
   s3_bucket                      = aws_signer_signing_job.lambda[each.key].signed_object[0].s3[0].bucket
   s3_key                         = aws_signer_signing_job.lambda[each.key].signed_object[0].s3[0].key
   source_code_hash               = filebase64sha256("${path.module}/../artifacts/${each.key}.zip")
@@ -191,7 +195,7 @@ resource "aws_lambda_function" "mock" {
   timeout                        = local.functions.mock.timeout
   memory_size                    = 256
   architectures                  = ["arm64"]
-  reserved_concurrent_executions = 5
+  reserved_concurrent_executions = local.mock_concurrency
   s3_bucket                      = aws_signer_signing_job.lambda["mock"].signed_object[0].s3[0].bucket
   s3_key                         = aws_signer_signing_job.lambda["mock"].signed_object[0].s3[0].key
   source_code_hash               = filebase64sha256("${path.module}/../artifacts/mock.zip")
