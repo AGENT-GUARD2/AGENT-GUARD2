@@ -129,6 +129,7 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
         "frontend",
         "backend",
         "infra/openapi",
+        "infra/canary",
         "scripts/build.py",
         "scripts/services.py",
         ".github/ci/build.sh",

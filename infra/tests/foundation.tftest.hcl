@@ -77,6 +77,18 @@ mock_provider "aws" {
     override_during = plan
     defaults        = { memory_strategy_id = "strategy-abcdefghij" }
   }
+  mock_resource "aws_eip" {
+    override_during = plan
+    defaults        = { public_ip = "203.0.113.10" }
+  }
+  mock_resource "aws_wafv2_ip_set" {
+    override_during = plan
+    defaults        = { arn = "arn:aws:wafv2:us-east-1:000000000000:global/ipset/canary/test" }
+  }
+  mock_resource "aws_s3_object" {
+    override_during = plan
+    defaults        = { version_id = "version1" }
+  }
   mock_resource "aws_wafv2_web_acl" {
     override_during = plan
     defaults        = { arn = "arn:aws:wafv2:us-east-1:000000000000:global/webacl/test/test" }
@@ -972,6 +984,17 @@ run "prod_account_ownership" {
     error_message = "Production must not provision E2E test accounts."
   }
 
+  # Canaries, their accounts and the firewall exemption must remain exclusive to playground.
+  assert {
+    condition = (
+      length(aws_cognito_user.canary) == 0 && length(aws_ssm_parameter.canary) == 0 &&
+      length(aws_synthetics_canary.this) == 0 && length(aws_wafv2_ip_set.canary) == 0 &&
+      length(aws_nat_gateway.canary) == 0 &&
+      length([for statement in one([for rule in aws_wafv2_web_acl.web.rule : rule if rule.name == "rate-limit"]).statement : statement if length(statement.rate_based_statement[0].scope_down_statement) > 0]) == 0
+    )
+    error_message = "Production must not provision canaries or exempt any address from the rate limit."
+  }
+
   # Shared account ownership.
   assert {
     condition     = length(aws_api_gateway_account.logs) == 0
@@ -997,6 +1020,16 @@ run "playground_isolation" {
     environment = "playground"
   }
 
+  # Give the canary bucket a stable identity for policy assertions.
+  override_resource {
+    target          = aws_s3_bucket.canary[0]
+    override_during = plan
+    values = {
+      bucket = "agent-guard-playground-canary-abc"
+      arn    = "arn:aws:s3:::agent-guard-playground-canary-abc"
+    }
+  }
+
   # Keep resource names and stage separate from existing environments.
   assert {
     condition     = local.name == "agent-guard-playground" && aws_api_gateway_stage.api.stage_name == "playground" && length(aws_s3_bucket.lambda_packages.bucket_prefix) <= 37
@@ -1019,6 +1052,107 @@ run "playground_isolation" {
   assert {
     condition     = length(aws_api_gateway_account.logs) == 0
     error_message = "Playground must not change the shared API Gateway logging configuration."
+  }
+
+  # Provide 100 canary accounts that alternate roles, with generated encrypted credentials.
+  assert {
+    condition = (
+      length(aws_cognito_user.canary) == 100 &&
+      length([for name, user in aws_cognito_user.canary : name if startswith(name, "reader-")]) == 50 &&
+      startswith(one([for name in keys(aws_cognito_user.canary) : name if endswith(name, "-001")]), "reader-") &&
+      startswith(one([for name in keys(aws_cognito_user.canary) : name if endswith(name, "-002")]), "evaluator-") &&
+      alltrue([
+        for name, user in aws_cognito_user.canary : user.message_action == "SUPPRESS" &&
+        user.username == "canary-${name}@example.invalid" &&
+        aws_cognito_user_in_group.canary[name].group_name == split("-", name)[0] &&
+        aws_ssm_parameter.canary[name].type == "SecureString" &&
+        aws_ssm_parameter.canary[name].name == "/agent-guard-playground/canary/${name}" &&
+        random_password.canary[name].length == 32
+      ])
+    )
+    error_message = "Playground needs 100 canary accounts with generated, encrypted credentials."
+  }
+
+  # Run canaries only on request, with no schedule.
+  assert {
+    condition     = alltrue([for canary in aws_synthetics_canary.this : one(canary.schedule).expression == "rate(0 minute)" && canary.start_canary == false && canary.handler == "index.handler"])
+    error_message = "Canaries must be unscheduled and started only on request."
+  }
+
+  # Size the canaries for 2 and 100 concurrent users within the 14-minute limit.
+  assert {
+    condition = (
+      toset(keys(aws_synthetics_canary.this)) == toset(["flows", "load"]) &&
+      local.canaries["flows"].users == 2 &&
+      local.canaries["load"].users == 100 &&
+      local.canaries["load"].timeout == 840 &&
+      local.canaries["load"].max_prompts >= 100 * 7
+    )
+    error_message = "Canaries must be sized for 2 and 100 users."
+  }
+
+  # Attach both canaries to the two private canary subnets.
+  assert {
+    condition     = length(aws_subnet.canary) == 2 && alltrue([for canary in aws_synthetics_canary.this : length(canary.vpc_config) == 1])
+    error_message = "Canaries must run inside the canary VPC."
+  }
+
+  # Exempt only the NAT address from the rate limit while keeping three rules and both managed groups.
+  assert {
+    condition = (
+      aws_wafv2_ip_set.canary[0].addresses == toset(["203.0.113.10/32"]) &&
+      aws_wafv2_ip_set.canary[0].scope == "CLOUDFRONT" &&
+      length(aws_wafv2_web_acl.web.rule) == 3 &&
+      length(one([for rule in aws_wafv2_web_acl.web.rule : rule if rule.name == "rate-limit"]).statement[0].rate_based_statement[0].scope_down_statement) == 1 &&
+      one([for rule in aws_wafv2_web_acl.web.rule : rule if rule.name == "common-rules"]).priority > one([for rule in aws_wafv2_web_acl.web.rule : rule if rule.name == "rate-limit"]).priority
+    )
+    error_message = "The canary address may skip only the rate-limit rule."
+  }
+
+  # Give canary interfaces no public address.
+  assert {
+    condition     = alltrue([for subnet in aws_subnet.canary : !subnet.map_public_ip_on_launch])
+    error_message = "Canary interfaces must have no public address."
+  }
+
+  # Route canary traffic only through the NAT gateway.
+  assert {
+    condition     = toset([for route in aws_route_table.canary[0].route : route.cidr_block]) == toset(["0.0.0.0/0"]) && alltrue([for route in aws_route_table.canary[0].route : route.gateway_id == null])
+    error_message = "Canary traffic must leave only through the NAT gateway."
+  }
+
+  # Allow the canary only HTTPS out and nothing in, and record its flows.
+  assert {
+    condition     = length(aws_security_group.canary[0].egress) == 1 && one(aws_security_group.canary[0].egress).from_port == 443
+    error_message = "The canary may only send HTTPS."
+  }
+
+  # Record every canary connection.
+  assert {
+    condition     = aws_flow_log.canary[0].traffic_type == "ALL"
+    error_message = "Canary flows must be recorded."
+  }
+
+  # Let the canary read only its credential path and decrypt them only through SSM.
+  assert {
+    condition = (
+      toset(data.aws_iam_policy_document.canary[0].statement[3].actions) == toset(["ssm:GetParametersByPath"]) &&
+      alltrue([for resource in data.aws_iam_policy_document.canary[0].statement[3].resources : strcontains(resource, "parameter/agent-guard-playground/canary")]) &&
+      toset(data.aws_iam_policy_document.canary[0].statement[4].actions) == toset(["kms:Decrypt"]) &&
+      contains(one(data.aws_iam_policy_document.canary[0].statement[4].condition).values, "ssm.eu-west-3.amazonaws.com") &&
+      !contains(flatten([for statement in data.aws_iam_policy_document.canary[0].statement : statement.actions]), "ssm:GetParameter")
+    )
+    error_message = "The canary role must read only its credentials."
+  }
+
+  # Let the canary write only its own results, in a private bucket.
+  assert {
+    condition = (
+      data.aws_iam_policy_document.canary[0].statement[0].actions == toset(["s3:PutObject"]) &&
+      data.aws_iam_policy_document.canary[0].statement[0].resources == toset(["arn:aws:s3:::agent-guard-playground-canary-abc/results/*"]) &&
+      aws_s3_bucket_public_access_block.canary[0].block_public_policy
+    )
+    error_message = "The canary role must write only its results."
   }
 
   # Shorten playground rollout and bake while leaving time for the 60-second alarm to roll back.

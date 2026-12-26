@@ -4,7 +4,7 @@ Purpose:
     Build immutable deployment inputs from the checked-out commit.
 
 Responsibilities:
-    - Build frontend, OpenAPI, Lambda, and AgentCore deployment artifacts.
+    - Build frontend, OpenAPI, Lambda, canary, and AgentCore deployment artifacts.
     - Key the build cache on artifact sources only, so test-only changes reuse it.
     - Package locked dependencies and the custom Python runtime.
 """
@@ -30,6 +30,7 @@ BUILD_INPUTS = (
     "frontend",
     "backend",
     "infra/openapi",
+    "infra/canary",
     "scripts/build.py",
     "scripts/services.py",
     ".github/ci/build.sh",
@@ -39,6 +40,7 @@ BUILD_INPUTS = (
 # Tests and local tooling inside the inputs never reach an artifact.
 TEST_ONLY = re.compile(
     r"backend/[^/]+/[^/]+/tests/"
+    r"|infra/canary/tests/"
     r"|frontend/(e2e|local-preview)/"
     r"|frontend/playwright(\.live)?\.config\.ts$"
     r"|frontend/src/.*\.test\.tsx?$"
@@ -214,6 +216,15 @@ def npm_package(service, stage, temporary):
     shutil.rmtree(stage / "node_modules/.bin", ignore_errors=True)
 
 
+def canary_package(output):
+    """Place the canary sources where the Synthetics Node.js runtime loads them."""
+    source = ROOT / "infra/canary/src"
+    with tempfile.TemporaryDirectory(dir=output) as temp:
+        stage = Path(temp) / "stage"
+        shutil.copytree(source, stage / "nodejs/node_modules")
+        zip_tree(stage, output / "canary.zip")
+
+
 def container_package(service, output):
     target = output / "agentcore" / service.path.name
     target.mkdir(parents=True)
@@ -294,6 +305,8 @@ def main():
                 "From repo root: bash .github/ci/build.sh",
             ):
                 zip_tree(stage, output / f"{service.path.name}.zip")
+    with operation("Archive canary", "From repo root: bash .github/ci/build.sh"):
+        canary_package(output)
     with operation(
         "Stage OpenAPI template", "From repo root: bash .github/ci/build.sh"
     ):

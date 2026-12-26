@@ -252,6 +252,7 @@ jobs:
           ci_run 'Validate Terraform' 'cd infra && terraform validate' terraform validate
           ci_run 'Install Cedar test evaluator' 'cd infra && npm ci --prefix tests/cedar --ignore-scripts' npm ci --prefix tests/cedar --ignore-scripts --no-audit
           ci_run 'Evaluate Cedar permission matrix' 'cd infra && npm --prefix tests/cedar test' npm --prefix tests/cedar test
+          ci_run 'Test canary' 'cd infra/canary && node --test tests/*.test.js' node --test canary/tests/*.test.js
           ci_test 'Terraform tests' 'cd infra && terraform test' terraform test -junit-xml
         working-directory: infra
 

@@ -213,11 +213,24 @@ def test_build_discovers_multiple_lambdas(tmp_path, monkeypatch):
     (tmp_path / "frontend/dist/index.html").write_text("app")
     (tmp_path / "infra/openapi").mkdir(parents=True)
     (tmp_path / "infra/openapi/openapi.json.tftpl").write_text("{}")
+    (tmp_path / "infra/canary/src").mkdir(parents=True)
+    (tmp_path / "infra/canary/src/index.js").write_text("exports.handler = 1;")
     build.prepare()
     build.main()
     for name in ("first", "mock"):
         with zipfile.ZipFile(tmp_path / "artifacts" / f"{name}.zip") as archive:
             assert archive.namelist() == ["main.py", "nested/module.py"]
+    with zipfile.ZipFile(tmp_path / "artifacts/canary.zip") as archive:
+        assert archive.namelist() == ["nodejs/node_modules/index.js"]
+
+
+# Verify canary tests are excluded from the build cache key while its sources are included.
+def test_canary_sources_key_the_build_cache():
+    listing = "100644 blob a\tinfra/canary/src/index.js\n100644 blob b\tinfra/canary/tests/x.test.js"
+    assert build.build_inputs_digest(listing) == build.build_inputs_digest(
+        listing.split("\n")[0]
+    )
+    assert "infra/canary" in build.BUILD_INPUTS
 
 
 # Verify packaging normalizes image/archive timestamps and preserves the inspected ARM image in its plan bundle.
@@ -329,6 +342,8 @@ def test_build_discovers_agentcore(tmp_path, monkeypatch):
     (tmp_path / "frontend/dist/index.html").write_text("app")
     (tmp_path / "infra/openapi").mkdir(parents=True)
     (tmp_path / "infra/openapi/openapi.json.tftpl").write_text("{}")
+    (tmp_path / "infra/canary/src").mkdir(parents=True)
+    (tmp_path / "infra/canary/src/index.js").write_text("exports.handler = 1;")
     build.prepare()
     build.main()
     assert packaged == [(service, tmp_path / "artifacts")]

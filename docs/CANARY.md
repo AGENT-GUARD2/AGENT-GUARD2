@@ -1,0 +1,34 @@
+# Synthetic canaries
+
+Playground only. Two CloudWatch Synthetics canaries run scripted chat flows against the deployed app. Neither has a schedule: each `start-canary` call runs once.
+
+| Canary | Virtual users | Purpose |
+| --- | --- | --- |
+| `agent-guard-playground-flows` | 2 (one reader, one evaluator) | Every scenario once. Quick regression check. |
+| `agent-guard-playground-load` | 100 (50 readers, 50 evaluators) | Every scenario for all users at once. Passes at 95% success or more. |
+
+## Run
+
+```bash
+aws synthetics start-canary --name agent-guard-playground-flows --region eu-west-3
+aws synthetics get-canary-runs --name agent-guard-playground-flows --region eu-west-3 --query 'CanaryRuns[0].Status'
+```
+
+Each run sends real model requests. A 100-user run plans about 700 prompts; `MAX_TOTAL_PROMPTS` stops a run that would exceed its budget before any request is sent.
+
+## How it works
+
+- Code: `infra/canary/src`, packaged by `scripts/build.py` as `artifacts/canary.zip`. Tests: `node --test infra/canary/tests/*.test.js`.
+- Accounts: 100 Terraform-generated Cognito users (`canary-<role>-<nnn>@example.invalid`). Credentials sit in encrypted SSM parameters under `/agent-guard-playground/canary/`. Roles alternate by number, so the first N accounts always mix readers and evaluators.
+- Sign-in: SRP (the only flow the web client allows). All users sign in first, in batches of 20, then every flow starts together.
+- Scenarios: `infra/canary/src/scenarios.json`. Single and multi-prompt flows, tool use per role, and bad input (empty, oversized, invalid token, prompt injection, denied tools). Assertions check outcomes (HTTP status, `done`, or `error:<code>`), not model wording.
+- Cleanup: each conversation is deleted at the end of its scenario. Long-term memory extracted from the synthetic prompts is not reset by the canary.
+- Metrics: namespace `AgentGuard/Canary` (per-scenario runs, failures, p50/p95 duration, first-byte p95; overall users, runs, failures, success percent), plus the standard `CloudWatchSynthetics` metrics.
+
+## Network and firewall
+
+The canaries run in their own VPC and leave through one NAT gateway. The WAF `rate-limit` rule skips that single address (`aws_wafv2_ip_set.canary`), so 100 users do not trip the 2,000 requests per five minutes per-IP limit. Managed rule groups still inspect canary requests, which is why the oversized-message scenario accepts a WAF 403 as well as an API 400. VPC flow logs of the canary network are kept for a year.
+
+## Limits
+
+A run lasts at most 14 minutes. Cognito sign-in rates, Bedrock and AgentCore quotas are the likely ceilings for the load canary; throttling shows up as failed scenarios.
