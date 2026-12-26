@@ -164,10 +164,12 @@ test("C04/C06 owned recall, isolation, archive lifecycle and memory reset", asyn
   const name = reader.getByRole("textbox", { name: "Conversation name" });
   await name.fill(renamed);
   await name.press("Enter");
+  // One history read takes several seconds and the first can start before the rename is saved.
   await expect
     .poll(
       async () =>
         (await history(reader)).find((entry) => entry.id === saved!.id)?.title,
+      { timeout: 60_000 },
     )
     .toBe(renamed);
   await proof(reader, info, "short-term-recall-and-history");
