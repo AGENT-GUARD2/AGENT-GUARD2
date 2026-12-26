@@ -11,6 +11,7 @@ const env = {
   CREDENTIALS_PATH: "/agent-guard-playground/canary/",
   CONCURRENCY: "4",
   MAX_TOTAL_PROMPTS: "100",
+  RAMP_SECONDS: "0",
   SCENARIOS: "all",
   MIN_SUCCESS_PERCENT: "100",
 };
@@ -27,7 +28,16 @@ test("readConfig parses the run configuration", () => {
   const config = readConfig(env);
   assert.equal(config.concurrency, 4);
   assert.equal(config.minSuccessPercent, 100);
+  assert.equal(config.rampSeconds, 0);
   assert.deepEqual(config.scenarioNames, null);
+});
+
+// The ramp must be a whole number of seconds within the canary timeout.
+test("readConfig bounds the start ramp", () => {
+  assert.equal(readConfig({ ...env, RAMP_SECONDS: "120" }).rampSeconds, 120);
+  for (const value of [undefined, "-1", "601", "1.5"]) {
+    assert.throws(() => readConfig({ ...env, RAMP_SECONDS: value }), /RAMP_SECONDS/);
+  }
 });
 
 // Missing or unsafe values are rejected before any request is made.
@@ -91,15 +101,20 @@ test("run rejects unknown scenario names", async () => {
   await assert.rejects(run(config, { loadAccounts: async () => accounts }), /Unknown scenarios: nope/);
 });
 
-// The run returns normally when every scenario passes.
+// The run returns normally when every scenario passes, passing the ramp in milliseconds.
 test("run resolves when every scenario passes", async () => {
-  const config = readConfig(env);
+  const config = readConfig({ ...env, RAMP_SECONDS: "120" });
+  let rampMs;
   const deps = {
     loadAccounts: async () => accounts,
-    runAll: async () => [{ scenario: "s", ok: true, ttfbMs: 1, durationMs: 1 }],
+    runAll: async (options) => {
+      rampMs = options.rampMs;
+      return [{ scenario: "s", ok: true, ttfbMs: 1, durationMs: 1 }];
+    },
     emitMetrics: () => {},
     log: () => {},
   };
   const summary = await run(config, deps);
   assert.equal(summary.failed, 0);
+  assert.equal(rampMs, 120000);
 });

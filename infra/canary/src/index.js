@@ -40,6 +40,7 @@ function readConfig(env) {
     credentialsPath: text("CREDENTIALS_PATH", /^\/[\w./-]*\/$/),
     concurrency: integer(env, "CONCURRENCY", 1, 1000),
     maxPrompts: integer(env, "MAX_TOTAL_PROMPTS", 1, 100000),
+    rampSeconds: integer(env, "RAMP_SECONDS", 0, 600),
     minSuccessPercent,
     scenarioNames: names === "all" ? null : names.split(",").map((name) => name.trim()),
   };
@@ -122,7 +123,7 @@ async function run(config, deps = {}) {
     signIn: () =>
       signIn({ region: config.region, clientId: config.clientId, poolId: config.poolId, username: account.email, password: account.password }),
   }));
-  const results = await execute({ scenarios, users, ctx: realContext(config.baseUrl), maxPrompts: config.maxPrompts });
+  const results = await execute({ scenarios, users, ctx: realContext(config.baseUrl), maxPrompts: config.maxPrompts, rampMs: config.rampSeconds * 1000 });
   const summary = summarize(results);
   publish(summary, { users: users.length });
   log(JSON.stringify({ canary: "summary", users: users.length, total: summary.total, failed: summary.failed, successPercent: summary.successPercent, failures: summary.failures }));

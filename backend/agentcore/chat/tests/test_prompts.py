@@ -208,7 +208,7 @@ def test_render_rejects_invalid_values(values):
 
 
 # Create the Bedrock Agent client lazily in the configured region with bounded timeouts
-# and enough backed-off retries to ride out GetPrompt's fixed 10 requests per second.
+# and a few backed-off retries for bursts against GetPrompt's fixed 10 requests per second.
 def test_default_client_is_created_once(monkeypatch):
     created = client()
     factory = Mock(return_value=created)
@@ -222,5 +222,5 @@ def test_default_client_is_created_once(monkeypatch):
     assert factory.call_args.kwargs["region_name"] == "eu-west-3"
     config = factory.call_args.kwargs["config"]
     assert (config.connect_timeout, config.read_timeout) == (3, 5)
-    assert config.retries == {"total_max_attempts": 6, "mode": "standard"}
+    assert config.retries == {"total_max_attempts": 3, "mode": "standard"}
     assert created.get_prompt.call_count == 6

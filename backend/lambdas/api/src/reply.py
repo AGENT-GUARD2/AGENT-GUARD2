@@ -5,16 +5,16 @@ Purpose:
 
 Responsibilities:
     - Invoke only the deployment-selected Runtime endpoint using the caller's Cognito bearer token.
-    - Isolate requests in fresh sessions and validate bounded JSON replies.
+    - Reuse one Runtime session per user and conversation, and validate bounded JSON replies.
     - Withhold all text on failed responses and close response streams.
 """
 
+import hashlib
 import http.client
 import json
 import os
 from contextlib import closing
 from urllib.parse import quote_plus, urlencode
-from uuid import uuid4
 
 from http_helpers import valid_text
 
@@ -27,7 +27,16 @@ class RuntimeReplyError(ValueError):
     pass
 
 
-def reply(message, token, conversation_id=None):
+def session_id(user, conversation_id=None):
+    """Derive the Runtime session from the owner, so a session never serves two users."""
+    # Each new session is a fresh microVM that fetches every role prompt, and GetPrompt is
+    # capped at 10 requests per second per account, so sessions are reused across turns.
+    # shortcut: AgentCore may reject concurrent requests on one session (two tabs on one
+    # conversation); they fail closed as a Runtime error. Revisit if the UI allows parallel turns.
+    return hashlib.sha256(f"{user}\n{conversation_id or ''}".encode()).hexdigest()
+
+
+def reply(message, token, session, conversation_id=None):
     conn = http.client.HTTPSConnection(os.environ["AGENTCORE_RUNTIME_HOST"], timeout=3)
     try:
         conn.connect()
@@ -55,7 +64,7 @@ def reply(message, token, conversation_id=None):
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": str(uuid4()),
+                "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session,
             },
         )
         with closing(conn.getresponse()) as stream:

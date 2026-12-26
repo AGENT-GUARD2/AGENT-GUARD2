@@ -38,7 +38,9 @@ The canaries run in their own VPC and leave through one NAT gateway. The WAF `ra
 
 In playground the API Lambda reserves 150 concurrent executions and the mock tool target 25, so 100 users are not throttled by Lambda (dev and prod keep 25 and 5). The first 100-user run at 25 failed 336 of 550 scenario runs with HTTP 429.
 
-Every Runtime session reads its three managed prompts, and Bedrock `GetPrompt` is fixed at 10 requests per second (not adjustable). The first 100-user run peaked at 27 per second: 21 reads were throttled and 7 requests failed with `configuration_unavailable`. The prompt client now retries up to 6 attempts with backoff.
+Every new Runtime session is a fresh microVM that reads the three managed prompts, and Bedrock `GetPrompt` is fixed at 10 requests per second per account (not adjustable). The API used to open a new session for every request, which capped the whole account at about 3 chat requests per second: the second 100-user run made 2,910 `GetPrompt` calls in 90 seconds, 1,975 were throttled, and 200 of 550 scenario runs failed with `configuration_unavailable`. The API now reuses one session per user and conversation (a SHA-256 of the Cognito subject and conversation ID), so prompts are read once per conversation. The prompt client keeps 3 backed-off attempts for short bursts; more retries only add load under sustained throttling.
+
+The load canary starts its 100 users evenly over 120 seconds (`RAMP_SECONDS`), because each scenario opens a new conversation and so a new session. A full run still needs about 900 `GetPrompt` calls, so the ramp keeps the average under the 10 per second limit.
 
 Conversation deletes retry 429 and 5xx responses up to four times, so throttling does not leave canary conversations behind.
 

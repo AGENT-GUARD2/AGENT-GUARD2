@@ -141,6 +141,21 @@ test("runAll signs everyone in first and runs flows together", async () => {
   assert.equal(peak, 5);
 });
 
+// With a ramp, user N waits N/users of it before its first scenario; the first user starts at once.
+test("runAll spreads user start times across the ramp", async () => {
+  const waits = [];
+  const users = Array.from({ length: 4 }, (_, index) => ({ id: `u${index}`, role: "reader", signIn: async () => "t" }));
+  const results = await runAll({
+    scenarios: valid,
+    users,
+    rampMs: 1000,
+    sleep: async (ms) => { waits.push(ms); },
+    runScenario: async () => ({ ok: true, ttfbMs: 1, durationMs: 1 }),
+  });
+  assert.equal(results.length, 4);
+  assert.deepEqual(waits, [250, 500, 750]);
+});
+
 // A user that cannot sign in is recorded as a failure instead of aborting the run.
 test("runAll records sign-in failures", async () => {
   const users = [

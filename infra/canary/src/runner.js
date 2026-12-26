@@ -7,7 +7,7 @@
  * Responsibilities:
  *   - Reject malformed scenarios and plans above the prompt budget.
  *   - Execute each scenario like the web client: save, stream, save, then delete.
- *   - Sign every user in before starting flows together, then summarize results.
+ *   - Sign every user in, start their flows spread over the ramp, then summarize results.
  */
 
 const crypto = require("node:crypto");
@@ -103,8 +103,11 @@ function promptCount(scenarios, users) {
   );
 }
 
-// Sign in everyone in small batches to respect Cognito rate limits, then run all flows concurrently.
-async function runAll({ scenarios, users, ctx = {}, maxPrompts = Infinity, signInBatch = 20, runScenario: run = runScenario }) {
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Sign in everyone in small batches to respect Cognito rate limits, then start user flows evenly
+// across the ramp: each first request opens Runtime sessions whose prompt reads share 10/s.
+async function runAll({ scenarios, users, ctx = {}, maxPrompts = Infinity, signInBatch = 20, rampMs = 0, sleep = wait, runScenario: run = runScenario }) {
   const planned = promptCount(scenarios, users);
   if (planned > maxPrompts) throw new Error(`Planned ${planned} prompts exceeds the prompt budget of ${maxPrompts}`);
   const sessions = new Array(users.length);
@@ -123,6 +126,7 @@ async function runAll({ scenarios, users, ctx = {}, maxPrompts = Infinity, signI
     users.map(async (user, index) => {
       const { token, error } = sessions[index];
       if (error) return [{ user: user.id, scenario: "sign-in", ok: false, error, ttfbMs: 0, durationMs: 0 }];
+      if (rampMs > 0 && index > 0) await sleep(Math.round((rampMs * index) / users.length));
       const rows = [];
       for (const [name, scenario] of Object.entries(scenarios)) {
         if (scenario.role !== user.role) continue;

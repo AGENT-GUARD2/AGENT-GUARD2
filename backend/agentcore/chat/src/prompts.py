@@ -79,9 +79,9 @@ def _bedrock(region):
             config=Config(
                 connect_timeout=3,
                 read_timeout=5,
-                # Every Runtime session is a fresh process that reads all role prompts, and
-                # GetPrompt is fixed at 10 requests per second, so bursts need backed-off retries.
-                retries={"total_max_attempts": 6, "mode": "standard"},
+                # GetPrompt is fixed at 10 requests per second per account; a few backed-off
+                # retries absorb bursts, while more would only add load under sustained throttling.
+                retries={"total_max_attempts": 3, "mode": "standard"},
             ),
         )
     return _client

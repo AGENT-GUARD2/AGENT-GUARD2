@@ -1079,16 +1079,18 @@ run "playground_isolation" {
     error_message = "Canaries must be unscheduled and started only on request."
   }
 
-  # Size the canaries for 2 and 100 concurrent users within the 14-minute limit.
+  # Size the canaries for 2 and 100 concurrent users within the 14-minute limit, ramping the load start.
   assert {
     condition = (
       toset(keys(aws_synthetics_canary.this)) == toset(["flows", "load"]) &&
       local.canaries["flows"].users == 2 &&
       local.canaries["load"].users == 100 &&
       local.canaries["load"].timeout == 840 &&
-      local.canaries["load"].max_prompts >= 100 * 7
+      local.canaries["load"].max_prompts >= 100 * 7 &&
+      one(aws_synthetics_canary.this["flows"].run_config).environment_variables.RAMP_SECONDS == "0" &&
+      one(aws_synthetics_canary.this["load"].run_config).environment_variables.RAMP_SECONDS == "120"
     )
-    error_message = "Canaries must be sized for 2 and 100 users."
+    error_message = "Canaries must be sized for 2 and 100 users, and the load must start over two minutes."
   }
 
   # Attach both canaries to the two private canary subnets.

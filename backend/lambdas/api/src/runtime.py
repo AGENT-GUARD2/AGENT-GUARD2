@@ -20,7 +20,7 @@ from types import SimpleNamespace
 import history
 from http_helpers import request_body, valid_text
 from main import lambda_handler
-from reply import RuntimeReplyError, ToolDeniedError, reply
+from reply import RuntimeReplyError, ToolDeniedError, reply, session_id
 from services import UnauthorizedError, bearer_token, identity
 
 
@@ -110,10 +110,8 @@ def stream_response(event):
     def events():
         try:
             for text in heartbeats(
-                lambda: (
-                    reply(message, token, conversation_id)
-                    if conversation_id is not None
-                    else reply(message, token)
+                lambda: reply(
+                    message, token, session_id(user, conversation_id), conversation_id
                 )
             ):
                 yield KEEPALIVE if text is None else frame("delta", {"text": text})

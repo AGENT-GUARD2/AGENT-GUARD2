@@ -22,8 +22,9 @@ locals {
   } : {}
   canary_runtime = "syn-nodejs-5.5"
   canaries = local.canary_enabled ? {
-    flows = { users = 2, max_prompts = 40, min_success = 100, timeout = 300, memory = 1024 }
-    load  = { users = 100, max_prompts = 1000, min_success = 95, timeout = 840, memory = 2048 }
+    # Load starts users over two minutes: Bedrock GetPrompt allows 10 requests per second per account.
+    flows = { users = 2, max_prompts = 40, min_success = 100, timeout = 300, memory = 1024, ramp = 0 }
+    load  = { users = 100, max_prompts = 1000, min_success = 95, timeout = 840, memory = 2048, ramp = 120 }
   } : {}
 }
 
@@ -445,7 +446,7 @@ resource "aws_iam_role_policy" "canary" {
 # Canaries:
 # No schedule. Start a run with `aws synthetics start-canary --name <name>`; it
 # runs once and stops. "flows" runs every scenario with two users; "load" runs
-# them with 100 users at once.
+# them with 100 users that start evenly over two minutes and then overlap.
 ###############################
 
 # Run the scripted chat flows once per start, from inside the canary VPC.
@@ -475,6 +476,7 @@ resource "aws_synthetics_canary" "this" {
       CREDENTIALS_PATH    = "/${local.name}/canary/"
       CONCURRENCY         = tostring(each.value.users)
       MAX_TOTAL_PROMPTS   = tostring(each.value.max_prompts)
+      RAMP_SECONDS        = tostring(each.value.ramp)
       MIN_SUCCESS_PERCENT = tostring(each.value.min_success)
       SCENARIOS           = "all"
     }
