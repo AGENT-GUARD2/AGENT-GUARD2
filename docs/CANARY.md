@@ -31,4 +31,6 @@ The canaries run in their own VPC and leave through one NAT gateway. The WAF `ra
 
 ## Limits
 
+In playground the API Lambda reserves 150 concurrent executions and the mock tool target 25, so 100 users are not throttled by Lambda (dev and prod keep 25 and 5). The first 100-user run at 25 failed 336 of 550 scenario runs with HTTP 429.
+
 A run lasts at most 14 minutes. Cognito sign-in rates, Bedrock and AgentCore quotas are the likely ceilings for the load canary; throttling shows up as failed scenarios.

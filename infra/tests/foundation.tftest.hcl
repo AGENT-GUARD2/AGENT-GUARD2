@@ -543,8 +543,8 @@ run "dev_security_boundaries" {
 
   # Bound API concurrency with room for four acceptance shards resetting two accounts at once.
   assert {
-    condition     = aws_lambda_function.app["api"].reserved_concurrent_executions == 25
-    error_message = "The API Lambda must reserve 25 concurrent executions."
+    condition     = aws_lambda_function.app["api"].reserved_concurrent_executions == 25 && aws_lambda_function.mock.reserved_concurrent_executions == 5
+    error_message = "Outside playground the API Lambda must reserve 25 and the tool target 5 concurrent executions."
   }
 
   ###############################
@@ -1163,6 +1163,12 @@ run "playground_isolation" {
       aws_s3_bucket_public_access_block.canary[0].block_public_policy
     )
     error_message = "The canary role must write only its results."
+  }
+
+  # Give the API room for 100 concurrent canary users and the tool target room for their tool calls.
+  assert {
+    condition     = aws_lambda_function.app["api"].reserved_concurrent_executions == 150 && aws_lambda_function.mock.reserved_concurrent_executions == 25
+    error_message = "Playground must reserve 150 API and 25 tool-target executions for the 100-user canary."
   }
 
   # Shorten playground rollout and bake while leaving time for the 60-second alarm to roll back.
