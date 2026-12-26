@@ -1145,6 +1145,16 @@ run "playground_isolation" {
     error_message = "The canary role must read only its credentials."
   }
 
+  # Let the canary publish only the Synthetics metrics namespace.
+  assert {
+    condition = (
+      toset(data.aws_iam_policy_document.canary[0].statement[5].actions) == toset(["cloudwatch:PutMetricData"]) &&
+      one(data.aws_iam_policy_document.canary[0].statement[5].condition).variable == "cloudwatch:namespace" &&
+      toset(one(data.aws_iam_policy_document.canary[0].statement[5].condition).values) == toset(["CloudWatchSynthetics"])
+    )
+    error_message = "The canary may publish metrics only to the CloudWatchSynthetics namespace."
+  }
+
   # Let the canary write only its own results, in a private bucket.
   assert {
     condition = (

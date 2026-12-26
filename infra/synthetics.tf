@@ -423,6 +423,16 @@ data "aws_iam_policy_document" "canary" {
       values   = ["ssm.${var.region}.amazonaws.com"]
     }
   }
+  # Synthetics publishes SuccessPercent and Duration for each run; PutMetricData has no resource ARN.
+  statement {
+    actions   = ["cloudwatch:PutMetricData"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "cloudwatch:namespace"
+      values   = ["CloudWatchSynthetics"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "canary" {
