@@ -93,3 +93,39 @@ test("saveTurn raises when history rejects the write", async () => {
     /History save returned HTTP 500/,
   );
 });
+
+// Deletes retry throttled or failed responses so cleanup does not leak conversations.
+test("deleteConversation retries 429 and 5xx responses with backoff", async () => {
+  const statuses = [429, 503, 200];
+  const delays = [];
+  const fetchImpl = async () => new Response("{}", { status: statuses.shift() });
+  await deleteConversation({ baseUrl: "https://x.example", token: "t", id: "c", fetchImpl, sleep: async (ms) => delays.push(ms) });
+  assert.equal(statuses.length, 0);
+  assert.equal(delays.length, 2);
+  assert.ok(delays[1] > delays[0]);
+});
+
+// A delete that keeps failing reports the last status after the retry budget.
+test("deleteConversation gives up after four attempts", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return new Response("{}", { status: 429 });
+  };
+  await assert.rejects(
+    deleteConversation({ baseUrl: "https://x.example", token: "t", id: "c", fetchImpl, sleep: async () => {} }),
+    /History delete returned HTTP 429/,
+  );
+  assert.equal(calls, 4);
+});
+
+// A client error is not retried because repeating it cannot succeed.
+test("deleteConversation does not retry a 403", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return new Response("{}", { status: 403 });
+  };
+  await assert.rejects(deleteConversation({ baseUrl: "https://x.example", token: "t", id: "c", fetchImpl, sleep: async () => {} }), /HTTP 403/);
+  assert.equal(calls, 1);
+});

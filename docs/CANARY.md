@@ -25,6 +25,11 @@ Each run sends real model requests. A 100-user run plans about 700 prompts; `MAX
 - Cleanup: each conversation is deleted at the end of its scenario. Long-term memory extracted from the synthetic prompts is not reset by the canary.
 - Metrics: namespace `AgentGuard/Canary` (per-scenario runs, failures, p50/p95 duration, first-byte p95; overall users, runs, failures, success percent), plus the standard `CloudWatchSynthetics` metrics.
 
+## Alarms during a load run
+
+- `agent-guard-playground-4XXError` fires on every 100-user run, because the bad-input scenarios return 400, 401 and 403 on purpose.
+- `agent-guard-playground-config-failure` is the automatic AppConfig rollback trigger. Prompt-read failures under load fire it. Do not run the load canary while a deployment is applying.
+
 ## Network and firewall
 
 The canaries run in their own VPC and leave through one NAT gateway. The WAF `rate-limit` rule skips that single address (`aws_wafv2_ip_set.canary`), so 100 users do not trip the 2,000 requests per five minutes per-IP limit. Managed rule groups still inspect canary requests, which is why the oversized-message scenario accepts a WAF 403 as well as an API 400. VPC flow logs of the canary network are kept for a year.
@@ -32,5 +37,9 @@ The canaries run in their own VPC and leave through one NAT gateway. The WAF `ra
 ## Limits
 
 In playground the API Lambda reserves 150 concurrent executions and the mock tool target 25, so 100 users are not throttled by Lambda (dev and prod keep 25 and 5). The first 100-user run at 25 failed 336 of 550 scenario runs with HTTP 429.
+
+Every Runtime session reads its three managed prompts, and Bedrock `GetPrompt` is fixed at 10 requests per second (not adjustable). The first 100-user run peaked at 27 per second: 21 reads were throttled and 7 requests failed with `configuration_unavailable`. The prompt client now retries up to 6 attempts with backoff.
+
+Conversation deletes retry 429 and 5xx responses up to four times, so throttling does not leave canary conversations behind.
 
 A run lasts at most 14 minutes. Cognito sign-in rates, Bedrock and AgentCore quotas are the likely ceilings for the load canary; throttling shows up as failed scenarios.

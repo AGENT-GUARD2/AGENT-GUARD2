@@ -6,7 +6,7 @@
  *
  * Responsibilities:
  *   - Stream a chat reply and classify its outcome from the SSE events.
- *   - Save turns and delete conversations through the history endpoint.
+ *   - Save turns and delete conversations through the history endpoint, retrying throttled deletes.
  *   - Measure first-byte and total latency for each request.
  */
 
@@ -97,9 +97,19 @@ function saveTurn({ conversation, turn, ...rest }) {
   return postHistory({ ...rest, payload: { action: "save", conversation, turn } });
 }
 
-// Remove a conversation created by the canary.
-function deleteConversation({ id, ...rest }) {
-  return postHistory({ ...rest, payload: { action: "delete", id } });
+const DELETE_ATTEMPTS = 4;
+const retryable = (error) => /HTTP (429|5\d\d)$/.test(error.message);
+
+// Remove a conversation created by the canary; deletes are idempotent, so throttling is retried.
+async function deleteConversation({ id, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), ...rest }) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await postHistory({ ...rest, payload: { action: "delete", id } });
+    } catch (error) {
+      if (attempt >= DELETE_ATTEMPTS || !retryable(error)) throw error;
+      await sleep(1000 * 2 ** attempt * (0.5 + Math.random() / 2));
+    }
+  }
 }
 
 module.exports = { parseEvents, sendMessage, saveTurn, deleteConversation };
