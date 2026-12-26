@@ -8,6 +8,7 @@ Responsibilities:
     - Reject failed, oversized and malformed responses and close every stream.
 """
 
+import hashlib
 import io
 import json
 from unittest.mock import Mock
@@ -50,7 +51,8 @@ def response(body=b'{"reply":"Checked answer"}', **overrides):
 def test_session_id_is_scoped_to_user_and_conversation():
     conversation = "22222222-2222-4222-8222-222222222222"
     session = reply.session_id("alice", conversation)
-    assert session == reply.session_id("alice", conversation)
+    assert session == hashlib.sha256(f"alice\n{conversation}".encode()).hexdigest()
+    assert reply.session_id("alice") == hashlib.sha256(b"alice\n").hexdigest()
     assert len(session) == 64
     assert session.isalnum()
     assert (

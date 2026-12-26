@@ -314,8 +314,8 @@ pricing decisions are tasks to resolve, not reasons to omit implementation.
 4. **Evaluation (next):** Start the E01 dataset, E02 campaign runner and E03
    Bedrock judge as the next tasks after the canaries, followed by E04 reports
    and the E05 learning campaigns.
-5. **Code review and security audit (planned):** Q01 and Q02 follow the
-   evaluation work; they are not started yet.
+5. **Code review, security audit and UI/UX makeover (planned):** Q01, Q02 and
+   Q03 follow the evaluation work; they are not started yet.
 
 Available credit is assumed for planning. Verify service eligibility, expiry,
 baseline charges and campaign costs privately alongside the relevant work (F02);
@@ -390,6 +390,7 @@ The task descriptions and acceptance column are the checklist, not proof of comp
 | X12 | Episodic-memory experiment | C05, E04 | Benefit over initial strategies; poisoning/deletion tests | Pending | Pending | Todo | — |
 | Q01 | Senior code review, refactor and CI hardening (planned) | E03 | One review per language (Python, Terraform, TypeScript/React, canary JavaScript, shell, GitHub Actions); anti-patterns, unsafe patterns and inaccurate comments fixed; new findings caught deterministically by CI linters and checks without weakened rules | Pending | Pending | Todo | — |
 | Q02 | Security audit with the Cloudflare `security-audit` skill (planned) | Q01 | Whole-codebase source-first audit; validated findings fixed or recorded with owner and priority; reproductions only local unless separately approved | Pending | Pending | Todo | — |
+| Q03 | UI/UX makeover (planned) | C08, C09 | Modern, minimalist, premium and coherent chat experience comparable to leading assistants; one documented design system (DESIGN.md tokens, type, spacing, motion) applied to login, chat, history and activity monitor; responsive and accessible (keyboard, contrast, reduced motion); existing functions and security behavior preserved; updated Playwright regression and visual checks | Pending | Pending | Todo | — |
 
 F05 uses `ubuntu-24.04` for general checks and `ubuntu-24.04-arm` for native ARM
 builds. Preserve pinned tools, architecture-specific caches, checksums, OIDC,
@@ -509,7 +510,7 @@ The final audit is itself mandatory work:
 
 | ID | Task | Dependencies | Acceptance / required tests | Implementation | Tests | Status | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| A01 | Audit every requested capability and all additional scoped ideas | F01–F06, D01, C01–C11, O01–O07, E01–E07, X01–X12, Q01, Q02 | Every row Done; no unresolved acceptance checkbox; evidence matches final revision | Pending | Pending | Todo | — |
+| A01 | Audit every requested capability and all additional scoped ideas | F01–F06, D01, C01–C11, O01–O07, E01–E07, X01–X12, Q01–Q03 | Every row Done; no unresolved acceptance checkbox; evidence matches final revision | Pending | Pending | Todo | — |
 | A02 | Full regression and end-to-end demonstration | A01 | Required gates pass; real UI exercises orchestrator and both specialists, memory, safety switching, all tools, tracing, dashboards and evaluations; failures and rollback exercised | Pending | Pending | Todo | — |
 | A03 | Final credit reconciliation and resource cleanup | A02, E05, E06 | Distinguish estimated/confirmed eligible spend; retained resources priced; approved cleanup verified; no claim of a hard billing cap | Pending | Pending | Todo | — |
 
@@ -532,6 +533,7 @@ Requirement coverage:
 | CloudWatch Synthetics user journeys and heavy load with 100 concurrent authenticated users | E07, F06, O05–O07, A01, A02 |
 | Structure, testing and complete delivery evidence | F01, C01, C08, Q01, A01, A02 |
 | Code quality and security review | Q01, Q02, A01 |
+| Professional, coherent UI/UX | Q03, A02 |
 
 ## Budget and execution approvals
 
