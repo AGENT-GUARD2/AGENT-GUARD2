@@ -30,7 +30,11 @@ def check_file(source: Path) -> list[str]:
             following = index + 1
             while following < len(lines) and not lines[following].strip():
                 following += 1
-            if following > index + 1 and following < len(lines) and lines[following].strip() == "}":
+            if (
+                following > index + 1
+                and following < len(lines)
+                and lines[following].strip() == "}"
+            ):
                 errors.append(f"{source}:{index + 1}: attach comment to the next line")
     return errors
 
@@ -39,7 +43,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("root", type=Path)
     root = parser.parse_args().root
-    errors = [error for source in sorted(root.glob("*.tf")) for error in check_file(source)]
+    errors = [
+        error for source in sorted(root.glob("*.tf")) for error in check_file(source)
+    ]
     for error in errors:
         print(error)
     return bool(errors)
