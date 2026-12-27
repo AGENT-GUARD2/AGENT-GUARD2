@@ -230,7 +230,8 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
   );
   expect(input.getAttribute("aria-describedby")).toBe("message-limit");
   fireEvent.keyDown(input, { key: "Enter" });
-  fireEvent.submit(input.form!);
+  if (!input.form) throw new Error("Message form missing");
+  fireEvent.submit(input.form);
   expect(input.value).toBe(maxDraft + "b");
   expect(fetch).not.toHaveBeenCalledWith(
     "/api/v1/chat/messages/stream",
@@ -267,8 +268,12 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
       ([url, init]) =>
         url === "/api/v1/chat/history" && init?.method === "POST",
     );
-  const saved = JSON.parse(savedCall![1]!.body as string);
-  expect(JSON.parse(streamCall![1]!.body as string)).toEqual({
+  const savedBody = savedCall?.[1]?.body;
+  const streamBody = streamCall?.[1]?.body;
+  if (typeof savedBody !== "string" || typeof streamBody !== "string")
+    throw new Error("Expected history and stream requests");
+  const saved = JSON.parse(savedBody);
+  expect(JSON.parse(streamBody)).toEqual({
     message: pasted.slice(0, -2),
     conversationId: saved.conversation.id,
   });
@@ -279,7 +284,7 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
   ).toBeGreaterThan(0);
 });
 it("shows Neon Drift until the first reply delta on each request", async () => {
-  let stream: ReadableStreamDefaultController<Uint8Array>;
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((url) =>
@@ -291,7 +296,7 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
               new Response(
                 new ReadableStream<Uint8Array>({
                   start(controller) {
-                    stream = controller;
+                    streams.push(controller);
                   },
                 }),
                 { headers: { "content-type": "text/event-stream" } },
@@ -323,7 +328,9 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
           .mock.calls.filter(([url]) => url === "/api/v1/chat/messages/stream"),
       ).toHaveLength(turn),
     );
-    stream!.enqueue(
+    const stream = streams.at(-1);
+    if (!stream) throw new Error("Reply stream missing");
+    stream.enqueue(
       encoder.encode(
         `event: delta\ndata: ${JSON.stringify({ text: `**Reply ${turn}**` })}\n\n`,
       ),
@@ -336,8 +343,8 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
     expect(
       screen.getByRole("button", { name: "Stop generation" }),
     ).toBeTruthy();
-    stream!.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
-    stream!.close();
+    stream.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
+    stream.close();
     await screen.findByRole("button", { name: "Send message" });
     expect(streamStatus.textContent).toBe("");
   }

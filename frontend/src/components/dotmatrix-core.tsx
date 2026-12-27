@@ -333,7 +333,7 @@ export function snakePathNormFromIndex(index: number): number {
 }
 
 export function snakePathOrderValue(index: number): number {
-  return SNAKE_ORDER[index]!;
+  return SNAKE_ORDER[index];
 }
 
 function buildSpiralInwardOrderToIndexMap(): number[] {
@@ -386,7 +386,7 @@ export function spiralInwardNormFromIndex(index: number): number {
 }
 
 export function spiralInwardOrderValue(index: number): number {
-  return SPIRAL_INWARD_ORDER[index]!;
+  return SPIRAL_INWARD_ORDER[index];
 }
 
 function buildOuterRingClockwiseOrderToIndexMap(): number[] {
@@ -411,7 +411,7 @@ function buildOuterRingClockwiseOrderToIndexMap(): number[] {
   ];
 
   for (let t = 0; t < coords.length; t += 1) {
-    const [row, col] = coords[t]!;
+    const [row, col] = coords[t];
     order[rowMajorIndex(row, col)] = t;
   }
 
@@ -432,7 +432,7 @@ function buildMiddleRingAntiClockwiseOrderToIndexMap(): number[] {
   ];
 
   for (let t = 0; t < coords.length; t += 1) {
-    const [row, col] = coords[t]!;
+    const [row, col] = coords[t];
     order[rowMajorIndex(row, col)] = t;
   }
 
@@ -445,7 +445,7 @@ const MIDDLE_RING_ANTI_CLOCKWISE_ORDER: readonly number[] =
   buildMiddleRingAntiClockwiseOrderToIndexMap();
 
 export function outerRingClockwiseOrderValue(index: number): number {
-  return OUTER_RING_CLOCKWISE_ORDER[index]!;
+  return OUTER_RING_CLOCKWISE_ORDER[index];
 }
 
 export function outerRingClockwiseNormFromIndex(index: number): number {
@@ -454,7 +454,7 @@ export function outerRingClockwiseNormFromIndex(index: number): number {
 }
 
 export function middleRingAntiClockwiseOrderValue(index: number): number {
-  return MIDDLE_RING_ANTI_CLOCKWISE_ORDER[index]!;
+  return MIDDLE_RING_ANTI_CLOCKWISE_ORDER[index];
 }
 
 export function middleRingAntiClockwiseNormFromIndex(index: number): number {
@@ -492,7 +492,7 @@ const DIAGONAL_SNAKE_ORDER: readonly number[] =
   buildDiagonalSnakeOrderToIndexMap();
 
 export function diagonalSnakeOrderValue(index: number): number {
-  return DIAGONAL_SNAKE_ORDER[index]!;
+  return DIAGONAL_SNAKE_ORDER[index];
 }
 
 export function diagonalSnakeNormFromIndex(index: number): number {
@@ -533,7 +533,7 @@ const ROW_WAVE_SNAKE_ORDER: readonly number[] =
 const ROW_WAVE_SNAKE_MAX_ORDER = Math.max(...ROW_WAVE_SNAKE_ORDER);
 
 export function rowWaveOrderValue(index: number): number {
-  return ROW_WAVE_SNAKE_ORDER[index]!;
+  return ROW_WAVE_SNAKE_ORDER[index];
 }
 
 export function rowWaveNormFromIndex(index: number): number {
@@ -1166,7 +1166,7 @@ export function spiralInward3NormFromIndex(index: number): number {
 }
 
 export function spiralInward3OrderValue(index: number): number {
-  return SPIRAL_INWARD_ORDER_3[index]!;
+  return SPIRAL_INWARD_ORDER_3[index];
 }
 
 function buildOuterRingClockwiseOrder3(): number[] {
@@ -1193,11 +1193,11 @@ const OUTER_RING_CLOCKWISE_ORDER_3: readonly number[] =
   buildOuterRingClockwiseOrder3();
 
 export function outerRingClockwise3OrderValue(index: number): number {
-  return OUTER_RING_CLOCKWISE_ORDER_3[index]!;
+  return OUTER_RING_CLOCKWISE_ORDER_3[index];
 }
 
 export function outerRingClockwise3NormFromIndex(index: number): number {
-  const order = OUTER_RING_CLOCKWISE_ORDER_3[index]!;
+  const order = OUTER_RING_CLOCKWISE_ORDER_3[index];
   if (order < 0) {
     return 0;
   }
@@ -1709,7 +1709,7 @@ export function rotate3x3(
       const c = i % 3;
       const nr = c;
       const nc = 2 - r;
-      next[nr * 3 + nc] = out[i]!;
+      next[nr * 3 + nc] = out[i];
     }
     out = next;
   }

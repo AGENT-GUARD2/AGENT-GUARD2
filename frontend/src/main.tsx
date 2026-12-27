@@ -2,7 +2,9 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { Auth, type Config } from "./auth";
 import "./style.css";
-const root = createRoot(document.getElementById("root")!);
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error("Workspace root missing");
+const root = createRoot(rootElement);
 fetch("/runtime-config.json", { cache: "no-store" })
   .then(async (response) => {
     if (!response.ok) throw new Error("Configuration unavailable");

@@ -493,5 +493,6 @@ resource "aws_synthetics_canary" "this" {
 }
 
 output "canary_names" {
-  value = [for canary in aws_synthetics_canary.this : canary.name]
+  description = "Names of the synthetic canaries deployed in this environment."
+  value       = [for canary in aws_synthetics_canary.this : canary.name]
 }

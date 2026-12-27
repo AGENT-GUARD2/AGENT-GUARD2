@@ -10,8 +10,8 @@
  */
 
 ###############################
-# Service trust : 
-# allow AWS services to assume their execution roles.
+# Service trust:
+# Allow AWS services to assume their execution roles.
 ###############################
 
 data "aws_iam_policy_document" "lambda_trust" {
@@ -41,7 +41,7 @@ data "aws_iam_policy_document" "gateway_trust" {
 }
 
 ###############################
-# Runtime execution permissions :
+# Runtime execution permissions:
 # Lambda logging, AgentCore model invocation and chat history access.
 ###############################
 
@@ -64,9 +64,9 @@ data "aws_iam_policy_document" "lambda_logs" {
       "xray:PutTraceSegments",
       "xray:PutTelemetryRecords",
     ]
-    resources = ["*"]
-    # X-Ray ingestion does not support resource-level permissions.
 
+    # X-Ray ingestion does not support resource-level permissions.
+    resources = ["*"]
   }
 }
 
@@ -152,7 +152,7 @@ data "aws_iam_policy_document" "stream_history" {
 }
 
 ###############################
-# Encryption key access : 
+# Encryption key access:
 # Chat history key administration.
 ###############################
 
@@ -213,7 +213,7 @@ data "aws_iam_policy_document" "logs" {
 }
 
 ###############################
-# API Gateway log delivery :
+# API Gateway log delivery
 ###############################
 
 data "aws_iam_policy_document" "gateway_logs" {
@@ -243,7 +243,7 @@ data "aws_iam_policy_document" "gateway_logs" {
 }
 
 ###############################
-# Private frontend origins : 
+# Private frontend origins:
 # CloudFront origin access and HTTPS enforcement.
 ###############################
 

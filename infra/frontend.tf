@@ -269,5 +269,12 @@ resource "aws_s3_object" "config_failover" {
 # Deployment Outputs
 ###############################
 
-output "website_url" { value = "https://${aws_cloudfront_distribution.web.domain_name}" }
-output "user_pool_id" { value = aws_cognito_user_pool.users.id }
+output "website_url" {
+  description = "HTTPS URL of the CloudFront distribution serving the web application."
+  value       = "https://${aws_cloudfront_distribution.web.domain_name}"
+}
+
+output "user_pool_id" {
+  description = "Cognito user pool ID for invited application users."
+  value       = aws_cognito_user_pool.users.id
+}
