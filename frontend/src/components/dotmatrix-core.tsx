@@ -329,7 +329,7 @@ function buildSnakeOrderToIndexMap(): number[] {
 const SNAKE_ORDER: readonly number[] = buildSnakeOrderToIndexMap();
 
 export function snakePathNormFromIndex(index: number): number {
-  return SNAKE_ORDER[index]! / (CELLS - 1);
+  return SNAKE_ORDER[index] / (CELLS - 1);
 }
 
 export function snakePathOrderValue(index: number): number {
@@ -382,7 +382,7 @@ const SPIRAL_INWARD_ORDER: readonly number[] =
   buildSpiralInwardOrderToIndexMap();
 
 export function spiralInwardNormFromIndex(index: number): number {
-  return SPIRAL_INWARD_ORDER[index]! / (CELLS - 1);
+  return SPIRAL_INWARD_ORDER[index] / (CELLS - 1);
 }
 
 export function spiralInwardOrderValue(index: number): number {
@@ -496,7 +496,7 @@ export function diagonalSnakeOrderValue(index: number): number {
 }
 
 export function diagonalSnakeNormFromIndex(index: number): number {
-  return DIAGONAL_SNAKE_ORDER[index]! / (CELLS - 1);
+  return DIAGONAL_SNAKE_ORDER[index] / (CELLS - 1);
 }
 
 function buildRowWaveSnakeOrderToIndexMap(): number[] {
@@ -1162,7 +1162,7 @@ const SPIRAL_INWARD_ORDER_3: readonly number[] =
   buildSpiralInwardOrderToIndexMap3();
 
 export function spiralInward3NormFromIndex(index: number): number {
-  return SPIRAL_INWARD_ORDER_3[index]! / (MATRIX_SIZE_3 * MATRIX_SIZE_3 - 1);
+  return SPIRAL_INWARD_ORDER_3[index] / (MATRIX_SIZE_3 * MATRIX_SIZE_3 - 1);
 }
 
 export function spiralInward3OrderValue(index: number): number {
