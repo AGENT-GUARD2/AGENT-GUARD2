@@ -795,7 +795,8 @@ it("exposes retention, confirmed memory reset and cleanup retry without deleting
 });
 
 it("does not send a queued history write under a later account", async () => {
-  let releaseFirst: (response: { ok: boolean; status: number }) => void = () => {};
+  let releaseFirst: (response: { ok: boolean; status: number }) => void =
+    () => {};
   const firstWrite = new Promise<{ ok: boolean; status: number }>((resolve) => {
     releaseFirst = resolve;
   });

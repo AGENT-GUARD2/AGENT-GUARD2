@@ -114,7 +114,9 @@ def lambda_handler(event, context):
         "mcp": {
             "transformedGatewayRequest": {
                 "body": body,
-                "headers": {"quota_subject": hashlib.sha256(caller.encode()).hexdigest()},
+                "headers": {
+                    "quota_subject": hashlib.sha256(caller.encode()).hexdigest()
+                },
             }
         },
     }

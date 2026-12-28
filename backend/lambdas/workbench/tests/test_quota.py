@@ -20,8 +20,19 @@ import quota
 
 
 def request(subject="user-123", method="tools/call"):
-    payload = base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode()).decode().rstrip("=")
-    return {"mcp": {"gatewayRequest": {"headers": {"Authorization": f"Bearer x.{payload}.y"}, "body": {"jsonrpc": "2.0", "id": 9, "method": method}}}}
+    payload = (
+        base64.urlsafe_b64encode(json.dumps({"sub": subject}).encode())
+        .decode()
+        .rstrip("=")
+    )
+    return {
+        "mcp": {
+            "gatewayRequest": {
+                "headers": {"Authorization": f"Bearer x.{payload}.y"},
+                "body": {"jsonrpc": "2.0", "id": 9, "method": method},
+            }
+        }
+    }
 
 
 # Allow authenticated tool calls only after an atomic quota update.
@@ -54,16 +65,28 @@ def test_non_uuid_subject(monkeypatch):
 # Short-circuit an exhausted user without invoking a target.
 def test_exhausted_quota(monkeypatch):
     client = Mock()
-    client.update_item.side_effect = ClientError({"Error": {"Code": "ConditionalCheckFailedException", "Message": ""}}, "UpdateItem")
+    client.update_item.side_effect = ClientError(
+        {"Error": {"Code": "ConditionalCheckFailedException", "Message": ""}},
+        "UpdateItem",
+    )
     monkeypatch.setattr(quota, "client", lambda: client)
     monkeypatch.setenv("COORDINATION_TABLE", "table")
-    response = quota.lambda_handler(request(), None)["mcp"]["transformedGatewayResponse"]
+    response = quota.lambda_handler(request(), None)["mcp"][
+        "transformedGatewayResponse"
+    ]
     assert response["statusCode"] == 429
     assert response["body"]["id"] == 9
 
 
 # Refuse malformed identity and storage failures before target dispatch.
-@pytest.mark.parametrize("event", [{}, request(""), {"mcp": {"gatewayRequest": {"headers": {}, "body": {"method": "tools/call"}}}}])
+@pytest.mark.parametrize(
+    "event",
+    [
+        {},
+        request(""),
+        {"mcp": {"gatewayRequest": {"headers": {}, "body": {"method": "tools/call"}}}},
+    ],
+)
 def test_rejects_bad_identity(event):
     with pytest.raises(ValueError):
         quota.lambda_handler(event, None)
@@ -107,21 +130,22 @@ def test_slot_retained_on_error(monkeypatch):
     client = Mock()
     monkeypatch.setattr(quota, "client", lambda: client)
     monkeypatch.setenv("COORDINATION_TABLE", "table")
-    with pytest.raises(RuntimeError):
-        with quota.slot("a" * 64):
-            raise RuntimeError("failed")
+    with pytest.raises(RuntimeError), quota.slot("a" * 64):
+        raise RuntimeError("failed")
     client.delete_item.assert_not_called()
 
 
 # Reject another workbench session when both of the user's slots are occupied.
 def test_all_slots_busy(monkeypatch):
     client = Mock()
-    client.put_item.side_effect = ClientError({"Error": {"Code": "ConditionalCheckFailedException", "Message": ""}}, "PutItem")
+    client.put_item.side_effect = ClientError(
+        {"Error": {"Code": "ConditionalCheckFailedException", "Message": ""}},
+        "PutItem",
+    )
     monkeypatch.setattr(quota, "client", lambda: client)
     monkeypatch.setenv("COORDINATION_TABLE", "table")
-    with pytest.raises(RuntimeError, match="quota"):
-        with quota.slot("a" * 64):
-            pytest.fail("entered an unavailable slot")
+    with pytest.raises(RuntimeError, match="quota"), quota.slot("a" * 64):
+        pytest.fail("entered an unavailable slot")
     assert client.put_item.call_count == 2
     client.delete_item.assert_not_called()
 
@@ -129,6 +153,5 @@ def test_all_slots_busy(monkeypatch):
 # Require the interceptor's digest rather than a caller-controlled argument.
 @pytest.mark.parametrize("value", [None, "user-123", "g" * 64, "a" * 65])
 def test_invalid_slot_subject(value):
-    with pytest.raises(ValueError):
-        with quota.slot(value):
-            pytest.fail("entered a slot with an invalid subject")
+    with pytest.raises(ValueError), quota.slot(value):
+        pytest.fail("entered a slot with an invalid subject")

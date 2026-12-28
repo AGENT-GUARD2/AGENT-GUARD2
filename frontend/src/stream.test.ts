@@ -13,7 +13,9 @@ describe("SSE reader", () => {
   it("recognizes rate limits without exposing server-supplied messages", async () => {
     await expect(
       readEvents(
-        body(['event: error\ndata: {"code":"rate_limited","message":"private"}\n\n']),
+        body([
+          'event: error\ndata: {"code":"rate_limited","message":"private"}\n\n',
+        ]),
         () => {},
       ),
     ).rejects.toBeInstanceOf(RateLimited);

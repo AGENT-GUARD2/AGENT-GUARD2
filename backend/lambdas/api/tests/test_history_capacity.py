@@ -49,9 +49,11 @@ def test_history_slots_limit_and_expire(monkeypatch):
     monkeypatch.setenv("COORDINATION_TABLE", "coordination")
     monkeypatch.setattr(history_capacity.time, "time", lambda: now[0])
     with history_capacity.slot("alice"), history_capacity.slot("alice"):
-        with pytest.raises(history_capacity.CapacityExceeded):
-            with history_capacity.slot("alice"):
-                pass
+        with (
+            pytest.raises(history_capacity.CapacityExceeded),
+            history_capacity.slot("alice"),
+        ):
+            pass
         with history_capacity.slot("bob"):
             assert len(stored) == 3
     assert stored == {}
@@ -80,8 +82,10 @@ def test_storage_failure_prevents_operation(monkeypatch):
     api.put_item.side_effect = RuntimeError("storage unavailable")
     monkeypatch.setattr(history_capacity, "client", lambda: api)
     monkeypatch.setenv("COORDINATION_TABLE", "coordination")
-    with pytest.raises(
-        history_capacity.CapacityUnavailable, match="History capacity unavailable"
+    with (
+        pytest.raises(
+            history_capacity.CapacityUnavailable, match="History capacity unavailable"
+        ),
+        history_capacity.slot("alice"),
     ):
-        with history_capacity.slot("alice"):
-            pytest.fail("must not run")
+        pytest.fail("must not run")

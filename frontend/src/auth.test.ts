@@ -44,7 +44,9 @@ it("invalidates queued work when sign-in starts or the user signs out", async ()
   fake.user.authenticateUser.mockImplementation((_, callbacks) =>
     callbacks.onFailure(new Error("private")),
   );
-  await expect(service.login("user@example.invalid", "secret")).rejects.toThrow();
+  await expect(
+    service.login("user@example.invalid", "secret"),
+  ).rejects.toThrow();
   expect(service.sessionGeneration).toBe(initial + 1);
   service.logout();
   expect(service.sessionGeneration).toBe(initial + 2);

@@ -9,10 +9,10 @@ Responsibilities:
 """
 
 import itertools
-from contextlib import nullcontext
 import json
 import os
 import time
+from contextlib import nullcontext
 from unittest.mock import Mock, patch
 from unittest.mock import call as mocked_call
 

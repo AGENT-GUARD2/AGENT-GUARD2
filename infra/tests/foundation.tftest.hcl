@@ -39,6 +39,14 @@ mock_provider "awscc" {
 
 mock_provider "aws" {
   alias = "mocked"
+  mock_resource "aws_dynamodb_table" {
+    override_during = plan
+    defaults        = { arn = "arn:aws:dynamodb:eu-west-3:000000000000:table/coordination" }
+  }
+  mock_resource "aws_api_gateway_stage" {
+    override_during = plan
+    defaults        = { arn = "arn:aws:apigateway:eu-west-3::/restapis/api/stages/dev" }
+  }
   mock_resource "aws_sqs_queue" {
     override_during = plan
     defaults        = { arn = "arn:aws:sqs:eu-west-3:000000000000:cleanup-failed" }
