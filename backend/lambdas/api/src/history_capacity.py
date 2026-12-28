@@ -53,9 +53,7 @@ def slot(user):
         table = os.environ["COORDINATION_TABLE"]
         dynamodb = client()
         for index in range(SLOTS_PER_USER):
-            key = {
-                "id": {"S": f"quota#history#{archive_records.actor(user)}#{index}"}
-            }
+            key = {"id": {"S": f"quota#history#{archive_records.actor(user)}#{index}"}}
             try:
                 dynamodb.put_item(
                     TableName=table,

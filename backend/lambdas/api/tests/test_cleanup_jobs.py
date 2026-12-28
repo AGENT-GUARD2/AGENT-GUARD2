@@ -81,7 +81,8 @@ def test_cleanup_lease_contract(queue, memory_service, monkeypatch):
     assert acquire["Item"]["expires_at"] == {"N": "1960"}
     assert acquire["ExpressionAttributeValues"][":now"] == {"N": "1000"}
     assert (
-        acquire["ConditionExpression"] == "attribute_not_exists(id) OR expires_at < :now"
+        acquire["ConditionExpression"]
+        == "attribute_not_exists(id) OR expires_at < :now"
     )
     release = queue[0].delete_item.call_args.kwargs
     assert release["ExpressionAttributeValues"] == {":owner": {"S": "owner"}}

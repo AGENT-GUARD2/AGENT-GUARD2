@@ -441,18 +441,18 @@ it.each([401, 403])(
 it("shows a fixed retry message when the stream is rate limited", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn((url) =>
-      url === "/api/v1/me"
-        ? Promise.resolve(identityResponse())
-        : url === "/api/v1/chat/history"
-          ? Promise.resolve(historyResponse())
-          : Promise.resolve(
-              new Response(
-                'event: error\ndata: {"code":"rate_limited","message":"private"}\n\n',
-                { headers: { "content-type": "text/event-stream" } },
-              ),
-            ),
-    ),
+    vi.fn((url) => {
+      if (url === "/api/v1/me") return Promise.resolve(identityResponse());
+      if (url === "/api/v1/chat/history") {
+        return Promise.resolve(historyResponse());
+      }
+      return Promise.resolve(
+        new Response(
+          'event: error\ndata: {"code":"rate_limited","message":"private"}\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      );
+    }),
   );
   render(<App auth={service()} />);
   const input = await screen.findByLabelText("Your message");
@@ -795,9 +795,9 @@ it("exposes retention, confirmed memory reset and cleanup retry without deleting
 });
 
 it("does not send a queued history write under a later account", async () => {
-  let releaseFirst: (response: { ok: boolean; status: number }) => void =
-    () => {};
-  const firstWrite = new Promise<{ ok: boolean; status: number }>((resolve) => {
+  type WriteResponse = { ok: boolean; status: number };
+  let releaseFirst: (response: WriteResponse) => void = () => {};
+  const firstWrite = new Promise<WriteResponse>((resolve) => {
     releaseFirst = resolve;
   });
   const writes: { authorization: string; body: string }[] = [];
