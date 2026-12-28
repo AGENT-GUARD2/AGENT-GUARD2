@@ -1,3 +1,14 @@
+/*
+ * User authentication infrastructure.
+ *
+ * Purpose:
+ *   Configure invitation-only Cognito authentication and the public web client.
+ *
+ * Responsibilities:
+ *   - Define the invitation-only user pool and its password requirements.
+ *   - Configure the public application client and authentication flows.
+ */
+
 ###############################
 # User Directory and Password Policies
 ###############################

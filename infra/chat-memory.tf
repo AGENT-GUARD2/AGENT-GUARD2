@@ -1,9 +1,18 @@
+/*
+ * Chat history storage infrastructure.
+ *
+ * Purpose:
+ *   Store chat history in a protected DynamoDB table with customer-managed encryption.
+ *
+ * Responsibilities:
+ *   - Create the chat history encryption key.
+ *   - Configure partitioned storage, recovery, and deletion protection.
+ */
+
 resource "aws_kms_key" "chat_memory" {
   description         = "${local.name} chat history"
   enable_key_rotation = true
-  policy = jsonencode({ Version = "2012-10-17", Statement = [{
-    Sid = "AccountAdministration", Effect = "Allow", Principal = { AWS = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root" }, Action = "kms:*", Resource = "*"
-  }] })
+  policy              = data.aws_iam_policy_document.chat_memory.json
 }
 
 resource "aws_dynamodb_table" "chat_memory" {

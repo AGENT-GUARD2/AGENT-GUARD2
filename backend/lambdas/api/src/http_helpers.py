@@ -1,3 +1,13 @@
+"""HTTP request and response helpers.
+
+Purpose:
+    Validate API requests and format JSON responses without caching.
+
+Responsibilities:
+    - Parse bounded request bodies and validate chat history operations.
+    - Serialize DynamoDB values into safe JSON responses.
+"""
+
 import json
 from decimal import Decimal
 

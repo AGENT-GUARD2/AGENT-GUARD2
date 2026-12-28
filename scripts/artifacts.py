@@ -1,4 +1,12 @@
-"""Seal and restore exact plan files, rejecting unsafe or altered members."""
+"""Deployment artifact integrity.
+
+Purpose:
+    Seal and restore exact plan files, rejecting unsafe or altered members.
+
+Responsibilities:
+    - Bundle the approved Terraform plan and exact deployment artifacts.
+    - Verify integrity and reject unsafe archive members during restoration.
+"""
 
 import hashlib
 import json
@@ -56,6 +64,7 @@ def restore(bundle: Path, root: Path, plan: Path):
     }:
         raise ValueError("Deployment checksum mismatch")
     # Verify everything before writing any deployment input.
+
     for name, data in files.items():
         target = plan if name == "plan" else root / name
         if target.is_symlink() or any(parent.is_symlink() for parent in target.parents):

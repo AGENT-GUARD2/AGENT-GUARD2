@@ -1,3 +1,13 @@
+"""Workflows tests.
+
+Purpose:
+    Verify CI and deployment workflow contracts.
+
+Responsibilities:
+    - Check CI routing, required gates, and separate mutation reporting.
+    - Verify deployment tooling, caches, approvals, and artifact contracts.
+"""
+
 import json
 import re
 from collections import Counter
@@ -6,6 +16,7 @@ from pathlib import Path
 import pytest
 
 
+# Verify backend job checks discovered services and shared scripts.
 def test_backend_job_checks_discovered_services_and_shared_scripts():
     root = Path(__file__).resolve().parents[2]
     workflow = (root / ".github/workflows/ci.yml").read_text()
@@ -18,6 +29,7 @@ def test_backend_job_checks_discovered_services_and_shared_scripts():
     assert "python3 scripts/services.py check" in steps
 
 
+# Verify mutation report is separate from required gate.
 def test_mutation_report_is_separate_from_required_gate():
     root = Path(__file__).resolve().parents[2]
     workflow = (root / ".github/workflows/ci.yml").read_text()
@@ -29,6 +41,7 @@ def test_mutation_report_is_separate_from_required_gate():
     assert "mutation" not in gate.group(1)
 
 
+# Verify Terraform jobs install pinned tools on hosted ARM runners.
 @pytest.mark.parametrize(
     "workflow,job,python_command",
     [
@@ -37,22 +50,27 @@ def test_mutation_report_is_separate_from_required_gate():
         ("terraform", "apply", "python3 source/scripts/artifacts.py restore"),
     ],
 )
-def test_terraform_jobs_use_preinstalled_runner_tools(workflow, job, python_command):
+def test_terraform_jobs_install_runner_tools(workflow, job, python_command):
     root = Path(__file__).resolve().parents[2]
     workflow_text = (root / ".github/workflows" / f"{workflow}.yml").read_text()
     block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", workflow_text)
     assert block is not None
     steps = block.group(1)
-    assert "runs-on: terraform-arm64" in steps
+    assert "runs-on: ubuntu-24.04-arm" in steps
     assert "docker run" not in steps
     assert "terraform version -json" in steps
-    assert "setup_terraform" not in steps
-    assert "hashicorp/setup-terraform" not in steps
+    assert steps.index("hashicorp/setup-terraform@v3") < steps.index(
+        "terraform version -json"
+    )
+    assert "terraform_version: 1.13.5" in steps
+    assert steps.index("actions/setup-python@v5") < steps.index("Check runner Python")
+    assert "python-version: 3.14.10" in steps
     assert steps.index("Check runner Python") < steps.index(python_command)
     assert "TF_PLUGIN_CACHE_DIR=$GITHUB_WORKSPACE/.ci-cache/terraform-plugins" in steps
     assert "path: .ci-cache/terraform-plugins" in steps
 
 
+# Verify deployment callers pass environment encryption secret.
 @pytest.mark.parametrize("target", ["dev", "prod"])
 def test_deployment_callers_pass_environment_encryption_secret(target):
     root = Path(__file__).resolve().parents[2] / ".github/workflows"
@@ -73,6 +91,7 @@ def test_deployment_callers_pass_environment_encryption_secret(target):
         assert "TF_PLAN_PASSPHRASE:?" in steps
 
 
+# Verify shared runner role uses read only sessions only for planning.
 def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
     root = Path(__file__).resolve().parents[2]
     workflow = (root / ".github/workflows/terraform.yml").read_text()
@@ -108,6 +127,7 @@ def test_shared_runner_role_uses_read_only_sessions_only_for_planning():
             ]
 
 
+# Verify deployment build cache has complete inputs and force override.
 def test_deployment_build_cache_has_complete_inputs_and_force_override():
     root = Path(__file__).resolve().parents[2]
     workflow = (root / ".github/workflows/terraform.yml").read_text()
@@ -129,6 +149,7 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
     assert "actions/cache/save@v4" in workflow
 
 
+# Verify observability preserves jobs and action overhead.
 @pytest.mark.parametrize(
     "workflow,jobs,actions",
     [
@@ -150,6 +171,10 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
                 "actions/checkout@v4": 10,
                 "actions/cache@v4": 6,
                 "terraform-linters/setup-tflint@v6": 1,
+                "actions/setup-node@v4": 3,
+                "actions/setup-python@v5": 3,
+                "astral-sh/setup-uv@v6": 3,
+                "hashicorp/setup-terraform@v3": 1,
             },
         ),
         (
@@ -163,6 +188,10 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
                 "aws-actions/configure-aws-credentials@v4": 2,
                 "actions/upload-artifact@v4": 1,
                 "actions/download-artifact@v4": 1,
+                "actions/setup-node@v4": 1,
+                "actions/setup-python@v5": 2,
+                "astral-sh/setup-uv@v6": 1,
+                "hashicorp/setup-terraform@v3": 2,
             },
         ),
     ],
@@ -182,6 +211,7 @@ def test_observability_preserves_jobs_and_action_overhead(workflow, jobs, action
     )
 
 
+# Verify observability preserves cache install and deployment guards.
 def test_observability_preserves_cache_install_and_deployment_guards():
     root = Path(__file__).resolve().parents[2]
     ci = (root / ".github/workflows/ci.yml").read_text()

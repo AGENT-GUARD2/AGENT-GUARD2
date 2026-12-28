@@ -1,3 +1,13 @@
+"""History round trip tests.
+
+Purpose:
+    Verify chat history persistence and retrieval across requests.
+
+Responsibilities:
+    - Save an authenticated conversation through the API.
+    - Verify that DynamoDB retrieval preserves the saved conversation and turn.
+"""
+
 import json
 from copy import deepcopy
 from types import SimpleNamespace
@@ -12,8 +22,10 @@ CONVERSATION_ID = "01234567-89ab-cdef-0123-456789abcdef"
 TURN_ID = "abcdef01-2345-6789-abcd-ef0123456789"
 
 
+# Verify authenticated turn round trips through dynamodb.
 def test_authenticated_turn_round_trips_through_dynamodb(monkeypatch):
     # Intercept at the wire boundary so boto3 still serializes and deserializes.
+
     database = boto3.resource(
         "dynamodb",
         region_name="eu-west-3",

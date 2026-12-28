@@ -1,3 +1,13 @@
+"""Bedrock chat response streaming.
+
+Purpose:
+    Stream chat replies from the configured Bedrock inference profile.
+
+Responsibilities:
+    - Invoke the configured Bedrock profile for streamed chat replies.
+    - Validate stream completion and close model response streams.
+"""
+
 import os
 from functools import lru_cache
 

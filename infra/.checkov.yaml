@@ -17,3 +17,10 @@ skip-check:
   - CKV2_AWS_47  # CloudFront WAF managed rule for Log4j vulnerability
   - CKV2_AWS_51  # API Gateway client certificate authentication
   - CKV2_AWS_62  # S3 bucket event notifications
+  # KMS key policies: Resource "*" means only the attached key, and the account
+  # principal enables IAM delegation. These generic IAM checks misclassify the
+  # chat_memory and logs policy documents; YAML skips apply to the whole module.
+  # https://docs.aws.amazon.com/kms/latest/developerguide/key-policy-overview.html#key-policy-elements
+  - CKV_AWS_109  # Account-scoped KMS key administration, not unrestricted IAM permissions management
+  - CKV_AWS_111  # KMS writes are scoped to the attached key and explicit principals
+  - CKV_AWS_356  # Resource "*" is the required scope in a KMS key policy

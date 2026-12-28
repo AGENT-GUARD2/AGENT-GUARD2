@@ -10,10 +10,48 @@ Apply these rules to all coding tasks in this repository. They implement [Ponyta
 - Drop unrequested features, options, and flexibility. For an underspecified feature, implement the smallest version that serves its purpose. Touch every file needed for a complete change and leave unrelated code alone.
 - Reuse an existing project helper, component, service, or pattern first. Then consider the standard library or platform, then an installed dependency. Write new code only where needed. Avoid adding a dependency for work a few readable lines can do.
 - Keep the existing layers, interfaces, and conventions. Preserve native value types where possible. Skip unnecessary wrappers, conversions, configuration, boilerplate, and fallbacks. Prefer deletion when it solves the problem. Use a single line only when it reads clearly, and favor correct edge-case behavior when equally simple options exist.
-- Use a one-line comment only for a reason the code cannot convey. Document a deliberate shortcut with a known limit as `shortcut: <limit>, <when to revisit>`.
+- Beyond the documentation required by the commenting guidelines below, use a one-line comment only for a reason the code cannot convey. Document a deliberate shortcut with a known limit as `shortcut: <limit>, <when to revisit>`.
 - Preserve trust-boundary validation, error handling that prevents data loss, security, accessibility, hardware calibration where applicable, and required behavior when editing, moving, or merging code.
 - Add a focused test or assert-based self-check for new nontrivial logic such as a branch, loop, parser, financial calculation, security decision, or new script. Add a regression test for a bug fix when needed. Trivial changes need no new tests.
 - Close the handoff with any relevant work skipped, checks left unrun, or risks the user needs to know.
+
+## Commenting guidelines
+
+- Start each authored Python and Terraform file, including tests and fixtures, with file-level documentation: a short descriptive title, a `Purpose:` paragraph, and a `Responsibilities:` list specific to the file. Describe its role rather than repeat its filename or list implementation details. Exclude generated files and dependencies.
+- Use a triple-quoted module docstring for Python and a `/* ... */` block with ` *` prefixes for Terraform. Use the same structure with `#` comments for the Lambda bootstrap, immediately after its shebang. Preserve shebangs and encoding declarations in their required positions. Leave a blank line after the file header before code.
+- Group related infrastructure resources and test assertions by purpose. Use a section banner with `###############################` above and below its title. When a group needs an explanation, put that short explanation inside the banner beneath the title. Leave a blank line before and after the banner; avoid repeating its explanation in another comment.
+- Write concise, meaningful one-line comments that explain the purpose of resource groups, individual resources where useful, and each WAF rule. Put a blank line **above** the comment and place the comment **directly against** the declaration it describes, with no blank line between them. Apply this placement to data sources, providers, and other documented blocks too.
+- Put a one-line description above every Python test function and every Terraform test run and assertion. State the behavior or requirement being verified. Attach the comment directly to the function or block; for decorated tests, place it directly above the first decorator. Separate it from the preceding code with the language formatter's required blank lines.
+- Keep section banners separate from individual comments: file headers and banners have space below them; test and resource comments stay attached to their code. Preserve required placement of security annotations and tool directives.
+- Keep comments accurate when behavior, resource grouping, or tests change. Preserve explanations of security constraints and deliberate exceptions. Run the existing formatters and linters without weakening their rules to accommodate comments.
+
+Python file header:
+
+```python
+"""User identity validation.
+
+Purpose:
+    Extract the authenticated caller from Cognito authorizer claims.
+
+Responsibilities:
+    - Require a valid user subject.
+    - Expose the caller identifier and email.
+"""
+```
+
+Terraform section and resource comment placement:
+
+```hcl
+###############################
+# Execution role:
+# Allow the API runtime to access its application services.
+###############################
+
+# Allow Lambda to assume its runtime role.
+resource "aws_iam_role" "lambda" {
+  # Resource configuration.
+}
+```
 
 ## Test locally before using CI
 

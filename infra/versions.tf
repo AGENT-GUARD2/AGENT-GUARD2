@@ -1,3 +1,14 @@
+/*
+ * Terraform tooling and provider configuration.
+ *
+ * Purpose:
+ *   Configure Terraform requirements, state backend, AWS provider, and shared context.
+ *
+ * Responsibilities:
+ *   - Pin Terraform and AWS provider requirements and configure the state backend.
+ *   - Define providers, shared resource naming, and AWS account context.
+ */
+
 ###############################
 # Terraform and State Backend
 ###############################
@@ -28,23 +39,6 @@ provider "aws" {
 }
 
 ###############################
-# Environment Configuration
-###############################
-
-variable "environment" {
-  type = string
-  validation {
-    condition     = contains(["dev", "prod"], var.environment)
-    error_message = "Environment must be dev or prod."
-  }
-}
-
-variable "region" {
-  type    = string
-  default = "eu-west-3"
-}
-
-###############################
 # Resource Naming and AWS Context
 ###############################
 
@@ -54,3 +48,9 @@ locals {
 
 data "aws_caller_identity" "current" {}
 data "aws_partition" "current" {}
+
+# Render policy documents locally; tests replace this provider with an offline configuration.
+provider "aws" {
+  alias  = "policy"
+  region = var.region
+}

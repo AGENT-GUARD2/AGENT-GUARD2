@@ -1,3 +1,13 @@
+"""API request routing.
+
+Purpose:
+    Route authenticated API requests and expose the Lambda handler.
+
+Responsibilities:
+    - Register health, identity, and chat history routes.
+    - Return sanitized responses for authorization and application failures.
+"""
+
 from aws_lambda_powertools import Logger, Tracer
 from aws_lambda_powertools.event_handler import APIGatewayRestResolver
 from aws_lambda_powertools.utilities.typing import LambdaContext

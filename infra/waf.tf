@@ -1,3 +1,14 @@
+/*
+ * CloudFront web application firewall.
+ *
+ * Purpose:
+ *   Protect CloudFront with managed WAF rules and associate the Free plan.
+ *
+ * Responsibilities:
+ *   - Enforce per-IP rate limits and AWS managed threat protections.
+ *   - Associate the edge resources with the CloudFront Free subscription.
+ */
+
 resource "aws_wafv2_web_acl" "web" {
   #checkov:skip=CKV2_AWS_31:WAF request logging is not included in the CloudFront Free plan.
   region = "us-east-1"
@@ -8,6 +19,7 @@ resource "aws_wafv2_web_acl" "web" {
     allow {}
   }
 
+  # Block IP addresses exceeding 2,000 requests in five minutes.
   rule {
     name     = "rate-limit"
     priority = 0
@@ -28,6 +40,7 @@ resource "aws_wafv2_web_acl" "web" {
     }
   }
 
+  # Apply AWS managed protection against common web attacks.
   rule {
     name     = "common-rules"
     priority = 1
@@ -47,6 +60,7 @@ resource "aws_wafv2_web_acl" "web" {
     }
   }
 
+  # Block known malicious request patterns with AWS managed rules.
   rule {
     name     = "known-bad-inputs"
     priority = 2

@@ -17,7 +17,7 @@ Changes select whole component suites rather than individual tests: the frontend
 
 ## Component contracts and local checks
 
-Terraform workflow jobs and PR infrastructure checks use the repository's `terraform-arm64` runner pool. Checkov and other Docker-based PR checks use `agentguard-isolated`; the Terraform runner has no Docker access. Both runner images supply Python 3.14.10, Node 22.23.5, uv 0.8.17, Git, Bash, jq, curl, and OpenSSL with PBKDF2 support; `agentguard-isolated` also needs a working Docker daemon and `libsqlite3-0` for pytest. Jobs verify the pinned tool versions and use the image-provided tools. The `terraform-arm64` image supplies Terraform 1.13.5 on PATH. Jobs verify that version and use it directly; they do not download or install Terraform. Terraform jobs assume their environment's AWS role through GitHub OIDC.
+Terraform workflow jobs and PR infrastructure checks use GitHub-hosted Ubuntu ARM64 runners. Other PR checks use GitHub-hosted Ubuntu runners, including Docker-based scans. Jobs install the pinned Python 3.14.10, Node 22.23.5, uv 0.8.17, and Terraform 1.13.5 versions where needed. Terraform jobs assume their environment’s AWS role through GitHub OIDC.
 
 | Directory | Required layout | Local checks |
 | --- | --- | --- |

@@ -1,3 +1,13 @@
+"""Contract tests.
+
+Purpose:
+    Verify the OpenAPI contract and frontend navigation behavior.
+
+Responsibilities:
+    - Check OpenAPI routes, authentication, and streaming integration.
+    - Verify frontend rewrites preserve API and asset requests.
+"""
+
 import json
 import subprocess
 from pathlib import Path
@@ -5,6 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
+# Verify the OpenAPI contract declares the expected routes and streaming integration.
 def test_single_openapi_contract():
     spec = json.loads((ROOT / "infra/openapi/openapi.json.tftpl").read_text())
     assert len(spec["paths"]) == 4
@@ -19,6 +30,7 @@ def test_single_openapi_contract():
     )
 
 
+# Verify SPA rewrite never changes API or assets.
 def test_spa_rewrite_never_changes_api_or_assets():
     source = (ROOT / "infra/navigation.js").read_text()
     script = (

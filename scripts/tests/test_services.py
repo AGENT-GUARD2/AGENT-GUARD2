@@ -1,3 +1,13 @@
+"""Services tests.
+
+Purpose:
+    Verify backend service discovery, validation, and command execution.
+
+Responsibilities:
+    - Check service discovery and packaging requirements.
+    - Verify validation failures and mutation reporting behavior.
+"""
+
 import json
 import subprocess
 import sys
@@ -39,6 +49,7 @@ def python_service(path):
     )
 
 
+# Verify discover multiple services and nested source.
 def test_discover_multiple_services_and_nested_source(tmp_path):
     roots(tmp_path)
     python_service(tmp_path / "backend/lambdas/first")
@@ -56,6 +67,7 @@ def test_discover_multiple_services_and_nested_source(tmp_path):
     ]
 
 
+# Verify discovery rejects invalid service.
 @pytest.mark.parametrize(
     "kind", ["unsupported", "npm-lock", "python-lock", "agentcore"]
 )
@@ -76,6 +88,7 @@ def test_discovery_rejects_invalid_service(tmp_path, kind):
         services.discover(tmp_path)
 
 
+# Verify discovery tracks additions and deletions.
 def test_discovery_tracks_additions_and_deletions(tmp_path):
     roots(tmp_path)
     path = tmp_path / "backend/lambdas/new"
@@ -88,6 +101,7 @@ def test_discovery_tracks_additions_and_deletions(tmp_path):
     assert services.discover(tmp_path) == []
 
 
+# Verify python source cannot bypass coverage in container.
 def test_python_source_cannot_bypass_coverage_in_container(tmp_path):
     roots(tmp_path)
     runtime = tmp_path / "backend/agentcore/runtime"
@@ -98,6 +112,7 @@ def test_python_source_cannot_bypass_coverage_in_container(tmp_path):
         services.discover(tmp_path)
 
 
+# Verify failure stops checks and propagates.
 def test_failure_stops_checks_and_propagates(tmp_path, monkeypatch):
     root = tmp_path / "service"
     calls = []
@@ -113,6 +128,7 @@ def test_failure_stops_checks_and_propagates(tmp_path, monkeypatch):
     assert not any(command[:3] == ("npm", "run", "build") for command in calls)
 
 
+# Verify agentcore build and scan.
 def test_agentcore_build_and_scan(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(services, "run", lambda *args, **kwargs: calls.append(args))
@@ -126,6 +142,7 @@ def test_agentcore_build_and_scan(tmp_path, monkeypatch):
     assert any("--cov-fail-under=85" in command for command in calls)
 
 
+# Verify mutation ignores only reviewed survivors.
 @pytest.mark.parametrize(
     ("mutant", "status", "new_value", "service_path", "ignored"),
     [
@@ -169,6 +186,7 @@ def test_mutation_ignores_only_reviewed_survivors(
     assert ("1 reviewed equivalent survivors." in report) == ignored
 
 
+# Verify mutation report runs remaining services after failure.
 def test_mutation_report_runs_remaining_services_after_failure(tmp_path, monkeypatch):
     checked = []
 
