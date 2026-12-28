@@ -104,6 +104,6 @@ def test_sanitizes_failures(handlers, caplog):
 def test_missing_quota_identity(handlers):
     ctx = context("workbench___execute_python")
     del ctx.client_context.custom["bedrockAgentCorePropagatedHeaders"]
-    with pytest.raises(ValueError, match="Invalid tool request"):
+    with pytest.raises(TypeError, match="Invalid tool request"):
         main.lambda_handler({"code": "x"}, ctx)
     handlers[0].assert_not_called()

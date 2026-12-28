@@ -784,7 +784,9 @@ def test_rate_limit_stops_generation(runtime, monkeypatch, resolved_prompts):
 # Quota storage errors prevent inference without disclosing provider details.
 def test_quota_storage_failure(runtime, monkeypatch, resolved_prompts, caplog):
     client, factory, _, model, check = runtime
-    monkeypatch.setattr(main, "consume_quota", Mock(side_effect=RuntimeError("private")))
+    monkeypatch.setattr(
+        main, "consume_quota", Mock(side_effect=RuntimeError("private"))
+    )
     result = client.post("/invocations", json={"prompt": "Synthetic input"})
     assert result.json() == {"error": "generation_unavailable"}
     assert "private" not in caplog.text

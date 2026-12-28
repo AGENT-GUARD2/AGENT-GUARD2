@@ -70,7 +70,7 @@ def lambda_handler(event, context):
         request = event["mcp"]["gatewayRequest"]
         body = request["body"]
         if not isinstance(body, dict):
-            raise ValueError
+            raise TypeError
         caller = subject(request["headers"])
     except (KeyError, TypeError) as error:
         raise ValueError("Invalid Gateway request") from error
@@ -151,15 +151,11 @@ def slot(subject_digest):
                 raise
     else:
         raise RuntimeError("Tool concurrency quota exceeded")
-    try:
-        yield
-    except BaseException:
-        raise
-    else:
-        client().delete_item(
-            TableName=table,
-            Key=key,
-            ConditionExpression="#owner = :owner",
-            ExpressionAttributeNames={"#owner": "owner"},
-            ExpressionAttributeValues={":owner": {"S": owner}},
-        )
+    yield
+    client().delete_item(
+        TableName=table,
+        Key=key,
+        ConditionExpression="#owner = :owner",
+        ExpressionAttributeNames={"#owner": "owner"},
+        ExpressionAttributeValues={":owner": {"S": owner}},
+    )

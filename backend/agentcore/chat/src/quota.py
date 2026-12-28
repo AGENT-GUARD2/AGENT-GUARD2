@@ -52,7 +52,7 @@ def consume(credential):
             or len(subject.encode("utf-8")) > MAX_SUBJECT_BYTES
         ):
             raise ValueError
-    except (IndexError, KeyError, TypeError, ValueError):
+    except IndexError, KeyError, TypeError, ValueError:
         raise ValueError("Invalid caller subject") from None
     window = int(time.time()) // WINDOW_SECONDS
     subject_hash = hashlib.sha256(subject.encode()).hexdigest()

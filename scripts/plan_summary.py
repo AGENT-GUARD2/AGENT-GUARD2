@@ -46,12 +46,12 @@ def summarize(plan):
     ):
         changes = plan.get(key, [])
         if not isinstance(changes, list):
-            raise ValueError
+            raise TypeError
         counts = collections.Counter()
         for item in changes:
             kind = item["type"]
             if not isinstance(kind, str):
-                raise ValueError
+                raise TypeError
             action = ACTIONS[tuple(item["change"]["actions"])]
             if action != "unchanged":
                 counts[(kind if kind in allowed else "other", action)] += 1
@@ -75,7 +75,7 @@ def summarize(plan):
         lines.append("")
     output_changes = plan.get("output_changes", {})
     if not isinstance(output_changes, dict):
-        raise ValueError
+        raise TypeError
     lines.append(f"Output entries in plan: {len(output_changes)}")
     return "\n".join(lines)
 

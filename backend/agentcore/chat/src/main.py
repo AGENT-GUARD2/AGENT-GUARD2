@@ -34,7 +34,8 @@ from memory import ConversationMemory
 from orchestration import HandoffBlocked, Invocation
 from prompts import resolve
 from protected_tools import ToolDeniedError, ToolSafetyError, authorization
-from quota import QuotaExceeded, consume as consume_quota
+from quota import QuotaExceeded
+from quota import consume as consume_quota
 from safety import Decision, check
 
 LOGGER = logging.getLogger(__name__)

@@ -85,6 +85,7 @@ def test_exhausted_quota(monkeypatch):
         {},
         request(""),
         {"mcp": {"gatewayRequest": {"headers": {}, "body": {"method": "tools/call"}}}},
+        {"mcp": {"gatewayRequest": {"headers": {}, "body": None}}},
     ],
 )
 def test_rejects_bad_identity(event):

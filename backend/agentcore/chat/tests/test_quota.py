@@ -40,9 +40,7 @@ def test_atomic_subject_counter(monkeypatch):
     client.update_item.assert_called_once_with(
         TableName="coordination",
         Key={
-            "id": {
-                "S": f"quota#runtime#{hashlib.sha256(USER.encode()).hexdigest()}#2"
-            }
+            "id": {"S": f"quota#runtime#{hashlib.sha256(USER.encode()).hexdigest()}#2"}
         },
         UpdateExpression="SET expires_at = :expiry ADD #count :one",
         ConditionExpression="attribute_not_exists(#count) OR #count < :limit",

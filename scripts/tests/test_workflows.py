@@ -181,11 +181,11 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
             {"plan", "apply", "acceptance"},
             {
                 "actions/checkout@v4": 5,
-                "actions/cache@v4": 5,
+                "actions/cache@v4": 4,
                 "actions/cache/restore@v4": 1,
                 "actions/cache/save@v4": 1,
                 "aws-actions/configure-aws-credentials@v4": 3,
-                "actions/upload-artifact@v4": 2,
+                "actions/upload-artifact@v4": 4,
                 "actions/download-artifact@v4": 1,
                 "actions/setup-node@v4": 2,
                 "actions/setup-python@v5": 2,

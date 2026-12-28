@@ -37,7 +37,7 @@ def lambda_handler(event, context):
     if not isinstance(headers, dict) or not isinstance(
         headers.get("quota_subject"), str
     ):
-        raise ValueError("Invalid tool request")
+        raise TypeError("Invalid tool request")
     try:
         with quota.slot(headers["quota_subject"]):
             return handler(event[argument])
