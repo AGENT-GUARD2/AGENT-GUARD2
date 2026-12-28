@@ -181,7 +181,7 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
             {"plan", "apply", "acceptance"},
             {
                 "actions/checkout@v4": 5,
-                "actions/cache@v4": 4,
+                "actions/cache@v4": 5,
                 "actions/cache/restore@v4": 1,
                 "actions/cache/save@v4": 1,
                 "aws-actions/configure-aws-credentials@v4": 3,
@@ -349,3 +349,18 @@ def test_browser_e2e_gates_and_evidence():
         "unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN" in credentials
     )
     assert "live-test-results/**/*.png" in acceptance
+
+
+# Preserve the original pinned table formatter while keeping plan values and errors private.
+def test_plan_uses_original_summary_table():
+    root = Path(__file__).resolve().parents[2]
+    workflow = (root / ".github/workflows/terraform.yml").read_text()
+    plan = workflow.split("  apply:\n", 1)[0]
+    assert "tf-summarize/releases/download/v0.3.20/" in plan
+    assert "c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854" in plan
+    assert (
+        'tf-summarize -md <"$plan_dir/plan.json" >"$plan_dir/table" 2>>"$plan_dir/diagnostics"'
+        in plan
+    )
+    assert "private_terraform plan -input=false -lock=false" in plan
+    assert '"$RUNNER_TEMP/plan-artifact/review.enc"' in plan

@@ -239,7 +239,7 @@ def test_apply_failure_preserves_status_and_removes_plaintext(
 
 # Verify plan failure cleans plaintext and retains published summary.
 @pytest.mark.parametrize(
-    "stage,code", [("init", 7), ("plan", 42), ("show", 7), ("pack", 42)]
+    "stage,code", [("init", 7), ("plan", 42), ("show", 7), ("summary", 7), ("pack", 42)]
 )
 def test_plan_failure_cleans_plaintext_and_retains_published_summary(
     tmp_path, monkeypatch, stage, code
@@ -250,10 +250,9 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
     (tmp_path / "run").mkdir()
     (tmp_path / "infra").mkdir()
     (tmp_path / "infra/main.tf").write_text('resource "aws_fixture" "test" {}\n')
-    (tmp_path / "scripts").mkdir()
-    shutil.copy2(ROOT / "scripts/plan_summary.py", tmp_path / "scripts/plan_summary.py")
     for name, script in {
         "terraform": f'if [[ $1 == {stage} ]]; then echo original-plan-error >&2; exit {code}; fi\nif [[ $1 == plan ]]; then touch "${{@: -1}}"; fi\nif [[ $1 == show && $2 == -json ]]; then echo \'{{"format_version":"1.2","resource_changes":[{{"type":"aws_fixture","change":{{"actions":["create"]}}}}]}}\'; elif [[ $1 == show ]]; then echo raw-plan-fixture; fi',
+        "tf-summarize": f'cat >/dev/null; if [[ {stage} == summary ]]; then echo private-summary-error >&2; exit {code}; fi; echo "| add (1) | aws_fixture.test |"',
         "python": f"echo bundle-error >&2; exit {code}",
     }.items():
         tool = tmp_path / name
@@ -292,6 +291,7 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
     assert "raw-plan-json-fixture" not in result.stdout + result.stderr
     assert "raw-plan-fixture" not in result.stdout + result.stderr
     assert "original-plan-error" not in result.stdout + result.stderr
+    assert "private-summary-error" not in result.stdout + result.stderr
     report_file = tmp_path / "summary.md"
     report = report_file.read_text() if report_file.exists() else ""
     assert ("aws_fixture" in report) == (stage == "pack")

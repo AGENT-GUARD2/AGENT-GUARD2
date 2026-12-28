@@ -66,6 +66,27 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           ci_run 'Require deployment lockfile' 'Restore the committed source/infra/.terraform.lock.hcl.' test -f source/infra/.terraform.lock.hcl
           ci_run 'Require environment inputs' 'Check the selected target has committed Terraform variables.' test -f "source/infra/environments/$TARGET.tfvars"
+      - name: Cache tf-summarize archive
+        id: summary_cache
+        uses: actions/cache@v4
+        with:
+          path: .ci-cache/tf-summarize/tf-summarize.tar.gz
+          key: tf-summarize-0.3.20-linux-arm64
+      - name: Download tf-summarize
+        if: steps.summary_cache.outputs.cache-hit != 'true'
+        run: |
+          source .github/ci/report.sh
+          mkdir -p .ci-cache/tf-summarize
+          ci_run 'Download plan summary tool' 'Retry the pinned tf-summarize download from terraform.yml.' curl --fail --silent --show-error --location \
+            https://github.com/dineshba/tf-summarize/releases/download/v0.3.20/tf-summarize_linux_arm64.tar.gz \
+            --output .ci-cache/tf-summarize/tf-summarize.tar.gz
+      - name: Verify and install tf-summarize
+        working-directory: .ci-cache/tf-summarize
+        run: |
+          source "$GITHUB_WORKSPACE/.github/ci/report.sh"
+          ci_run 'Verify plan summary tool' 'Check the pinned archive checksum; never skip verification.' sha256sum -c - <<<'c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854  tf-summarize.tar.gz'
+          ci_run 'Extract plan summary tool' 'From .ci-cache/tf-summarize: tar -xzf tf-summarize.tar.gz tf-summarize' tar -xzf tf-summarize.tar.gz tf-summarize
+          echo "$PWD" >> "$GITHUB_PATH"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14.10'
@@ -178,7 +199,7 @@ jobs:
             private_terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" -out="$plan_dir/plan"
           summarize_plan() {
             terraform show -json "$plan_dir/plan" >"$plan_dir/plan.json" 2>"$plan_dir/diagnostics"
-            python3 ../scripts/plan_summary.py <"$plan_dir/plan.json" >"$plan_dir/table" 2>>"$plan_dir/diagnostics"
+            tf-summarize -md <"$plan_dir/plan.json" >"$plan_dir/table" 2>>"$plan_dir/diagnostics"
           }
           ci_run 'Summarize Terraform plan' 'Inspect the encrypted diagnostics artifact if this step fails.' summarize_plan
           private_review() { terraform show -no-color "$plan_dir/plan" >"$plan_dir/review" 2>"$plan_dir/diagnostics"; }
