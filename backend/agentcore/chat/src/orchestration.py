@@ -119,9 +119,18 @@ class RoleGuard:
             raise self.invocation.recorded()
         if self.model_calls > MODEL_CALLS[self.role]:
             raise ValueError
+        if self.role == "orchestrator":
+            for name, role in DELEGATIONS.items():
+                if role in self.invocation.delegated:
+                    event.agent.tool_registry.remove(name)
 
     def before_tool(self, event):
-        if event.tool_use["name"] not in self.tool_names:
+        name = event.tool_use["name"]
+        role = DELEGATIONS.get(name)
+        if self.role == "orchestrator" and role in self.invocation.delegated:
+            self.invocation.failure = rejected(f"repeated or invalid {role} delegation")
+            event.cancel_tool = "Tool unavailable"
+        elif name not in self.tool_names:
             self.invocation.failure = rejected(
                 f"{self.role} called a tool outside its allowlist"
             )

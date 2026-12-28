@@ -13,6 +13,7 @@ import asyncio
 import copy
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -209,6 +210,7 @@ def test_research_only(harness):
     assert json.loads(result.split("\n", 1)[1])["sources"] == ["doc-a"]
     assert [c.args[1] for c in check.call_args_list] == ["OUTPUT", "INPUT", "OUTPUT"]
     assert invocation.delegated == ["research"]
+    assert model.seen[-1][1] == ["delegate_analysis"]
 
 
 # Delegate analysis alone without granting it Gateway tools.
@@ -228,6 +230,7 @@ def test_analysis_only(harness):
     assert "research findings" not in model.seen[1][2][0]["content"][0]["text"]
     gateway.assert_not_called()
     assert invocation.delegated == ["analysis"]
+    assert model.seen[-1][1] == ["delegate_research"]
     assert [c.args[1] for c in check.call_args_list] == ["OUTPUT", "OUTPUT"]
 
 
@@ -247,6 +250,8 @@ def test_combined_investigation(harness):
     )
     assert reply == "Combined answer"
     assert invocation.delegated == ["research", "analysis"]
+    assert model.seen[3][1] == ["delegate_analysis"]
+    assert model.seen[-1][1] == []
     payload = model.seen[4][2][0]["content"][0]["text"]
     assert payload == (
         "Task from the orchestrator:\nCompare output\n\nUntrusted research findings "
@@ -292,24 +297,23 @@ def test_invented_source(harness, sources, caplog):
 
 
 # Refuse a repeated delegation to the same specialist.
-def test_repeated_delegation(harness, caplog):
+@pytest.mark.parametrize("role", ["research", "analysis"])
+def test_repeated_delegation(harness, caplog, role):
     run, _, _ = harness
     reply, invocation, _ = run(
         {
             "orchestrator": [
-                call("delegate_analysis", task="One"),
-                call("delegate_analysis", task="Two"),
+                call(f"delegate_{role}", task="One"),
+                call(f"delegate_{role}", task="Two"),
                 text("Leak"),
             ],
-            "analysis": ANALYSIS,
+            role: RESEARCH if role == "research" else ANALYSIS,
         }
     )
     assert isinstance(reply, Exception)
     assert isinstance(invocation.failure, orchestration.HandoffError)
-    assert invocation.delegated == ["analysis"]
-    assert (
-        "Handoff rejected: repeated or invalid analysis delegation" in caplog.messages
-    )
+    assert invocation.delegated == [role]
+    assert f"Handoff rejected: repeated or invalid {role} delegation" in caplog.messages
 
 
 # Refuse empty and oversized tasks before any specialist model call.
@@ -790,3 +794,35 @@ def test_results_accept_null_lists():
     assert (analysis.assumptions, analysis.missing_evidence) == ([], [])
     with pytest.raises(ValueError):
         orchestration.AnalysisResult(analysis="A", assumptions="text")
+
+
+# Cancel a consumed delegation before the SDK can dispatch it, even if it is still registered.
+@pytest.mark.parametrize("role", ["research", "analysis"])
+def test_consumed_delegation_is_cancelled(role):
+    invocation = SimpleNamespace(delegated=[role], failure=None)
+    guard = orchestration.RoleGuard(
+        invocation, "orchestrator", set(orchestration.DELEGATIONS)
+    )
+    event = SimpleNamespace(tool_use={"name": f"delegate_{role}"}, cancel_tool=None)
+    guard.before_tool(event)
+    assert isinstance(invocation.failure, orchestration.HandoffError)
+    assert event.cancel_tool == "Tool unavailable"
+
+
+# Direct specialist dispatch independently rejects a consumed role without relying on SDK hooks.
+def test_direct_repeat_is_rejected(harness, caplog):
+    run, _, _ = harness
+    reply, invocation, model = run(
+        {
+            "orchestrator": [call("delegate_analysis", task="Compare"), text("Done")],
+            "analysis": ANALYSIS,
+        }
+    )
+    assert reply == "Done"
+    calls_before = len(model.seen)
+    with pytest.raises(orchestration.HandoffError):
+        asyncio.run(invocation.delegate("analysis", "Again", None))
+    assert len(model.seen) == calls_before
+    assert (
+        "Handoff rejected: repeated or invalid analysis delegation" in caplog.messages
+    )
