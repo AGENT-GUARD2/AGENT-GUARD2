@@ -26,7 +26,7 @@ import { Avatar, Style } from "@dicebear/core";
 import glyphs from "@dicebear/styles/glyphs.json";
 import Markdown from "react-markdown";
 import { Auth, SessionExpired } from "./auth";
-import { readEvents } from "./stream";
+import { RateLimited, readEvents } from "./stream";
 import {
   loadHistory,
   writeHistory,
@@ -243,12 +243,16 @@ export default function Chat({
     action: string;
     [key: string]: unknown;
   }): Promise<boolean> {
+    const sessionGeneration = auth.sessionGeneration;
     const task = historyQueue.current.then(async () => {
+      if (auth.sessionGeneration !== sessionGeneration) return false;
       try {
         const token = await auth.token();
+        if (auth.sessionGeneration !== sessionGeneration) return false;
         await writeHistory(token, payload);
         return true;
       } catch (error) {
+        if (auth.sessionGeneration !== sessionGeneration) return false;
         if (error instanceof SessionExpired) onLogout(true);
         else
           setStorageNotice(
@@ -426,6 +430,8 @@ export default function Chat({
       setState("failed");
       void persistTurn(conversation.id, turnId);
       if (error instanceof SessionExpired) onLogout(true);
+      else if (error instanceof RateLimited)
+        setStatus("Too many requests. Please try again later.");
       else setStatus("Response interrupted. Please try again.");
     } finally {
       if (id === generation.current) {

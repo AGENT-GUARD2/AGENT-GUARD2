@@ -767,3 +767,28 @@ def test_request_resource_snapshot(runtime, configured_capabilities):
     assert observed == ["9", "9"]
     assert model.call_args.kwargs["region_name"] == "eu-west-1"
     assert active_configuration.get() is original
+
+
+# An exhausted per-user quota prevents prompt resolution and model invocation.
+def test_rate_limit_stops_generation(runtime, monkeypatch, resolved_prompts):
+    client, factory, _, model, check = runtime
+    monkeypatch.setattr(main, "consume_quota", Mock(side_effect=main.QuotaExceeded))
+    result = client.post("/invocations", json={"prompt": "Synthetic input"})
+    assert result.json() == {"error": "rate_limited"}
+    resolved_prompts.assert_not_called()
+    factory.assert_not_called()
+    model.assert_not_called()
+    check.assert_not_called()
+
+
+# Quota storage errors prevent inference without disclosing provider details.
+def test_quota_storage_failure(runtime, monkeypatch, resolved_prompts, caplog):
+    client, factory, _, model, check = runtime
+    monkeypatch.setattr(main, "consume_quota", Mock(side_effect=RuntimeError("private")))
+    result = client.post("/invocations", json={"prompt": "Synthetic input"})
+    assert result.json() == {"error": "generation_unavailable"}
+    assert "private" not in caplog.text
+    resolved_prompts.assert_not_called()
+    factory.assert_not_called()
+    model.assert_not_called()
+    check.assert_not_called()

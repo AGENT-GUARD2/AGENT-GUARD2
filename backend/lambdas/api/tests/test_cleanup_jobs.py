@@ -12,7 +12,7 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from botocore.exceptions import ReadTimeoutError
+from botocore.exceptions import ClientError, ReadTimeoutError
 from test_ported_services import CONV, chat_turn
 
 import cleanup_jobs
@@ -23,14 +23,91 @@ JOB = "00000000-0000-4000-8000-000000000001"
 ENQUEUE = cleanup_jobs.enqueue
 
 
+# Cleanup jobs for one subject share a FIFO message group and carry a unique job ID.
+def test_enqueue_uses_subject_fifo_group(queue):
+    user = "11111111-1111-4111-8111-111111111111"
+    cleanup_jobs.enqueue(user)
+    client, _ = queue
+    client.send_message.assert_called_once_with(
+        QueueUrl="cleanup-queue",
+        MessageBody=json.dumps({"user": user, "jobId": JOB}),
+        MessageGroupId=history.archive.actor(user),
+        MessageDeduplicationId=JOB,
+    )
+
+
+# A failed FIFO delivery is returned to SQS for retry and never marked complete.
+def test_fifo_failure_is_retried(queue, memory_service, monkeypatch):
+    user = "11111111-1111-4111-8111-111111111111"
+    cleanup_jobs.enqueue(user)
+    monkeypatch.setattr(history, "cleanup", Mock(side_effect=RuntimeError("failure")))
+    event = {
+        "Records": [
+            {"eventSource": "aws:sqs", "body": json.dumps({"user": user, "jobId": JOB})}
+        ]
+    }
+    with pytest.raises(RuntimeError):
+        cleanup_jobs.run(event)
+    assert cleanup_jobs.status(user, JOB) == "pending"
+    queue[0].delete_item.assert_called_once()
+
+
+# A busy subject stays pending and the delivery is retried rather than acknowledged.
+def test_busy_subject_is_retried(queue, memory_service, monkeypatch):
+    user = "11111111-1111-4111-8111-111111111111"
+    cleanup_jobs.enqueue(user)
+    client, _ = queue
+    client.put_item.side_effect = ClientError(
+        {"Error": {"Code": "ConditionalCheckFailedException", "Message": "busy"}},
+        "PutItem",
+    )
+    cleanup = Mock()
+    monkeypatch.setattr(history, "cleanup", cleanup)
+    with pytest.raises(ClientError):
+        cleanup_jobs.run({"user": user, "jobId": JOB})
+    cleanup.assert_not_called()
+    assert cleanup_jobs.status(user, JOB) == "pending"
+
+
+# Expired worker leases can be reclaimed and release remains owner-scoped.
+def test_cleanup_lease_contract(queue, memory_service, monkeypatch):
+    user = "11111111-1111-4111-8111-111111111111"
+    cleanup_jobs.enqueue(user)
+    monkeypatch.setattr(cleanup_jobs.time, "time", lambda: 1000)
+    monkeypatch.setattr(cleanup_jobs.secrets, "token_hex", lambda _n: "owner")
+    monkeypatch.setattr(history, "cleanup", Mock())
+    cleanup_jobs.run({"user": user, "jobId": JOB})
+    acquire = queue[0].put_item.call_args.kwargs
+    assert acquire["Item"]["expires_at"] == {"N": "1960"}
+    assert acquire["ExpressionAttributeValues"][":now"] == {"N": "1000"}
+    assert (
+        acquire["ConditionExpression"] == "attribute_not_exists(id) OR expires_at < :now"
+    )
+    release = queue[0].delete_item.call_args.kwargs
+    assert release["ExpressionAttributeValues"] == {":owner": {"S": "owner"}}
+
+
+# A job completed while another worker waited for the lease does not trigger a second sweep.
+def test_job_completed_before_lease_does_not_repeat_cleanup(queue, monkeypatch):
+    user = "11111111-1111-4111-8111-111111111111"
+    status = Mock(side_effect=["pending", "complete"])
+    cleanup = Mock()
+    monkeypatch.setattr(cleanup_jobs, "status", status)
+    monkeypatch.setattr(history, "cleanup", cleanup)
+    assert cleanup_jobs.run({"user": user, "jobId": JOB}) == {"ok": True}
+    cleanup.assert_not_called()
+    queue[0].delete_item.assert_called_once()
+
+
 # Provide the real enqueue function with a stubbed Lambda service and owned archive.
 @pytest.fixture
 def queue(memory_service, monkeypatch):
     monkeypatch.setattr(cleanup_jobs, "enqueue", ENQUEUE)
     monkeypatch.setattr(cleanup_jobs, "uuid4", lambda: JOB)
-    monkeypatch.setenv("CLEANUP_FUNCTION_ARN", "cleanup-worker")
+    monkeypatch.setenv("CLEANUP_QUEUE_URL", "cleanup-queue")
+    monkeypatch.setenv("COORDINATION_TABLE", "coordination")
     client = Mock()
-    client.invoke.return_value = {"StatusCode": 202, "Payload": Mock()}
+    client.send_message.return_value = {"MessageId": JOB}
     factory = Mock(return_value=client)
     monkeypatch.setattr(cleanup_jobs.boto3, "client", factory)
     return client, factory
@@ -64,28 +141,33 @@ def test_reset_is_immediate(queue, memory_service, monkeypatch):
     )
     cleanup.assert_not_called()
     client, factory = queue
-    client.invoke.assert_called_once_with(
-        FunctionName="cleanup-worker",
-        InvocationType="Event",
-        Payload=json.dumps(
+    client.send_message.assert_called_once_with(
+        QueueUrl="cleanup-queue",
+        MessageBody=json.dumps(
             {"user": "11111111-1111-4111-8111-111111111111", "jobId": JOB}
-        ).encode(),
+        ),
+        MessageGroupId=history.archive.actor("11111111-1111-4111-8111-111111111111"),
+        MessageDeduplicationId=JOB,
     )
-    assert factory.call_args.args == ("lambda",)
-    client.invoke.return_value["Payload"].close.assert_called_once_with()
+    assert factory.call_args.args == ("sqs",)
     config = factory.call_args.kwargs["config"]
     assert config.connect_timeout == config.read_timeout == 3
     assert config.retries == {"total_max_attempts": 1}
 
 
 # Worker completion is user-scoped, observable and idempotent on a repeated delivery.
-def test_worker_completion(queue, memory_service, monkeypatch):
+@pytest.mark.parametrize("fifo", [False, True])
+def test_worker_completion(queue, memory_service, monkeypatch, fifo):
     cleanup_jobs.enqueue("11111111-1111-4111-8111-111111111111")
     cleanup = Mock()
     monkeypatch.setattr(history, "cleanup", cleanup)
-    assert cleanup_jobs.run(
-        {"user": "11111111-1111-4111-8111-111111111111", "jobId": JOB}
-    ) == {"ok": True}
+    job = {"user": "11111111-1111-4111-8111-111111111111", "jobId": JOB}
+    event = (
+        {"Records": [{"eventSource": "aws:sqs", "body": json.dumps(job)}]}
+        if fifo
+        else job
+    )
+    assert cleanup_jobs.run(event) == {"ok": True}
     assert (
         cleanup_jobs.status("11111111-1111-4111-8111-111111111111", JOB) == "complete"
     )
@@ -127,18 +209,14 @@ def test_worker_failure(queue, memory_service, monkeypatch):
 
 
 # Queue rejection leaves revocation committed and cleanup visibly pending for a later retry.
-@pytest.mark.parametrize("outcome", [200, ReadTimeoutError(endpoint_url="synthetic")])
-def test_enqueue_failure(queue, memory_service, outcome):
+def test_enqueue_failure(queue, memory_service):
     history.save_turn("11111111-1111-4111-8111-111111111111", CONV, chat_turn())
     previous = history.active_profile("11111111-1111-4111-8111-111111111111")[
         "generation"
     ]
     client, _ = queue
-    if isinstance(outcome, Exception):
-        client.invoke.side_effect = outcome
-    else:
-        client.invoke.return_value = {"StatusCode": outcome, "Payload": Mock()}
-    with pytest.raises((RuntimeError, ReadTimeoutError)):
+    client.send_message.side_effect = ReadTimeoutError(endpoint_url="synthetic")
+    with pytest.raises(ReadTimeoutError):
         history.write_history(
             "11111111-1111-4111-8111-111111111111", {"action": "forget"}
         )

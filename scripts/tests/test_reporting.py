@@ -232,7 +232,7 @@ def test_apply_failure_preserves_status_and_removes_plaintext(
         text=True,
     )
     assert result.returncode == code
-    assert "original-terraform-error" in result.stderr
+    assert "original-terraform-error" not in result.stdout + result.stderr
     assert f"exit {code}" in result.stderr
     assert not (tmp_path / "approved.tfplan").exists()
 
@@ -246,10 +246,14 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
 ):
     (tmp_path / ".github/ci").mkdir(parents=True)
     shutil.copy2(ROOT / ".github/ci/report.sh", tmp_path / ".github/ci/report.sh")
+    (tmp_path / ".github/ci/deployment.sh").write_text('cp "$2" "$3"\n')
     (tmp_path / "run").mkdir()
+    (tmp_path / "infra").mkdir()
+    (tmp_path / "infra/main.tf").write_text('resource "aws_fixture" "test" {}\n')
+    (tmp_path / "scripts").mkdir()
+    shutil.copy2(ROOT / "scripts/plan_summary.py", tmp_path / "scripts/plan_summary.py")
     for name, script in {
-        "terraform": f'if [[ $1 == {stage} ]]; then echo original-plan-error >&2; exit {code}; fi\nif [[ $1 == plan ]]; then touch "${{@: -1}}"; fi\nif [[ $1 == show ]]; then echo raw-plan-json-fixture; fi',
-        "tf-summarize": 'cat >/dev/null; echo "Reviewed plan table"',
+        "terraform": f'if [[ $1 == {stage} ]]; then echo original-plan-error >&2; exit {code}; fi\nif [[ $1 == plan ]]; then touch "${{@: -1}}"; fi\nif [[ $1 == show && $2 == -json ]]; then echo \'{{"format_version":"1.2","resource_changes":[{{"type":"aws_fixture","change":{{"actions":["create"]}}}}]}}\'; elif [[ $1 == show ]]; then echo raw-plan-fixture; fi',
         "python": f"echo bundle-error >&2; exit {code}",
     }.items():
         tool = tmp_path / name
@@ -272,6 +276,8 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
         "TARGET": "dev",
         "AWS_REGION": "fixture",
         "SHA": "fixture",
+        "TF_PLAN_PASSPHRASE": "fixture-passphrase",
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
     }.items():
         monkeypatch.setenv(key, value)
     result = subprocess.run(
@@ -279,14 +285,16 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
         check=False,
         capture_output=True,
         text=True,
-        cwd=tmp_path,
+        cwd=tmp_path / "infra",
     )
     assert result.returncode == code
     assert not list(tmp_path.glob("tmp.*"))
     assert "raw-plan-json-fixture" not in result.stdout + result.stderr
+    assert "raw-plan-fixture" not in result.stdout + result.stderr
+    assert "original-plan-error" not in result.stdout + result.stderr
     report_file = tmp_path / "summary.md"
     report = report_file.read_text() if report_file.exists() else ""
-    assert ("Reviewed plan table" in report) == (stage == "pack")
+    assert ("aws_fixture" in report) == (stage == "pack")
     assert "Operation | Status" not in report
     assert "Exit code" not in report
 

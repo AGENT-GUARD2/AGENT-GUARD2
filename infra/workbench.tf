@@ -42,6 +42,7 @@ resource "aws_lambda_function" "workbench" {
       TOOL_TARGET_NAME    = local.workbench_target_name
       CODE_INTERPRETER_ID = aws_bedrockagentcore_code_interpreter.analysis.code_interpreter_id
       BROWSER_ID          = aws_bedrockagentcore_browser.research.browser_id
+      COORDINATION_TABLE  = aws_dynamodb_table.coordination.name
     }
   }
   depends_on = [aws_iam_role_policy.lambda, aws_iam_role_policy.workbench]
@@ -50,6 +51,23 @@ resource "aws_lambda_function" "workbench" {
 # Run sessions only on this deployment's isolated interpreter and allowlisted browser.
 data "aws_iam_policy_document" "workbench" {
   provider = aws.policy
+
+  # Reserve and release only the caller's short-lived workbench slots.
+  statement {
+    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.coordination.arn]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["quota#workbench#*"]
+    }
+  }
+
+  # Access only the coordination table's encryption key.
+  statement {
+    actions   = ["kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.coordination.arn]
+  }
 
   # Run sessions only on the network-isolated analysis interpreter.
   statement {
@@ -85,6 +103,9 @@ resource "aws_bedrockagentcore_gateway_target" "workbench" {
   gateway_identifier = aws_bedrockagentcore_gateway.tools.gateway_id
   credential_provider_configuration {
     gateway_iam_role {}
+  }
+  metadata_configuration {
+    allowed_request_headers = ["quota_subject"]
   }
   target_configuration {
     mcp {

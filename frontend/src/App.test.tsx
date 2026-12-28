@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -437,6 +438,30 @@ it.each([401, 403])(
   },
 );
 
+it("shows a fixed retry message when the stream is rate limited", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url) =>
+      url === "/api/v1/me"
+        ? Promise.resolve(identityResponse())
+        : url === "/api/v1/chat/history"
+          ? Promise.resolve(historyResponse())
+          : Promise.resolve(
+              new Response(
+                'event: error\ndata: {"code":"rate_limited","message":"private"}\n\n',
+                { headers: { "content-type": "text/event-stream" } },
+              ),
+            ),
+    ),
+  );
+  render(<App auth={service()} />);
+  const input = await screen.findByLabelText("Your message");
+  fireEvent.change(input, { target: { value: "hello" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Too many requests. Please try again later.");
+  expect(screen.queryByText("private")).toBeNull();
+});
+
 it("supports keyboard access to login fields and submission", async () => {
   const auth = service(false);
   const user = userEvent.setup();
@@ -767,4 +792,79 @@ it("exposes retention, confirmed memory reset and cleanup retry without deleting
   } finally {
     confirm.mockRestore();
   }
+});
+
+it("does not send a queued history write under a later account", async () => {
+  let releaseFirst: (response: { ok: boolean; status: number }) => void = () => {};
+  const firstWrite = new Promise<{ ok: boolean; status: number }>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const writes: { authorization: string; body: string }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (
+        url: string,
+        options?: {
+          method?: string;
+          headers?: { Authorization: string };
+          body?: string;
+        },
+      ) => {
+        if (url === "/api/v1/me") return Promise.resolve(identityResponse());
+        if (!options || options.method !== "POST")
+          return Promise.resolve(historyResponse());
+        if (!options.headers || !options.body)
+          throw new Error("History request incomplete");
+        writes.push({
+          authorization: options.headers.Authorization,
+          body: options.body,
+        });
+        return writes.length === 1
+          ? firstWrite
+          : Promise.resolve({ ok: true, status: 200 });
+      },
+    ),
+  );
+  let token = "first-user-token";
+  const auth = {
+    sessionGeneration: 0,
+    token: vi.fn(() => Promise.resolve(token)),
+    logout: vi.fn(() => {
+      auth.sessionGeneration++;
+    }),
+    login: vi.fn(async () => {
+      auth.sessionGeneration++;
+      token = "second-user-token";
+      return "ready" as const;
+    }),
+  };
+  const user = userEvent.setup();
+  render(<App auth={auth as unknown as Auth} />);
+  await user.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  await user.click(screen.getByRole("button", { name: "Account menu" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Retry memory cleanup" }),
+  );
+  await waitFor(() => expect(writes).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: "Account menu" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Retry memory cleanup" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Account menu" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Log out" }));
+  await user.type(
+    await screen.findByLabelText("Email address"),
+    "next@example.invalid",
+  );
+  await user.type(screen.getByLabelText("Password"), "next-user-password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await act(async () => {
+    releaseFirst({ ok: true, status: 200 });
+    await firstWrite;
+  });
+  expect(writes).toEqual([
+    { authorization: "first-user-token", body: '{"action":"cleanup"}' },
+  ]);
 });

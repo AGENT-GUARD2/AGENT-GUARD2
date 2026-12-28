@@ -10,6 +10,22 @@ The shared workflow accepts only the `playground` target. Terraform uses `infra/
 
 Configure `AWS_PLAN_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` as repository variables for planning. Keep `AWS_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` as playground environment variables for apply. Store `PLAN_BUNDLE_PASSPHRASE` as a repository secret passed explicitly to both jobs; the runtime encryption helper still receives it through `TF_PLAN_PASSPHRASE`. The planning role trusts only this immutable repository identity with `ref:refs/heads/*`; the apply role retains its exact protected `playground` subject. Both require audience `sts.amazonaws.com`. The dedicated AWS planning role is the authoritative read-only permission boundary, including the scoped reads needed to refresh encrypted resources. Maintain its permissions in AWS; the workflow only selects the role through OIDC and does not duplicate its policies. Review the role's permissions when adding encrypted services or replacing their keys. The old environment encryption secret is retained for previously generated bundles and does not override the new secret name. Secrets and private backend details must never enter source files.
 
+Terraform plan and apply output can contain origin-header secrets. Public logs show only resource-type and action counts; they are not enough to approve a deployment. The plan job renders the exact saved plan used for the deployment bundle and encrypts the full review as `review.enc` in the same one-day artifact. Before approving, obtain the bundle passphrase through the authorized secret custodian, download the artifact from that run, and compare the file checksum with the value in the plan summary. Decrypt and review only on a private, trusted machine; the decrypted review may contain secrets. For example, using a private empty directory:
+
+```bash
+gh run download RUN_ID --name terraform-playground-ATTEMPT --dir .
+sha256sum review.enc
+read -rs -p 'Plan bundle passphrase: ' TF_PLAN_PASSPHRASE; echo
+export TF_PLAN_PASSPHRASE
+umask 077
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:TF_PLAN_PASSPHRASE -in review.enc -out review.txt
+unset TF_PLAN_PASSPHRASE
+less review.txt
+rm -f review.txt
+```
+
+Terraform failures publish encrypted diagnostics as a separate one-day artifact when available; decrypt those with the same procedure and protect the plaintext in the same way. A missing diagnostic artifact means the workflow could not capture or encrypt the output. Generate a fresh plan after correcting the failure.
+
 ## Checks and runners
 
 PR CI runs for `main`, selects component suites by changed paths, always scans secrets and evaluates the required `CI gate`. Fork PRs remain refused under the existing same-repository policy. PR jobs cannot request deployment OIDC credentials or secrets. Mutation reporting is separate from required gates.

@@ -281,7 +281,7 @@ def test_automatic_plan_keeps_apply_review_and_bundle_identity():
     for steps in (plan, apply):
         assert "TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}" in steps
         assert "secrets.TF_PLAN_PASSPHRASE" not in steps
-    assert "terraform plan -input=false -lock=false" in plan
+    assert "private_terraform plan -input=false -lock=false" in plan
     assert "terraform apply" not in plan
 
 
@@ -296,7 +296,7 @@ def test_runtime_publication_requires_protected_apply():
     )
     step = apply[apply.index("      - name: Apply approved Terraform plan") :]
     assert (
-        'terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan"'
+        'private_terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan"'
         in step
     )
     assert "publish_runtime.py" not in workflow
@@ -323,7 +323,7 @@ def test_browser_e2e_gates_and_evidence():
     assert "frontend/test-results/" in frontend
     deployment = (root / "terraform.yml").read_text()
     apply, acceptance = deployment.split("  acceptance:\n", 1)
-    assert "terraform apply -input=false" in apply
+    assert "private_terraform apply -input=false" in apply
     assert "npm run test:e2e" not in apply
     assert "needs: apply" in acceptance
     assert "needs.apply.result == 'success'" in acceptance

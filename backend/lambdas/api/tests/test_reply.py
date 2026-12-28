@@ -313,6 +313,7 @@ def test_conversation_payload(runtime):
         "conversation_unavailable",
         "memory_unavailable",
         "generation_unavailable",
+        "rate_limited",
     ],
 )
 def test_application_error(runtime, code):

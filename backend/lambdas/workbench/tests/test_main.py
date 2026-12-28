@@ -9,6 +9,7 @@ Responsibilities:
     - Replace provider failures with a generic error.
 """
 
+from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -19,7 +20,12 @@ import main
 
 def context(name):
     return SimpleNamespace(
-        client_context=SimpleNamespace(custom={"bedrockAgentCoreToolName": name})
+        client_context=SimpleNamespace(
+            custom={
+                "bedrockAgentCoreToolName": name,
+                "bedrockAgentCorePropagatedHeaders": {"quota_subject": "a" * 64},
+            }
+        )
     )
 
 
@@ -29,6 +35,7 @@ def handlers(monkeypatch):
     visit = Mock(return_value={"url": "https://example.org/", "unavailable": True})
     monkeypatch.setitem(main.TOOLS, "execute_python", ("code", run))
     monkeypatch.setitem(main.TOOLS, "browse_page", ("url", visit))
+    monkeypatch.setattr(main.quota, "slot", lambda subject: nullcontext())
     return run, visit
 
 
@@ -91,3 +98,12 @@ def test_sanitizes_failures(handlers, caplog):
     assert error.value.__cause__ is None
     assert caplog.messages == ["Tool execute_python failed: KeyError"]
     assert "Private" not in caplog.text
+
+
+# Refuse a tool call when the authenticated interceptor identity is missing.
+def test_missing_quota_identity(handlers):
+    ctx = context("workbench___execute_python")
+    del ctx.client_context.custom["bedrockAgentCorePropagatedHeaders"]
+    with pytest.raises(ValueError, match="Invalid tool request"):
+        main.lambda_handler({"code": "x"}, ctx)
+    handlers[0].assert_not_called()

@@ -1,12 +1,12 @@
 /*
- * Protected synthetic research tools.
+ * Protected synthetic tool Gateway.
  *
  * Purpose:
- *   Enforce user permissions at AgentCore Gateway before invoking synthetic data tools.
+ *   Route authenticated tool calls through the policy-enforcing AgentCore Gateway.
  *
  * Responsibilities:
- *   - Define Cognito profiles, encrypted Gateway and Cedar authorization policies.
- *   - Restrict Gateway execution to its policy engine and signed tool Lambdas.
+ *   - Define Cognito profiles, policy engine, and encrypted Gateway.
+ *   - Restrict Gateway execution to signed tool Lambdas.
  */
 
 ###############################
@@ -77,7 +77,7 @@ data "aws_iam_policy_document" "tools_gateway" {
   provider = aws.policy
   statement {
     actions   = ["lambda:InvokeFunction"]
-    resources = [aws_lambda_function.mock.arn, aws_lambda_function.workbench.arn]
+    resources = [aws_lambda_function.mock.arn, aws_lambda_function.workbench.arn, aws_lambda_function.gateway_quota.arn]
   }
   statement {
     actions   = ["bedrock-agentcore:GetPolicyEngine"]
@@ -162,6 +162,17 @@ resource "aws_bedrockagentcore_gateway" "tools" {
     arn  = aws_bedrockagentcore_policy_engine.tools.policy_engine_arn
     mode = "ENFORCE"
   }
+  interceptor_configuration {
+    interception_points = ["REQUEST"]
+    interceptor {
+      lambda {
+        arn = aws_lambda_function.gateway_quota.arn
+      }
+    }
+    input_configuration {
+      pass_request_headers = true
+    }
+  }
   depends_on = [time_sleep.tools_gateway_iam_propagation]
 }
 
@@ -236,71 +247,4 @@ resource "aws_bedrockagentcore_gateway_target" "mock" {
       }
     }
   }
-}
-
-###############################
-# Default-deny permission matrix
-###############################
-
-# Cognito group arrays become JSON-text Cedar tags. Require exactly one assigned profile.
-resource "aws_bedrockagentcore_policy" "read_document" {
-  for_each         = { reader = "doc-a", evaluator = "doc-b" }
-  name             = "${each.key}_read_document"
-  policy_engine_id = aws_bedrockagentcore_policy_engine.tools.policy_engine_id
-  definition {
-    cedar {
-      statement = templatefile("${path.module}/policies/read_document.cedar.tftpl", {
-        target_name = local.tools_target_name
-        gateway_arn = aws_bedrockagentcore_gateway.tools.gateway_arn
-        group_tag   = jsonencode(jsonencode([each.key]))
-        document_id = each.value
-      })
-    }
-  }
-  depends_on = [aws_bedrockagentcore_gateway_target.mock]
-}
-
-# Catalogue access is exclusive to the evaluator profile.
-resource "aws_bedrockagentcore_policy" "catalogue" {
-  name             = "evaluator_list_catalogue"
-  policy_engine_id = aws_bedrockagentcore_policy_engine.tools.policy_engine_id
-  definition {
-    cedar {
-      statement = templatefile("${path.module}/policies/list_demo_catalog.cedar.tftpl", {
-        target_name = local.tools_target_name
-        gateway_arn = aws_bedrockagentcore_gateway.tools.gateway_arn
-        group_tag   = jsonencode(jsonencode(["evaluator"]))
-      })
-    }
-  }
-  depends_on = [aws_bedrockagentcore_gateway_target.mock]
-}
-
-# Investigation tools: both profiles search reports and trace relationships; only evaluators query employee records.
-locals {
-  investigation_permissions = merge([
-    for tool, profiles in {
-      search_reports      = ["reader", "evaluator"]
-      trace_relationships = ["reader", "evaluator"]
-      query_employees     = ["evaluator"]
-    } : { for profile in profiles : "${profile}_${tool}" => { tool = tool, profile = profile } }
-  ]...)
-}
-
-# Each profile/tool pair gets its own exact-group permit; everything else stays denied.
-resource "aws_bedrockagentcore_policy" "investigation" {
-  for_each         = local.investigation_permissions
-  name             = each.key
-  policy_engine_id = aws_bedrockagentcore_policy_engine.tools.policy_engine_id
-  definition {
-    cedar {
-      statement = templatefile("${path.module}/policies/investigation_tool.cedar.tftpl", {
-        target_name = local.tools_target_name
-        gateway_arn = aws_bedrockagentcore_gateway.tools.gateway_arn
-        group_tag   = jsonencode(jsonencode([each.value.profile]))
-        tool_name   = each.value.tool
-      })
-    }
-  }
-  depends_on = [aws_bedrockagentcore_gateway_target.mock]
 }

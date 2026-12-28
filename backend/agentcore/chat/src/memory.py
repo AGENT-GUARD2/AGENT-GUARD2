@@ -161,6 +161,7 @@ class ConversationMemory:
                 ),
             )
         if long_term:
+            self.check_scope()
             self.manager.memory_client.create_event(
                 memory_id=resource("long_term_memory_id"),
                 actor_id=self.user_actor,

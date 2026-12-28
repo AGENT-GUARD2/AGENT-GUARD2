@@ -1,17 +1,17 @@
 /*
- * Infrastructure access policies.
+ * Service access and encryption policies.
  *
  * Purpose:
- *   Define service trust, runtime permissions, encryption access, and private origin policies.
+ *   Scope application service roles and encryption key use.
  *
  * Responsibilities:
- *   - Define service trust and scoped application permissions.
- *   - Restrict encryption key use and private frontend origin access.
+ *   - Define service trust and scoped runtime permissions.
+ *   - Restrict encryption key use and API Gateway log delivery.
  */
 
 ###############################
-# Service trust : 
-# allow AWS services to assume their execution roles.
+# Service trust:
+# Allow AWS services to assume their execution roles.
 ###############################
 
 data "aws_iam_policy_document" "lambda_trust" {
@@ -41,7 +41,7 @@ data "aws_iam_policy_document" "gateway_trust" {
 }
 
 ###############################
-# Runtime execution permissions :
+# Runtime execution permissions:
 # Lambda logging, AgentCore model invocation and chat history access.
 ###############################
 
@@ -64,9 +64,9 @@ data "aws_iam_policy_document" "lambda_logs" {
       "xray:PutTraceSegments",
       "xray:PutTelemetryRecords",
     ]
-    resources = ["*"]
-    # X-Ray ingestion does not support resource-level permissions.
 
+    # X-Ray ingestion does not support resource-level permissions.
+    resources = ["*"]
   }
 }
 
@@ -100,8 +100,26 @@ data "aws_iam_policy_document" "stream_history" {
   provider = aws.policy
 
   statement {
+    actions   = ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+    resources = [aws_sqs_queue.cleanup.arn]
+  }
+  # shortcut: old API invocations still use asynchronous dispatch, remove after the deployment drains.
+  statement {
     actions   = ["lambda:InvokeFunction"]
     resources = ["arn:${data.aws_partition.current.partition}:lambda:${var.region}:${data.aws_caller_identity.current.account_id}:function:${local.name}-cleanup"]
+  }
+  statement {
+    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.coordination.arn]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["cleanup#*", "quota#history#*"]
+    }
+  }
+  statement {
+    actions   = ["kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.coordination.arn]
   }
   statement {
     actions   = ["sqs:SendMessage"]
@@ -152,7 +170,7 @@ data "aws_iam_policy_document" "stream_history" {
 }
 
 ###############################
-# Encryption key access : 
+# Encryption key access:
 # Chat history key administration.
 ###############################
 
@@ -213,7 +231,7 @@ data "aws_iam_policy_document" "logs" {
 }
 
 ###############################
-# API Gateway log delivery :
+# API Gateway log delivery
 ###############################
 
 data "aws_iam_policy_document" "gateway_logs" {
@@ -243,86 +261,6 @@ data "aws_iam_policy_document" "gateway_logs" {
 }
 
 ###############################
-# Private frontend origins : 
-# CloudFront origin access and HTTPS enforcement.
-###############################
-
-data "aws_iam_policy_document" "web" {
-  provider = aws.policy
-
-  statement {
-    effect    = "Allow"
-    actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.web.arn}/*"]
-    principals {
-      type        = "Service"
-      identifiers = ["cloudfront.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.web.arn]
-    }
-  }
-
-  statement {
-    effect  = "Deny"
-    actions = ["s3:*"]
-    resources = [
-      aws_s3_bucket.web.arn,
-      "${aws_s3_bucket.web.arn}/*",
-    ]
-    principals {
-      type        = "*"
-      identifiers = ["*"]
-    }
-    condition {
-      test     = "Bool"
-      variable = "aws:SecureTransport"
-      values   = ["false"]
-    }
-  }
-}
-
-# Backup origin access and HTTPS enforcement.
-data "aws_iam_policy_document" "web_failover" {
-  provider = aws.policy
-
-  statement {
-    effect    = "Allow"
-    actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.web_failover.arn}/*"]
-    principals {
-      type        = "Service"
-      identifiers = ["cloudfront.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.web.arn]
-    }
-  }
-
-  statement {
-    effect  = "Deny"
-    actions = ["s3:*"]
-    resources = [
-      aws_s3_bucket.web_failover.arn,
-      "${aws_s3_bucket.web_failover.arn}/*",
-    ]
-    principals {
-      type        = "*"
-      identifiers = ["*"]
-    }
-    condition {
-      test     = "Bool"
-      variable = "aws:SecureTransport"
-      values   = ["false"]
-    }
-  }
-}
-
-###############################
 # Policy attachments
 ###############################
 
@@ -346,17 +284,4 @@ resource "aws_iam_role_policy" "stream_history" {
 resource "aws_iam_role_policy" "gateway_logs" {
   role   = aws_iam_role.gateway_logs.id
   policy = data.aws_iam_policy_document.gateway_logs.json
-}
-
-# Enforce distribution-scoped origin access and deny unencrypted requests.
-resource "aws_s3_bucket_policy" "web" {
-  bucket     = aws_s3_bucket.web.id
-  policy     = data.aws_iam_policy_document.web.json
-  depends_on = [aws_s3_bucket_public_access_block.web]
-}
-
-resource "aws_s3_bucket_policy" "web_failover" {
-  bucket     = aws_s3_bucket.web_failover.id
-  policy     = data.aws_iam_policy_document.web_failover.json
-  depends_on = [aws_s3_bucket_public_access_block.web_failover]
 }

@@ -124,7 +124,11 @@ def stream_response(event):
             yield frame(
                 "error",
                 {
-                    "message": "Response interrupted. Please try again.",
+                    "message": (
+                        "Too many requests. Please try again later."
+                        if str(error) == "rate_limited"
+                        else "Response interrupted. Please try again."
+                    ),
                     "code": str(error),
                 },
             )

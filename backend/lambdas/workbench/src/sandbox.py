@@ -80,3 +80,4 @@ def run(code):
             )
         except Exception as error:  # noqa: BLE001 - the session timeout still bounds an unstopped sandbox
             LOGGER.warning("Code session stop failed: %s", type(error).__name__)
+            raise RuntimeError("Session cleanup failed") from None

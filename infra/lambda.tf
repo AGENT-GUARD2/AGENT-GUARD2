@@ -2,11 +2,11 @@
  * API Lambda infrastructure.
  *
  * Purpose:
- *   Package, sign, deploy, and monitor the API Lambda runtime.
+ *   Deploy and monitor the signed API Lambda runtime.
  *
  * Responsibilities:
- *   - Store and sign deployment artifacts before function deployment.
- *   - Configure runtime dependencies, invocation permissions, encrypted logs, and alarms.
+ *   - Configure function dependencies and scoped invocation permissions.
+ *   - Encrypt logs, detect failures, and run memory cleanup.
  */
 
 ###############################
@@ -60,102 +60,10 @@ resource "aws_bedrock_inference_profile" "chat" {
 }
 
 ###############################
-# Package storage
-###############################
-
-# Store versioned unsigned and signed deployment packages privately.
-resource "aws_s3_bucket" "lambda_packages" {
-  bucket_prefix = substr("${local.name}-lambda-packages-", 0, 37)
-}
-
-resource "aws_s3_bucket_public_access_block" "lambda_packages" {
-  bucket                  = aws_s3_bucket.lambda_packages.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_s3_bucket_versioning" "lambda_packages" {
-  bucket = aws_s3_bucket.lambda_packages.id
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_lifecycle_configuration" "lambda_packages" {
-  bucket = aws_s3_bucket.lambda_packages.id
-  rule {
-    id     = "retire-old-package-versions"
-    status = "Enabled"
-    filter {}
-    abort_incomplete_multipart_upload { days_after_initiation = 7 }
-    noncurrent_version_expiration { noncurrent_days = 90 }
-  }
-}
-
-resource "aws_s3_bucket_server_side_encryption_configuration" "lambda_packages" {
-  bucket = aws_s3_bucket.lambda_packages.id
-  rule {
-    apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
-    }
-  }
-}
-
-resource "aws_s3_object" "lambda_package" {
-  for_each    = local.functions
-  bucket      = aws_s3_bucket.lambda_packages.id
-  key         = "unsigned/${each.key}.zip"
-  source      = "${path.module}/../artifacts/${each.key}.zip"
-  source_hash = filebase64sha256("${path.module}/../artifacts/${each.key}.zip")
-  depends_on  = [aws_s3_bucket_versioning.lambda_packages]
-}
-
-###############################
-# Artifact signing
-###############################
-
-# Sign deployment packages and enforce trusted publishers.
-resource "aws_signer_signing_profile" "lambda" {
-  platform_id = "AWSLambda-SHA384-ECDSA"
-  name_prefix = "agent_guard_${var.environment}_"
-}
-
-resource "aws_signer_signing_job" "lambda" {
-  for_each     = local.functions
-  profile_name = aws_signer_signing_profile.lambda.name
-  source {
-    s3 {
-      bucket  = aws_s3_bucket.lambda_packages.id
-      key     = aws_s3_object.lambda_package[each.key].key
-      version = aws_s3_object.lambda_package[each.key].version_id
-    }
-  }
-  destination {
-    s3 {
-      bucket = aws_s3_bucket.lambda_packages.id
-      prefix = "signed/${each.key}/"
-    }
-  }
-}
-
-resource "aws_lambda_code_signing_config" "app" {
-  allowed_publishers {
-    signing_profile_version_arns = [aws_signer_signing_profile.lambda.version_arn]
-  }
-  policies {
-    untrusted_artifact_on_deployment = "Enforce"
-  }
-}
-
-###############################
 # Function deployment
 ###############################
 
-# Deploy the signed API runtime and configure its service dependencies; the
-# concurrency cap leaves room for four acceptance shards resetting at once, and
-# in playground for the 100-user load canary.
+# Leave capacity for four acceptance shards and the playground load canary.
 resource "aws_lambda_function" "app" {
   for_each                       = { api = local.functions.api }
   function_name                  = "${local.name}-${each.key}"
@@ -181,7 +89,7 @@ resource "aws_lambda_function" "app" {
       POWERTOOLS_LOGGER_LOG_EVENT        = "false"
       POWERTOOLS_TRACER_CAPTURE_RESPONSE = "false"
       POWERTOOLS_TRACER_CAPTURE_ERROR    = "false"
-    }, each.key == "api" ? { CLEANUP_FUNCTION_ARN = "arn:${data.aws_partition.current.partition}:lambda:${var.region}:${data.aws_caller_identity.current.account_id}:function:${local.name}-cleanup", AGENTCORE_RUNTIME_HOST = "bedrock-agentcore.${var.region}.${data.aws_partition.current.dns_suffix}", AGENTCORE_RUNTIME_ARN = aws_bedrockagentcore_agent_runtime.chat.agent_runtime_arn, AGENTCORE_RUNTIME_ENDPOINT = aws_bedrockagentcore_agent_runtime_endpoint.chat.name, AGENTCORE_ARCHIVE_MEMORY_ID = aws_bedrockagentcore_memory.archive.id, AGENTCORE_MEMORY_ID = aws_bedrockagentcore_memory.chat.id, AGENTCORE_LONG_TERM_MEMORY_ID = aws_bedrockagentcore_memory.long_term.id } : {})
+    }, each.key == "api" ? { COORDINATION_TABLE = aws_dynamodb_table.coordination.name, CLEANUP_QUEUE_URL = aws_sqs_queue.cleanup.url, AGENTCORE_RUNTIME_HOST = "bedrock-agentcore.${var.region}.${data.aws_partition.current.dns_suffix}", AGENTCORE_RUNTIME_ARN = aws_bedrockagentcore_agent_runtime.chat.agent_runtime_arn, AGENTCORE_RUNTIME_ENDPOINT = aws_bedrockagentcore_agent_runtime_endpoint.chat.name, AGENTCORE_ARCHIVE_MEMORY_ID = aws_bedrockagentcore_memory.archive.id, AGENTCORE_MEMORY_ID = aws_bedrockagentcore_memory.chat.id, AGENTCORE_LONG_TERM_MEMORY_ID = aws_bedrockagentcore_memory.long_term.id } : {})
   }
   depends_on = [aws_iam_role_policy.lambda, aws_cloudwatch_log_group.chat_runtime, aws_lambda_function.cleanup, aws_lambda_function_event_invoke_config.cleanup]
 }
@@ -294,6 +202,27 @@ resource "aws_sqs_queue" "cleanup_failed" {
   message_retention_seconds = 1209600
 }
 
+# Retain exhausted FIFO deliveries for inspection and replay.
+resource "aws_sqs_queue" "cleanup_fifo_failed" {
+  name                      = "${local.name}-cleanup-failed.fifo"
+  fifo_queue                = true
+  kms_master_key_id         = aws_kms_key.chat_memory.arn
+  message_retention_seconds = 1209600
+}
+
+# Serialize cleanup for each subject and retry failed deliveries.
+resource "aws_sqs_queue" "cleanup" {
+  name                       = "${local.name}-cleanup.fifo"
+  fifo_queue                 = true
+  kms_master_key_id          = aws_kms_key.chat_memory.arn
+  visibility_timeout_seconds = 5400
+  message_retention_seconds  = 1209600
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.cleanup_fifo_failed.arn
+    maxReceiveCount     = 5
+  })
+}
+
 # Keep worker diagnostics encrypted without logging event subjects.
 resource "aws_cloudwatch_log_group" "cleanup" {
   name              = "/aws/lambda/${local.name}-cleanup"
@@ -327,9 +256,19 @@ resource "aws_lambda_function" "cleanup" {
       AGENTCORE_ARCHIVE_MEMORY_ID        = aws_bedrockagentcore_memory.archive.id
       AGENTCORE_MEMORY_ID                = aws_bedrockagentcore_memory.chat.id
       AGENTCORE_LONG_TERM_MEMORY_ID      = aws_bedrockagentcore_memory.long_term.id
+      COORDINATION_TABLE                 = aws_dynamodb_table.coordination.name
     }
   }
   depends_on = [aws_iam_role_policy.lambda, aws_iam_role_policy.stream_history, aws_cloudwatch_log_group.cleanup]
+}
+
+# Deliver one FIFO cleanup job per invocation and retry failures through the queue.
+resource "aws_lambda_event_source_mapping" "cleanup" {
+  event_source_arn = aws_sqs_queue.cleanup.arn
+  function_name    = aws_lambda_function.cleanup.arn
+  batch_size       = 1
+  scaling_config { maximum_concurrency = 4 }
+  depends_on = [aws_iam_role_policy.stream_history]
 }
 
 # Bound automatic retries while keeping exhausted jobs in the encrypted dead-letter queue.

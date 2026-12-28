@@ -3,7 +3,6 @@ import { useEffect, useRef } from "react";
 const vertex = `attribute vec2 position;
 void main() { gl_Position = vec4(position, 0.0, 1.0); }`;
 
-// A dark adaptation of the supplied watercolor field: warped, layered pigment pools.
 const fragment = `precision mediump float;
 uniform vec2 resolution;
 uniform float time;

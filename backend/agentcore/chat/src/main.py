@@ -34,6 +34,7 @@ from memory import ConversationMemory
 from orchestration import HandoffBlocked, Invocation
 from prompts import resolve
 from protected_tools import ToolDeniedError, ToolSafetyError, authorization
+from quota import QuotaExceeded, consume as consume_quota
 from safety import Decision, check
 
 LOGGER = logging.getLogger(__name__)
@@ -94,6 +95,17 @@ async def serve(request, prompt, conversation_id):
     except ValueError:
         telemetry.outcome("authentication_required")
         return JSONResponse({"error": "authentication_required"}, 401, headers=HEADERS)
+
+    try:
+        await run_in_threadpool(consume_quota, credential)
+    except QuotaExceeded:
+        return application_error("rate_limited")
+    except ValueError:
+        telemetry.outcome("authentication_required")
+        return JSONResponse({"error": "authentication_required"}, 401, headers=HEADERS)
+    except Exception:  # noqa: BLE001 - quota failures must prevent inference
+        LOGGER.warning("Quota service unavailable")
+        return application_error("generation_unavailable")
 
     try:
         capabilities = await run_in_threadpool(configuration.snapshot)

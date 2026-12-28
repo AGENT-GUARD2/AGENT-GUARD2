@@ -59,12 +59,12 @@ def test_runs_in_configured_session(service):
     )
 
 
-# Stop the session after a failed call and tolerate a failed stop.
+# Report an uncertain session stop so its concurrency slot remains reserved.
 def test_stops_after_failure(service, caplog):
     fake, _ = service
     fake.invoke_code_interpreter.return_value = {"stream": []}
     fake.stop_code_interpreter_session.side_effect = RuntimeError("Private")
-    with pytest.raises(ValueError):
+    with pytest.raises(RuntimeError, match="Session cleanup failed"):
         sandbox.run("print(1)")
     fake.stop_code_interpreter_session.assert_called_once()
     assert caplog.messages == ["Code session stop failed: RuntimeError"]

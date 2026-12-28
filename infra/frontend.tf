@@ -183,6 +183,10 @@ resource "aws_cloudfront_distribution" "web" {
     domain_name = "${aws_api_gateway_rest_api.api.id}.execute-api.${var.region}.amazonaws.com"
     origin_id   = "api"
     origin_path = "/${var.environment}"
+    custom_header {
+      name  = "X-Origin-Verify"
+      value = sensitive(random_password.api_origin[var.api_origin_active_slot].result)
+    }
     custom_origin_config {
       http_port              = 80
       https_port             = 443

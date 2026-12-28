@@ -66,27 +66,6 @@ jobs:
           : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
           ci_run 'Require deployment lockfile' 'Restore the committed source/infra/.terraform.lock.hcl.' test -f source/infra/.terraform.lock.hcl
           ci_run 'Require environment inputs' 'Check the selected target has committed Terraform variables.' test -f "source/infra/environments/$TARGET.tfvars"
-      - name: Cache tf-summarize archive
-        id: summary_cache
-        uses: actions/cache@v4
-        with:
-          path: .ci-cache/tf-summarize/tf-summarize.tar.gz
-          key: tf-summarize-0.3.20-linux-arm64
-      - name: Download tf-summarize
-        if: steps.summary_cache.outputs.cache-hit != 'true'
-        run: |
-          source .github/ci/report.sh
-          mkdir -p .ci-cache/tf-summarize
-          ci_run 'Download plan summary tool' 'Retry the pinned tf-summarize download from terraform.yml.' curl --fail --silent --show-error --location \
-            https://github.com/dineshba/tf-summarize/releases/download/v0.3.20/tf-summarize_linux_arm64.tar.gz \
-            --output .ci-cache/tf-summarize/tf-summarize.tar.gz
-      - name: Verify and install tf-summarize
-        working-directory: .ci-cache/tf-summarize
-        run: |
-          source "$GITHUB_WORKSPACE/.github/ci/report.sh"
-          ci_run 'Verify plan summary tool' 'Check the pinned archive checksum; never skip verification.' sha256sum -c - <<<'c2007ade5045f99571e30415f84dbf26279de6f35683177284b5543832151854  tf-summarize.tar.gz'
-          ci_run 'Extract plan summary tool' 'From .ci-cache/tf-summarize: tar -xzf tf-summarize.tar.gz tf-summarize' tar -xzf tf-summarize.tar.gz tf-summarize
-          echo "$PWD" >> "$GITHUB_PATH"
       - uses: actions/setup-python@v5
         with:
           python-version: '3.14.10'
@@ -188,22 +167,28 @@ jobs:
         run: |
           source "$GITHUB_WORKSPACE/.github/ci/report.sh"
           plan_dir=$(mktemp -d)
-          trap 'status=$?; rm -rf "$plan_dir" || printf "::warning::Could not remove temporary plan directory.\n" >&2; exit "$status"' EXIT
+          trap 'status=$?; if (( status != 0 )) && [[ -s "$plan_dir/diagnostics" ]]; then openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -e -pass env:TF_PLAN_PASSPHRASE -in "$plan_dir/diagnostics" -out "$RUNNER_TEMP/plan-diagnostics.enc" >/dev/null 2>&1 || rm -f "$RUNNER_TEMP/plan-diagnostics.enc"; fi; rm -rf "$plan_dir" || printf "::warning::Could not remove temporary plan directory.\n" >&2; exit "$status"' EXIT
           mkdir "$RUNNER_TEMP/plan-artifact"
+          private_terraform() { terraform "$@" >"$plan_dir/diagnostics" 2>&1; }
           ci_run 'Initialize Terraform plan' 'Check backend and read-only role configuration, then generate a fresh plan in the workflow.' \
-            terraform init -input=false -lockfile=readonly \
+            private_terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION"
-          ci_run 'Create Terraform plan' 'Inspect Terraform diagnostics above, then generate a fresh plan in the workflow.' \
-            terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" -out="$plan_dir/plan"
+          ci_run 'Create Terraform plan' 'Inspect the encrypted diagnostics artifact, then generate a fresh plan in the workflow.' \
+            private_terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" -out="$plan_dir/plan"
           summarize_plan() {
-            terraform show -json "$plan_dir/plan" | tf-summarize -md > "$plan_dir/table"
+            terraform show -json "$plan_dir/plan" >"$plan_dir/plan.json" 2>"$plan_dir/diagnostics"
+            python3 ../scripts/plan_summary.py <"$plan_dir/plan.json" >"$plan_dir/table" 2>>"$plan_dir/diagnostics"
           }
-          ci_run 'Summarize Terraform plan' 'Use the saved plan and pinned tf-summarize; never publish raw plan JSON.' summarize_plan
+          ci_run 'Summarize Terraform plan' 'Inspect the encrypted diagnostics artifact if this step fails.' summarize_plan
+          private_review() { terraform show -no-color "$plan_dir/plan" >"$plan_dir/review" 2>"$plan_dir/diagnostics"; }
+          ci_run 'Prepare private plan review' 'Inspect the encrypted diagnostics artifact if this step fails.' private_review
+          bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/review" "$RUNNER_TEMP/plan-artifact/review.enc"
+          review_checksum=$(sha256sum "$RUNNER_TEMP/plan-artifact/review.enc" | cut -d ' ' -f 1)
           publish_plan() {
             printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s**\n\n' "$TARGET" "$SHA"
             cat "$plan_dir/table"
-            printf '\nReview this plan, then choose **Review deployments** to approve apply and automatic live E2E acceptance. Four isolated shards use eight dedicated synthetic accounts, send at most 22 chat requests in total, browse allowlisted public sites, run sandboxed code, test cross-user denial, and delete their conversations and reset learned memory only on those accounts. Apply approval expires with the artifact after one day.\n'
+            printf '\nThe complete plan is encrypted in the deployment artifact as review.enc (SHA-256 %s); see docs/CI.md to review it privately. Review the complete plan, then choose **Review deployments** to approve apply and automatic live E2E acceptance. Four isolated shards use eight dedicated synthetic accounts, send at most 22 chat requests in total, browse allowlisted public sites, run sandboxed code, test cross-user denial, and delete their conversations and reset learned memory only on those accounts. Apply approval expires with the artifact after one day.\n' "$review_checksum"
           }
           publish_plan
           ci_summary "$(publish_plan)"
@@ -222,6 +207,14 @@ jobs:
           path: ${{ runner.temp }}/plan-artifact/
           retention-days: 1
           if-no-files-found: error
+      - name: Upload encrypted plan diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-diagnostics-${{ inputs.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/plan-diagnostics.enc
+          retention-days: 1
+          if-no-files-found: ignore
 
   apply:
     name: Apply approved playground plan
@@ -310,19 +303,30 @@ jobs:
         working-directory: source/infra
         env:
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}
         run: |
           source "$GITHUB_WORKSPACE/.github/ci/report.sh"
-          trap 'status=$?; rm -f "$RUNNER_TEMP/approved.tfplan" || printf "::warning::Could not remove approved plan.\n" >&2; exit "$status"' EXIT
+          apply_dir=$(mktemp -d)
+          trap 'status=$?; if (( status != 0 )) && [[ -s "$apply_dir/diagnostics" ]]; then openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -e -pass env:TF_PLAN_PASSPHRASE -in "$apply_dir/diagnostics" -out "$RUNNER_TEMP/apply-diagnostics.enc" >/dev/null 2>&1 || rm -f "$RUNNER_TEMP/apply-diagnostics.enc"; fi; rm -rf "$apply_dir"; rm -f "$RUNNER_TEMP/approved.tfplan" || printf "::warning::Could not remove approved plan.\n" >&2; exit "$status"' EXIT
+          private_terraform() { terraform "$@" >"$apply_dir/diagnostics" 2>&1; }
           ci_run 'Initialize Terraform apply' 'Check backend and deployment role configuration in the approved workflow.' \
-            terraform init -input=false -lockfile=readonly \
+            private_terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION"
           ci_run 'Apply approved Terraform plan' 'Inspect the environment before generating a fresh plan; apply requires manual approval.' \
-            terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan"
+            private_terraform apply -input=false -lock-timeout=60s "$RUNNER_TEMP/approved.tfplan"
           website_url=$(terraform output -raw website_url)
           echo "website_url=$website_url" >> "$GITHUB_OUTPUT"
           state_etag=$(aws s3api head-object --bucket "$BUCKET" --key "$TARGET/terraform.tfstate" --query ETag --output text)
           echo "state_etag=$state_etag" >> "$GITHUB_OUTPUT"
+      - name: Upload encrypted apply diagnostics
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-apply-diagnostics-${{ inputs.target }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/apply-diagnostics.enc
+          retention-days: 1
+          if-no-files-found: ignore
 
   acceptance:
     name: Live E2E acceptance
