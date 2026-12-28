@@ -10,6 +10,7 @@ Responsibilities:
 """
 
 import base64
+import hashlib
 import json
 from unittest.mock import Mock
 
@@ -42,15 +43,28 @@ def test_tool_call_consumes_quota(monkeypatch):
     monkeypatch.setattr(quota.time, "time", lambda: 120)
     monkeypatch.setenv("COORDINATION_TABLE", "table")
     result = quota.lambda_handler(request(), None)
-    forwarded = result["mcp"]["transformedGatewayRequest"]
-    assert forwarded["body"] == request()["mcp"]["gatewayRequest"]["body"]
-    assert len(forwarded["headers"]["quota_subject"]) == 64
-    args = client.update_item.call_args.kwargs
-    assert args["TableName"] == "table"
-    assert args["Key"]["id"]["S"].startswith("quota#gateway#")
-    assert args["ExpressionAttributeValues"][":limit"] == {"N": "30"}
-    assert args["ExpressionAttributeValues"][":expiry"] == {"N": "300"}
-    assert "attribute_not_exists" in args["ConditionExpression"]
+    digest = hashlib.sha256(b"user-123").hexdigest()
+    assert result == {
+        "interceptorOutputVersion": "1.0",
+        "mcp": {
+            "transformedGatewayRequest": {
+                "body": request()["mcp"]["gatewayRequest"]["body"],
+                "headers": {"quota_subject": digest},
+            }
+        },
+    }
+    client.update_item.assert_called_once_with(
+        TableName="table",
+        Key={"id": {"S": f"quota#gateway#{digest}#2"}},
+        UpdateExpression="SET expires_at = :expiry ADD #count :one",
+        ConditionExpression="attribute_not_exists(#count) OR #count < :limit",
+        ExpressionAttributeNames={"#count": "count"},
+        ExpressionAttributeValues={
+            ":expiry": {"N": "300"},
+            ":one": {"N": "1"},
+            ":limit": {"N": "30"},
+        },
+    )
 
 
 # Accept Cognito subject strings without assuming UUID formatting.
@@ -71,11 +85,19 @@ def test_exhausted_quota(monkeypatch):
     )
     monkeypatch.setattr(quota, "client", lambda: client)
     monkeypatch.setenv("COORDINATION_TABLE", "table")
-    response = quota.lambda_handler(request(), None)["mcp"][
-        "transformedGatewayResponse"
-    ]
-    assert response["statusCode"] == 429
-    assert response["body"]["id"] == 9
+    assert quota.lambda_handler(request(), None) == {
+        "interceptorOutputVersion": "1.0",
+        "mcp": {
+            "transformedGatewayResponse": {
+                "statusCode": 429,
+                "body": {
+                    "jsonrpc": "2.0",
+                    "id": 9,
+                    "error": {"code": -32000, "message": "Tool quota exceeded"},
+                },
+            }
+        },
+    }
 
 
 # Refuse malformed identity and storage failures before target dispatch.
@@ -89,7 +111,7 @@ def test_exhausted_quota(monkeypatch):
     ],
 )
 def test_rejects_bad_identity(event):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="^Invalid Gateway (identity|request)$"):
         quota.lambda_handler(event, None)
 
 
@@ -156,3 +178,53 @@ def test_all_slots_busy(monkeypatch):
 def test_invalid_slot_subject(value):
     with pytest.raises(ValueError), quota.slot(value):
         pytest.fail("entered a slot with an invalid subject")
+
+
+# Enforce the verified identity byte limit with multibyte and ASCII subjects.
+@pytest.mark.parametrize("value", ["x" * 512, "é" * 256])
+def test_subject_byte_boundary(value):
+    assert quota.subject(request(value)["mcp"]["gatewayRequest"]["headers"]) == value
+    with pytest.raises(ValueError, match="^Invalid Gateway identity$"):
+        quota.subject(request(value + "x")["mcp"]["gatewayRequest"]["headers"])
+
+
+# Enforce authorization scheme and the complete token-length boundary.
+def test_token_boundary_and_scheme():
+    token = request()["mcp"]["gatewayRequest"]["headers"]["Authorization"]
+    bounded = token + "x" * (16384 - len(token.removeprefix("Bearer ")))
+    assert quota.subject({"Authorization": bounded}) == "user-123"
+    for value in (
+        bounded + "x",
+        token.replace("Bearer ", "Basic "),
+        token.replace("Bearer ", "Bearer\t"),
+    ):
+        with pytest.raises(ValueError, match="^Invalid Gateway identity$"):
+            quota.subject({"Authorization": value})
+
+
+# Propagate unexpected DynamoDB client errors instead of claiming quota exhaustion.
+def test_storage_client_error(monkeypatch):
+    client = Mock()
+    client.update_item.side_effect = ClientError(
+        {"Error": {"Code": "AccessDeniedException", "Message": "private"}}, "UpdateItem"
+    )
+    monkeypatch.setattr(quota, "client", lambda: client)
+    monkeypatch.setenv("COORDINATION_TABLE", "table")
+    with pytest.raises(ClientError):
+        quota.lambda_handler(request(), None)
+
+
+# Decode unpadded verified subjects of different lengths without losing payload bytes.
+@pytest.mark.parametrize("value", ["x" * size for size in range(1, 21)])
+def test_subject_padding(value):
+    assert quota.subject(request(value)["mcp"]["gatewayRequest"]["headers"]) == value
+
+
+# Preserve an unclassified AWS failure even when its error response lacks a code.
+def test_storage_client_error_without_error_field(monkeypatch):
+    client = Mock()
+    client.update_item.side_effect = ClientError({}, "UpdateItem")
+    monkeypatch.setattr(quota, "client", lambda: client)
+    monkeypatch.setenv("COORDINATION_TABLE", "table")
+    with pytest.raises(ClientError):
+        quota.lambda_handler(request(), None)

@@ -191,7 +191,7 @@ def test_close_failures(service, caplog):
     fake, _, _, stream = service
     fake.stop_browser_session.side_effect = RuntimeError("Private")
     stream.close = Mock(side_effect=OSError("Private"))
-    with pytest.raises(RuntimeError, match="Session cleanup failed"):
+    with pytest.raises(RuntimeError, match="^Session cleanup failed$"):
         web_browser.visit(URL)
     stream.close.assert_called_once_with()
     assert caplog.messages[-2:] == [

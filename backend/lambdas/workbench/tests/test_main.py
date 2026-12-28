@@ -40,8 +40,10 @@ def handlers(monkeypatch):
 
 
 # Dispatch each Gateway tool name to its handler with the validated argument.
-def test_dispatch(handlers):
+def test_dispatch(handlers, monkeypatch):
     run, visit = handlers
+    lease = Mock(side_effect=lambda subject: nullcontext())
+    monkeypatch.setattr(main.quota, "slot", lease)
     result = main.lambda_handler(
         {"code": "print(1)"}, context("workbench___execute_python")
     )
@@ -52,6 +54,8 @@ def test_dispatch(handlers):
     )
     assert result == visit.return_value
     visit.assert_called_once_with("https://example.org/")
+    assert lease.call_count == 2
+    lease.assert_called_with("a" * 64)
 
 
 # Refuse other targets, unknown tools and extra or missing arguments without a session.
@@ -104,6 +108,6 @@ def test_sanitizes_failures(handlers, caplog):
 def test_missing_quota_identity(handlers):
     ctx = context("workbench___execute_python")
     del ctx.client_context.custom["bedrockAgentCorePropagatedHeaders"]
-    with pytest.raises(TypeError, match="Invalid tool request"):
+    with pytest.raises(TypeError, match="^Invalid tool request$"):
         main.lambda_handler({"code": "x"}, ctx)
     handlers[0].assert_not_called()

@@ -80,4 +80,6 @@ const auth = {
     signedIn = false;
   },
 } as unknown as Auth;
-createRoot(document.getElementById("root")!).render(<App auth={auth} />);
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error("Workspace root missing");
+createRoot(rootElement).render(<App auth={auth} />);

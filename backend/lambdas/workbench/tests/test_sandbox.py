@@ -64,7 +64,7 @@ def test_stops_after_failure(service, caplog):
     fake, _ = service
     fake.invoke_code_interpreter.return_value = {"stream": []}
     fake.stop_code_interpreter_session.side_effect = RuntimeError("Private")
-    with pytest.raises(RuntimeError, match="Session cleanup failed"):
+    with pytest.raises(RuntimeError, match="^Session cleanup failed$"):
         sandbox.run("print(1)")
     fake.stop_code_interpreter_session.assert_called_once()
     assert caplog.messages == ["Code session stop failed: RuntimeError"]

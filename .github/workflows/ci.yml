@@ -247,6 +247,7 @@ jobs:
           source "$GITHUB_WORKSPACE/.github/ci/report.sh"
           ci_run 'Require Terraform lockfile' 'cd infra && test -f .terraform.lock.hcl' test -f .terraform.lock.hcl
           ci_run 'Check Terraform formatting' 'cd infra && terraform fmt -check -recursive' terraform fmt -check -recursive
+          ci_run 'Lint Terraform comments' 'cd infra && python3 ../scripts/check_comments.py .' python3 ../scripts/check_comments.py .
           ci_run 'Lint Terraform' 'cd infra && tflint' tflint
           ci_run 'Initialize Terraform checks' 'cd infra && terraform init -backend=false -input=false -lockfile=readonly' terraform init -backend=false -input=false -lockfile=readonly
           ci_run 'Validate Terraform' 'cd infra && terraform validate' terraform validate

@@ -11,7 +11,8 @@
  */
 
 variable "environment" {
-  type = string
+  type        = string
+  description = "Deployment environment: dev, prod, or playground."
   validation {
     condition     = contains(["dev", "prod", "playground"], var.environment)
     error_message = "Environment must be dev, prod, or playground."
@@ -19,8 +20,9 @@ variable "environment" {
 }
 
 variable "region" {
-  type    = string
-  default = "eu-west-3"
+  type        = string
+  description = "AWS region for application resources."
+  default     = "eu-west-3"
 }
 
 variable "grafana_admin_user_id" {

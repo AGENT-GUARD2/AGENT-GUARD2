@@ -157,7 +157,9 @@ export const test = base.extend<{ api: Api }>({
         if (index < 0) entry.turns.push(write.turn);
         else entry.turns[index] = write.turn;
       } else if (write.action === "rename") {
-        api.history.find((item) => item.id === write.id)!.title = write.title;
+        const entry = api.history.find((item) => item.id === write.id);
+        if (!entry) throw new Error("Synthetic conversation missing");
+        entry.title = write.title;
       } else if (write.action === "delete") {
         api.history = api.history.filter((item) => item.id !== write.id);
       }

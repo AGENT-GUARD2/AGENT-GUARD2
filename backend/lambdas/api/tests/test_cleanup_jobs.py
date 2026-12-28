@@ -74,18 +74,30 @@ def test_cleanup_lease_contract(queue, memory_service, monkeypatch):
     user = "11111111-1111-4111-8111-111111111111"
     cleanup_jobs.enqueue(user)
     monkeypatch.setattr(cleanup_jobs.time, "time", lambda: 1000)
-    monkeypatch.setattr(cleanup_jobs.secrets, "token_hex", lambda _n: "owner")
+    owner = Mock(return_value="owner")
+    monkeypatch.setattr(cleanup_jobs.secrets, "token_hex", owner)
     monkeypatch.setattr(history, "cleanup", Mock())
     cleanup_jobs.run({"user": user, "jobId": JOB})
-    acquire = queue[0].put_item.call_args.kwargs
-    assert acquire["Item"]["expires_at"] == {"N": "1960"}
-    assert acquire["ExpressionAttributeValues"][":now"] == {"N": "1000"}
-    assert (
-        acquire["ConditionExpression"]
-        == "attribute_not_exists(id) OR expires_at < :now"
+    queue[1].assert_called_with("dynamodb")
+    owner.assert_called_once_with(16)
+    lock = f"cleanup#{history.archive.actor(user)}"
+    queue[0].put_item.assert_called_once_with(
+        TableName="coordination",
+        Item={
+            "id": {"S": lock},
+            "owner": {"S": "owner"},
+            "expires_at": {"N": "1960"},
+        },
+        ConditionExpression="attribute_not_exists(id) OR expires_at < :now",
+        ExpressionAttributeValues={":now": {"N": "1000"}},
     )
-    release = queue[0].delete_item.call_args.kwargs
-    assert release["ExpressionAttributeValues"] == {":owner": {"S": "owner"}}
+    queue[0].delete_item.assert_called_once_with(
+        TableName="coordination",
+        Key={"id": {"S": lock}},
+        ConditionExpression="#owner = :owner",
+        ExpressionAttributeNames={"#owner": "owner"},
+        ExpressionAttributeValues={":owner": {"S": "owner"}},
+    )
 
 
 # A job completed while another worker waited for the lease does not trigger a second sweep.
@@ -396,3 +408,10 @@ def test_revocation_token_contract(memory_service):
     assert args["clientToken"] == history.archive.digest(
         history.archive.encode([history.archive.actor("alice"), CONV["id"], "delete"])
     )
+
+
+# FIFO worker batches must contain exactly one SQS record before cleanup can run.
+@pytest.mark.parametrize("records", [[], {}, [{"eventSource": "aws:sqs"}] * 2])
+def test_worker_rejects_invalid_batches(records):
+    with pytest.raises(ValueError):
+        cleanup_jobs.run({"Records": records})

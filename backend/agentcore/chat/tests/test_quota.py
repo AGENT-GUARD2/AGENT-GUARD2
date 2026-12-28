@@ -83,7 +83,7 @@ def test_denial_and_storage_failure(monkeypatch):
 def test_invalid_subject(monkeypatch, value):
     client = Mock()
     monkeypatch.setattr(quota, "client", lambda: client)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="^Invalid caller subject$"):
         quota.consume(value)
     client.update_item.assert_not_called()
 
@@ -110,3 +110,42 @@ def test_client_uses_runtime_region(monkeypatch):
         assert factory.call_args.kwargs["region_name"] == "eu-west-3"
     finally:
         quota.client.cache_clear()
+
+
+# Accept the maximum UTF-8 subject size and reject a subject one byte larger.
+@pytest.mark.parametrize(
+    "subject", ["x" * quota.MAX_SUBJECT_BYTES, "é" * (quota.MAX_SUBJECT_BYTES // 2)]
+)
+def test_subject_byte_boundary(monkeypatch, subject):
+    client = Mock()
+    monkeypatch.setattr(quota, "client", lambda: client)
+    monkeypatch.setenv("COORDINATION_TABLE", "coordination")
+    quota.consume(credential(subject))
+    client.update_item.assert_called_once()
+    with pytest.raises(ValueError, match="^Invalid caller subject$"):
+        quota.consume(credential(subject + "x"))
+
+
+# DynamoDB errors other than quota exhaustion must reach the fail-closed caller.
+def test_storage_client_error(monkeypatch):
+    client = Mock()
+    client.update_item.side_effect = ClientError(
+        {"Error": {"Code": "AccessDeniedException", "Message": "private"}}, "UpdateItem"
+    )
+    monkeypatch.setattr(quota, "client", lambda: client)
+    monkeypatch.setenv("COORDINATION_TABLE", "coordination")
+    with pytest.raises(ClientError):
+        quota.consume(credential())
+
+
+# Preserve verified subjects across every base64 padding length.
+@pytest.mark.parametrize("subject", ["x" * size for size in range(1, 21)])
+def test_subject_padding(monkeypatch, subject):
+    client = Mock()
+    monkeypatch.setattr(quota, "client", lambda: client)
+    monkeypatch.setenv("COORDINATION_TABLE", "coordination")
+    monkeypatch.setattr(quota.time, "time", lambda: 120)
+    quota.consume(credential(subject))
+    assert client.update_item.call_args.kwargs["Key"] == {
+        "id": {"S": f"quota#runtime#{hashlib.sha256(subject.encode()).hexdigest()}#2"}
+    }
