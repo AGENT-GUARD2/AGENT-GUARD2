@@ -158,7 +158,7 @@ resource "aws_wafv2_web_acl" "api" {
     }
   }
 
-  # Block direct traffic from known anonymous networks.
+  # Block anonymizers while counting hosting networks used by legitimate API clients.
   rule {
     name     = "anonymous-ip"
     priority = 1
@@ -169,6 +169,14 @@ resource "aws_wafv2_web_acl" "api" {
       managed_rule_group_statement {
         name        = "AWSManagedRulesAnonymousIpList"
         vendor_name = "AWS"
+
+        # Cloud-hosted clients, including acceptance runners, still need the origin header.
+        rule_action_override {
+          name = "HostingProviderIPList"
+          action_to_use {
+            count {}
+          }
+        }
       }
     }
     visibility_config {

@@ -1011,6 +1011,17 @@ run "dev_security_boundaries" {
     error_message = "The API must accept both header slots and CloudFront must use the active slot."
   }
 
+  # Count cloud-hosting classification without overriding anonymous-proxy blocking.
+  assert {
+    condition = (
+      length(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).override_action[0].none) == 1 &&
+      length(one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).statement).managed_rule_group_statement).rule_action_override) == 1 &&
+      one(one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).statement).managed_rule_group_statement).rule_action_override).name == "HostingProviderIPList" &&
+      length(one(one(one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).statement).managed_rule_group_statement).rule_action_override).action_to_use).count) == 1
+    )
+    error_message = "Count hosting-provider matches so legitimate cloud clients can reach the origin guard, while retaining all other managed-rule blocking."
+  }
+
   # Exclude origin secrets from request logs and WAF samples.
   assert {
     condition = (
