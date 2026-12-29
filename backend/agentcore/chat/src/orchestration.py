@@ -19,11 +19,17 @@ from typing import Annotated
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 from strands import Agent, tool
-from strands.hooks import AfterToolCallEvent, BeforeModelCallEvent, BeforeToolCallEvent
+from strands.hooks import (
+    AfterModelCallEvent,
+    AfterToolCallEvent,
+    BeforeModelCallEvent,
+    BeforeToolCallEvent,
+)
 from strands.retry import ExponentialBackoff, ModelRetryStrategy
 from strands.tools.executors import SequentialToolExecutor
 from strands.types.tools import ToolContext
 
+import activity
 import telemetry
 from protected_tools import (
     ProtectedTools,
@@ -144,9 +150,33 @@ class ToolMonitor:
     def __init__(self, invocation, role):
         self.invocation = invocation
         self.role = role
+        self.tools = {}
+        self.model_activity = None
+        self.parents = {}
 
     def register_hooks(self, registry):
+        registry.add_callback(BeforeModelCallEvent, self.before_model)
+        registry.add_callback(AfterModelCallEvent, self.after_model)
+        registry.add_callback(BeforeToolCallEvent, self.before_tool)
         registry.add_callback(AfterToolCallEvent, self.after_tool)
+
+    def before_model(self, event):
+        self.model_activity = activity.start("model", agent=self.role)
+
+    def after_model(self, event):
+        activity.finish(
+            self.model_activity,
+            activity.outcome(event.exception) if event.exception else "succeeded",
+        )
+
+    def before_tool(self, event):
+        name = event.tool_use["name"]
+        if name in activity.TOOLS:
+            self.parents[event.tool_use["toolUseId"]] = activity.parent.get()
+            self.tools[event.tool_use["toolUseId"]] = activity.start(
+                "tool", agent=self.role, tool=name
+            )
+            activity.parent.set(self.tools[event.tool_use["toolUseId"]])
 
     def after_tool(self, event):
         name = event.tool_use["name"]
@@ -169,6 +199,15 @@ class ToolMonitor:
             }.get(type(failure), "error")
         else:
             result = "ok"
+        activity.finish(
+            self.tools.pop(event.tool_use.get("toolUseId"), None),
+            {"ok": "succeeded", "error": "failed", "timeout": "timed_out"}.get(
+                result, result
+            ),
+        )
+        activity.parent.set(
+            self.parents.pop(event.tool_use.get("toolUseId"), activity.parent.get())
+        )
         telemetry.tool(self.role, name, result, event.duration or 0)
         # A failed delegation repeats its specialist's denial, which already raised the alert.
         if result == "denied" and name not in DELEGATIONS:
@@ -240,6 +279,14 @@ class Invocation:
         )
 
     async def delegate(self, role, task, context):
+        with activity.stage("delegation", agent=role) as identifier:
+            try:
+                return await self.delegate_task(role, task, context)
+            except Exception as error:
+                activity.finish(identifier, activity.outcome(self.recorded() or error))
+                raise
+
+    async def delegate_task(self, role, task, context):
         if self.failure is not None:
             raise self.failure
         try:
@@ -254,7 +301,9 @@ class Invocation:
             # The orchestrator wrote this task from a prompt that already passed the
             # input check; the prompt-attack filter flags task instructions as attacks.
             with telemetry.stage("handoff_task"):
-                decision = await run_in_threadpool(check, task, "OUTPUT")
+                decision = await run_in_threadpool(
+                    activity.checked, check, task, "OUTPUT", "safety_handoff"
+                )
             if decision == Decision.BLOCKED:
                 raise HandoffBlocked
             if decision != Decision.ALLOWED:
@@ -285,7 +334,9 @@ class Invocation:
                 raise rejected("research cited a source it did not read")
             text = json.dumps(value.model_dump(), ensure_ascii=False)
             with telemetry.stage("handoff_result"):
-                decision = await run_in_threadpool(check, text, "OUTPUT")
+                decision = await run_in_threadpool(
+                    activity.checked, check, text, "OUTPUT", "safety_handoff"
+                )
             if decision == Decision.BLOCKED:
                 raise HandoffBlocked
             if decision != Decision.ALLOWED:

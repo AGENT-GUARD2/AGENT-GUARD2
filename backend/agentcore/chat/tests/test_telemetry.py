@@ -708,7 +708,7 @@ def test_tool_monitor_registration(resolved_prompts):
     _, hook = monitor(resolved_prompts)
     registry = Mock()
     hook.register_hooks(registry)
-    registry.add_callback.assert_called_once_with(
+    registry.add_callback.assert_any_call(
         orchestration.AfterToolCallEvent, hook.after_tool
     )
 

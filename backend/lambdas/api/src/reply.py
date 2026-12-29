@@ -13,10 +13,13 @@ import hashlib
 import http.client
 import json
 import os
+import socket
+import threading
 from contextlib import closing
 from urllib.parse import quote_plus, urlencode
 
 from http_helpers import valid_text
+from stream_events import events
 
 
 class ToolDeniedError(ValueError):
@@ -36,11 +39,51 @@ def session_id(user, conversation_id=None):
     return hashlib.sha256(f"{user}\n{conversation_id or ''}".encode()).hexdigest()
 
 
+class ReplyStream:
+    """Let a disconnected consumer interrupt the blocking upstream socket."""
+
+    def __init__(self, message, token, session, conversation_id):
+        self.connection = None
+        self.socket = None
+        self.stopped = threading.Event()
+        self.source = runtime_reply(self, message, token, session, conversation_id)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self.source)
+
+    def cancel(self):
+        self.stopped.set()
+        conn = self.connection
+        if conn is not None:
+            if self.socket is not None:
+                try:
+                    self.socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+            conn.close()
+
+    def close(self):
+        self.source.close()
+
+
 def reply(message, token, session, conversation_id=None):
+    return ReplyStream(message, token, session, conversation_id)
+
+
+def runtime_reply(owner, message, token, session, conversation_id):
     conn = http.client.HTTPSConnection(os.environ["AGENTCORE_RUNTIME_HOST"], timeout=3)
+    owner.connection = conn
     try:
+        if owner.stopped.is_set():
+            return
         conn.connect()
+        owner.socket = conn.sock
         conn.sock.settimeout(100)
+        if owner.stopped.is_set():
+            return
         path = (
             "/runtimes/"
             + quote_plus(os.environ["AGENTCORE_RUNTIME_ARN"])
@@ -63,7 +106,7 @@ def reply(message, token, session, conversation_id=None):
             headers={
                 "Authorization": f"Bearer {token}",
                 "Content-Type": "application/json",
-                "Accept": "application/json",
+                "Accept": "text/event-stream",
                 "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id": session,
             },
         )
@@ -79,6 +122,14 @@ def reply(message, token, session, conversation_id=None):
                     else:
                         if denial == {"error": "tool_denied"}:
                             raise ToolDeniedError("Tool access denied")
+            if stream.status == 200 and media_type == "text/event-stream":
+                for event in events(stream):
+                    if isinstance(event, tuple) and event[0] == "error":
+                        if event[1] == "tool_denied":
+                            raise ToolDeniedError("Tool access denied")
+                        raise RuntimeReplyError(event[1])
+                    yield event
+                return
             if stream.status != 200 or media_type != "application/json":
                 raise ValueError("Runtime response failed")
             # JSON may escape each UTF-8 character; cap the envelope before decoding.
@@ -107,6 +158,7 @@ def reply(message, token, session, conversation_id=None):
                 or not valid_text(value["reply"], 200 * 1024)
             ):
                 raise ValueError("Invalid Runtime response")
-            yield value["reply"]
+            for offset in range(0, len(value["reply"]), 512):
+                yield value["reply"][offset : offset + 512]
     finally:
         conn.close()

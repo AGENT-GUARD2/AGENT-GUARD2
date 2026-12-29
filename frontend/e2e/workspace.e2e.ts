@@ -94,21 +94,13 @@ test("C01/C04: authenticated streaming sends owned conversation and restores ord
     answer,
     "Second reply",
   ]);
-  await page
-    .getByRole("button", { name: "View simulated flow" })
-    .first()
-    .click();
+  await page.getByRole("button", { name: "View activity" }).first().click();
   await expect(
     page.getByRole("complementary", { name: "Prompt monitor" }),
   ).toBeVisible();
   await expect(
-    page.getByText("Simulated activity", { exact: true }),
+    page.getByText("Activity unavailable", { exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Response Complete" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Safety checks Complete" }).click();
-  await expect(page.getByText(/Illustrative checks only/)).toBeVisible();
   await page.screenshot({
     path: info.outputPath("restored-conversation.png"),
     animations: "disabled",
@@ -141,8 +133,10 @@ for (const [label, event] of [
     expect(api.history[0].turns[0].reply).toBe(
       event.startsWith("event: delta") ? "Partial response" : "",
     );
-    await page.getByRole("button", { name: "View simulated flow" }).click();
-    await expect(page.getByText("Interrupted", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "View activity" }).click();
+    await expect(
+      page.getByText("No activity received", { exact: true }),
+    ).toBeVisible();
   });
 }
 
@@ -234,8 +228,10 @@ test("message size limit and stopped requests are preserved", async ({
     await page.getByRole("button", { name: "Stop generation" }).click();
     await expect.poll(() => api.history[0]?.turns[0]?.state).toBe("stopped");
     await expect(page.getByText("Generation stopped.").first()).toBeVisible();
-    await page.getByRole("button", { name: "View simulated flow" }).click();
-    await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "View activity" }).click();
+    await expect(
+      page.getByText("No activity received", { exact: true }),
+    ).toBeVisible();
   } finally {
     release();
   }
@@ -275,7 +271,7 @@ test("history outage is surfaced and generation cannot bypass a failed save", as
   expect(api.messages).toEqual([]);
 });
 
-test("mobile: conversation sidebar and simulated monitor are keyboard dismissible", async ({
+test("mobile: conversation sidebar and activity monitor are keyboard dismissible", async ({
   page,
   api,
 }) => {
@@ -295,9 +291,7 @@ test("mobile: conversation sidebar and simulated monitor are keyboard dismissibl
   await expect(
     page.getByRole("complementary", { name: "Prompt monitor" }),
   ).toBeVisible();
-  await expect(
-    page.getByText("Simulated activity", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Live activity", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(
     page.getByRole("button", { name: "Open prompt monitor" }),

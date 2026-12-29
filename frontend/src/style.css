@@ -1310,3 +1310,11 @@ textarea::placeholder {
 .composer:focus-within {
   border-color: #c58c8e80;
 }
+
+.activity-timeline {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.activity-timeline .flow-step {
+  width: 100%;
+}

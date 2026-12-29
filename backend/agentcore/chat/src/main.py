@@ -14,6 +14,8 @@ import asyncio
 import json
 import logging
 import os
+import queue
+import threading
 
 # Strands otherwise records message content when a deployment enables tracing.
 os.environ["OTEL_SEMCONV_STABILITY_OPT_IN"] = (
@@ -23,10 +25,11 @@ os.environ["OTEL_SEMCONV_STABILITY_OPT_IN"] = (
 from botocore.config import Config
 from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 from strands.models import BedrockModel
 
+import activity
 import telemetry
 from archive_scope import ConversationUnavailable, valid_id
 from capabilities import active_configuration, configuration, resource
@@ -41,6 +44,7 @@ from safety import Decision, check
 LOGGER = logging.getLogger(__name__)
 MEMORY_ACK = "Noted. I will use those records only as background data."
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+HEARTBEAT_SECONDS = 15
 
 
 def application_error(code):
@@ -81,16 +85,29 @@ async def invoke(request):
     except ValueError, UnicodeError, RecursionError:
         return JSONResponse({"error": "invalid_request"}, 400, headers=HEADERS)
 
+    if any(
+        media.partition(";")[0].strip().lower() == "text/event-stream"
+        for media in request.headers.get("accept", "").split(",")
+    ):
+        return StreamingResponse(
+            stream_events(request, prompt, conversation_id),
+            media_type="text/event-stream",
+            headers=HEADERS,
+        )
+    return await complete(request, prompt, conversation_id)
+
+
+async def complete(request, prompt, conversation_id, deliver=None):
     token = telemetry.begin(prompt, conversation_id)
     with telemetry.TRACER.start_as_current_span("agent_guard.request") as span:
         try:
-            return await serve(request, prompt, conversation_id)
+            return await serve(request, prompt, conversation_id, deliver)
         finally:
             await telemetry.finish(span)
             telemetry.current.reset(token)
 
 
-async def serve(request, prompt, conversation_id):
+async def serve(request, prompt, conversation_id, deliver=None):
     try:
         credential = authorization(request.headers)
     except ValueError:
@@ -109,7 +126,8 @@ async def serve(request, prompt, conversation_id):
         return application_error("generation_unavailable")
 
     try:
-        capabilities = await run_in_threadpool(configuration.snapshot)
+        with activity.stage("configuration"):
+            capabilities = await run_in_threadpool(configuration.snapshot)
     except Exception:  # noqa: BLE001 - configuration failures must prevent inference
         LOGGER.warning("Capability configuration unavailable")
         return application_error("configuration_unavailable")
@@ -128,14 +146,23 @@ async def serve(request, prompt, conversation_id):
         except Exception:  # noqa: BLE001 - prompt failures must prevent inference
             LOGGER.warning("Prompt configuration unavailable")
             return application_error("configuration_unavailable")
-        return await execute(prompt, credential, conversation_id, capabilities, prompts)
+        response = await execute(
+            prompt, credential, conversation_id, capabilities, prompts
+        )
+        if deliver is not None:
+            value = json.loads(response.body)
+            if "reply" in value:
+                await deliver(value["reply"])
+        return response
     finally:
         active_configuration.reset(token)
 
 
 async def execute(prompt, credential, conversation_id, capabilities, prompts):
     with telemetry.stage("prompt"):
-        decision = await run_in_threadpool(check, prompt, "INPUT")
+        decision = await run_in_threadpool(
+            activity.checked, check, prompt, "INPUT", "safety_input"
+        )
     if decision != Decision.ALLOWED:
         return application_error(
             "input_blocked" if decision == Decision.BLOCKED else "safety_unavailable"
@@ -146,20 +173,20 @@ async def execute(prompt, credential, conversation_id, capabilities, prompts):
     if conversation_id is not None:
         stage = "scope"
         try:
-            memory = await run_in_threadpool(
-                ConversationMemory, credential, conversation_id
+            memory = await observed(
+                "memory_check", ConversationMemory, credential, conversation_id
             )
             stage = "restore"
             if capabilities.memory != "off":
-                messages = await run_in_threadpool(memory.restore)
+                messages = await observed("memory_restore", memory.restore)
             stage = "recall"
             records = (
-                await run_in_threadpool(memory.recall, prompt)
+                await observed("memory_recall", memory.recall, prompt)
                 if capabilities.memory == "full"
                 else []
             )
             stage = "recheck"
-            await run_in_threadpool(memory.check_scope)
+            await observed("memory_check", memory.check_scope)
             if records or messages:
                 # Check the untrusted passages before adding the model's structured context.
                 passages = [record["text"] for record in records] + [
@@ -169,7 +196,11 @@ async def execute(prompt, credential, conversation_id, capabilities, prompts):
                 ]
                 with telemetry.stage("memory"):
                     recalled = await run_in_threadpool(
-                        check, "\n".join(passages), "INPUT"
+                        activity.checked,
+                        check,
+                        "\n".join(passages),
+                        "INPUT",
+                        "safety_input",
                     )
                 if recalled != Decision.ALLOWED:
                     return application_error(
@@ -209,6 +240,7 @@ async def execute(prompt, credential, conversation_id, capabilities, prompts):
             return application_error("memory_unavailable")
 
     invocation = None
+    generation_activity = activity.start("generation", agent="orchestrator")
     try:
         model = BedrockModel(
             model_id=capabilities.model_profile,
@@ -221,12 +253,20 @@ async def execute(prompt, credential, conversation_id, capabilities, prompts):
             ),
         )
         invocation = Invocation(credential, capabilities, prompts, model)
-        async with asyncio.timeout(capabilities.timeout_seconds):
-            reply = await invocation.run(prompt, messages)
+        token = activity.parent.set(generation_activity)
+        try:
+            async with asyncio.timeout(capabilities.timeout_seconds):
+                reply = await invocation.run(prompt, messages)
+        finally:
+            activity.parent.reset(token)
         if not reply.strip() or len(reply.encode()) > 200 * 1024:
             raise ValueError
+        activity.finish(generation_activity)
     except Exception as error:  # noqa: BLE001 - sanitize every generation failure at the HTTP boundary
         failure = invocation.failure if invocation and invocation.failure else error
+        activity.finish(generation_activity, activity.outcome(failure))
+        if activity.current.get() is not None:
+            activity.current.get().close(activity.outcome(failure))
         if isinstance(failure, ToolDeniedError):
             return application_error("tool_denied")
         if isinstance(failure, ToolSafetyError):
@@ -239,7 +279,9 @@ async def execute(prompt, credential, conversation_id, capabilities, prompts):
         return application_error("generation_unavailable")
 
     with telemetry.stage("reply"):
-        decision = await run_in_threadpool(check, reply, "OUTPUT")
+        decision = await run_in_threadpool(
+            activity.checked, check, reply, "OUTPUT", "safety_output"
+        )
     if decision != Decision.ALLOWED:
         return application_error(
             "output_blocked" if decision == Decision.BLOCKED else "safety_unavailable"
@@ -247,11 +289,13 @@ async def execute(prompt, credential, conversation_id, capabilities, prompts):
     if memory is not None:
         try:
             if capabilities.memory == "full":
-                await run_in_threadpool(memory.save, prompt, reply)
+                await observed("memory_save", memory.save, prompt, reply)
             elif capabilities.memory == "short":
-                await run_in_threadpool(memory.save, prompt, reply, long_term=False)
+                await observed(
+                    "memory_save", memory.save, prompt, reply, long_term=False
+                )
             else:
-                await run_in_threadpool(memory.check_scope)
+                await observed("memory_check", memory.check_scope)
         except ConversationUnavailable:
             return application_error("conversation_unavailable")
         except Exception as error:  # noqa: BLE001 - sanitize memory provider failures at the HTTP boundary
@@ -262,6 +306,88 @@ async def execute(prompt, credential, conversation_id, capabilities, prompts):
             )
             return application_error("memory_unavailable")
     return JSONResponse({"reply": reply}, headers=HEADERS)
+
+
+async def observed(kind, function, *args, **kwargs):
+    with activity.stage(kind):
+        return await run_in_threadpool(function, *args, **kwargs)
+
+
+def frame(name, data):
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+
+
+async def stream_events(request, prompt, conversation_id):
+    # Bounded across synchronous hooks and worker threads; overflow fails closed.
+    events = queue.Queue(maxsize=128)
+    stopped = threading.Event()
+
+    def emit(name, data):
+        if not stopped.is_set():
+            events.put_nowait(frame(name, data))
+
+    async def put(name, data):
+        payload = frame(name, data)
+        while not stopped.is_set():
+            # Reserve capacity for synchronous lifecycle completions during delivery.
+            if events.qsize() >= 96:
+                await asyncio.sleep(0.01)
+                continue
+            try:
+                events.put_nowait(payload)
+                return
+            except queue.Full:
+                await asyncio.sleep(0.01)
+
+    async def deliver(reply):
+        with activity.stage("delivery"):
+            # Python slices code points, so every delta is valid UTF-8.
+            for offset in range(0, len(reply), 512):
+                await put("delta", {"text": reply[offset : offset + 512]})
+
+    async def produce():
+        timeline = activity.Timeline(emit)
+        token = activity.current.set(timeline)
+        try:
+            response = await complete(request, prompt, conversation_id, deliver)
+            value = json.loads(response.body)
+            if "error" in value:
+                timeline.close("failed")
+                await put("error", {"code": value["error"]})
+            else:
+                await put("done", {})
+        except asyncio.CancelledError:
+            timeline.close("cancelled")
+            raise
+        except Exception:  # noqa: BLE001 - never disclose worker or hook failures
+            await put("error", {"code": "generation_unavailable"})
+        finally:
+            activity.current.reset(token)
+
+    worker = asyncio.create_task(produce())
+    heartbeat = asyncio.get_running_loop().time() + HEARTBEAT_SECONDS
+    try:
+        while True:
+            try:
+                payload = events.get_nowait()
+            except queue.Empty:
+                if worker.done():
+                    await worker
+                    return
+                if asyncio.get_running_loop().time() >= heartbeat:
+                    yield b": keepalive\n\n"
+                    heartbeat = asyncio.get_running_loop().time() + HEARTBEAT_SECONDS
+                await asyncio.sleep(0.01)
+                continue
+            yield payload
+            heartbeat = asyncio.get_running_loop().time() + HEARTBEAT_SECONDS
+    finally:
+        stopped.set()
+        worker.cancel()
+        try:
+            await worker
+        except asyncio.CancelledError:
+            pass
 
 
 app = Starlette(

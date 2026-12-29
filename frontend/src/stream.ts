@@ -1,17 +1,28 @@
+import { activity, updateActivity, type Activity } from "./activity";
+
 export class RateLimited extends Error {}
 
 export async function readEvents(
   body: ReadableStream<Uint8Array>,
   delta: (text: string) => void,
+  status?: (value: Activity) => void,
 ) {
   const reader = body.getReader();
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const encoder = new TextEncoder();
+  let entries: Activity[] = [];
+  let answerBytes = 0,
+    frames = 0;
   let buffer = "",
     done = false;
   const consume = () => {
     let end: number;
     while ((end = buffer.indexOf("\n\n")) !== -1) {
+      if (end > 16384 || ++frames > 10000)
+        throw new Error("Invalid response. Please try again.");
       const frame = buffer.slice(0, end);
+      if (encoder.encode(frame).length + 2 > 16384)
+        throw new Error("Invalid response. Please try again.");
       buffer = buffer.slice(end + 2);
       const lines = frame.split("\n");
       const name = lines
@@ -29,11 +40,35 @@ export async function readEvents(
       if (name === "error")
         throw new Error("Response interrupted. Please try again.");
       if (name === "done") {
+        if (
+          !data ||
+          typeof data !== "object" ||
+          Array.isArray(data) ||
+          Object.keys(data).length ||
+          !answerBytes
+        )
+          throw new Error("Invalid response. Please try again.");
         done = true;
         return;
       }
-      if (name === "delta" && typeof data.text === "string") delta(data.text);
-      else throw new Error("Invalid response. Please try again.");
+      if (name === "status") {
+        const value = activity(data);
+        entries = updateActivity(entries, value);
+        status?.(value);
+      } else if (
+        name === "delta" &&
+        typeof data?.text === "string" &&
+        data.text.length > 0 &&
+        Object.keys(data).length === 1 &&
+        !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(
+          data.text,
+        )
+      ) {
+        answerBytes += encoder.encode(data.text).length;
+        if (answerBytes > 200 * 1024)
+          throw new Error("Invalid response. Please try again.");
+        delta(data.text);
+      } else throw new Error("Invalid response. Please try again.");
     }
   };
   try {
@@ -42,9 +77,9 @@ export async function readEvents(
       buffer += decoder.decode(chunk.value, { stream: !chunk.done });
       // Normalize after decoding so a CR/LF split across network chunks stays intact.
       buffer = buffer.replace(/\r\n/g, "\n");
-      if (buffer.length > 64000)
-        throw new Error("Invalid response. Please try again.");
       consume();
+      if (buffer.length > 16384)
+        throw new Error("Invalid response. Please try again.");
       if (chunk.done) break;
     }
     if (!done) throw new Error("Response interrupted. Please try again.");

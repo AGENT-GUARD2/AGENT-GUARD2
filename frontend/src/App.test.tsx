@@ -284,7 +284,7 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
     (await screen.findAllByText("Generation stopped.")).length,
   ).toBeGreaterThan(0);
 });
-it("shows Neon Drift until the first reply delta on each request", async () => {
+it("keeps Neon Drift visible while each request is active", async () => {
   const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
   vi.stubGlobal(
     "fetch",
@@ -321,7 +321,9 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
       name: "Preparing reply",
     });
     expect(loader.querySelector(".dmx-diagonal-alt-sweep")).toBeTruthy();
-    expect(screen.getByText("Preparing a reply")).toBeTruthy();
+    expect(screen.getAllByText("Waiting for activity").length).toBeGreaterThan(
+      0,
+    );
     await waitFor(() =>
       expect(
         vi
@@ -337,10 +339,11 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
       ),
     );
     expect((await screen.findByText(`Reply ${turn}`)).tagName).toBe("STRONG");
-    const streamStatus = screen.getByText("Receiving reply…");
+    const streamStatus = document.querySelector(".stream-status");
+    if (!streamStatus) throw new Error("Stream status missing");
     expect(
-      screen.queryByRole("status", { name: "Preparing reply" }),
-    ).toBeNull();
+      screen.getByRole("status", { name: "Preparing reply" }),
+    ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Stop generation" }),
     ).toBeTruthy();
@@ -526,7 +529,7 @@ it("keeps password recovery available before entering an email", async () => {
   expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
 });
 
-it("restores history and opens simulated details for an earlier turn", async () => {
+it("restores history and shows unavailable activity for an earlier turn", async () => {
   historyData = [
     {
       id: "c1",
@@ -546,15 +549,11 @@ it("restores history and opens simulated details for an earlier turn", async () 
   fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
   fireEvent.click(await screen.findByRole("button", { name: "Previous chat" }));
   expect(screen.getByText("Earlier reply").tagName).toBe("STRONG");
-  fireEvent.click(screen.getByRole("button", { name: "View simulated flow" }));
-  expect(screen.getByText("Simulated activity")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "View activity" }));
+  expect(screen.getByText("Activity unavailable")).toBeTruthy();
   expect(
     screen.queryByRole("button", { name: "Open prompt monitor" }),
   ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /Safety checks/ }));
-  expect(
-    screen.getByText(/No guardrail or policy validation is connected/),
-  ).toBeTruthy();
   await userEvent.click(
     screen.getByRole("button", { name: "Actions for Previous chat" }),
   );

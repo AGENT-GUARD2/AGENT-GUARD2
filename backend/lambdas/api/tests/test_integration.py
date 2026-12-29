@@ -275,6 +275,10 @@ def test_runtime_posts_stream_and_buffered(monkeypatch):
     monkeypatch.setattr(runtime.http.client, "HTTPConnection", connect)
     monkeypatch.setenv("_X_AMZN_TRACE_ID", "previous-invocation")
     headers = {"Lambda-Runtime-Aws-Request-Id": "abc"}
+    sent = []
+    conn.request.side_effect = lambda *args, **kwargs: (
+        sent.extend(kwargs["body"]) if "body" in kwargs else None
+    )
     with patch("runtime.reply", return_value=iter(["hi"])):
         runtime.invoke(
             "localhost",
@@ -282,7 +286,7 @@ def test_runtime_posts_stream_and_buffered(monkeypatch):
             {**headers, "Lambda-Runtime-Trace-Id": "trace"},
         )
         request = conn.request.call_args.kwargs
-        metadata, delta, done = request["body"]
+        metadata, delta, done = sent
     assert os.environ["_X_AMZN_TRACE_ID"] == "trace"
     connect.assert_called_once_with("localhost")
     assert conn.request.call_args.args == ("POST", RESPONSE_PATH)
@@ -583,3 +587,37 @@ def test_stream_rate_limit():
         assert list(chunks) == [
             b'event: error\ndata: {"message": "Too many requests. Please try again later.", "code": "rate_limited"}\n\n'
         ]
+
+
+# Closing a downstream iterator cancels its blocking source and joins its worker.
+def test_heartbeat_consumer_cleanup():
+    import threading
+
+    class Source:
+        def __init__(self):
+            self.started = False
+            self.release = threading.Event()
+            self.closed = threading.Event()
+
+        def __iter__(self):
+            return self
+
+        def __next__(self):
+            if not self.started:
+                self.started = True
+                return "first"
+            self.release.wait(2)
+            raise StopIteration
+
+        def cancel(self):
+            self.release.set()
+
+        def close(self):
+            self.closed.set()
+
+    source = Source()
+    chunks = runtime.heartbeats(lambda: source)
+    assert next(chunks) == "first"
+    chunks.close()
+    assert source.release.is_set()
+    assert source.closed.wait(1)

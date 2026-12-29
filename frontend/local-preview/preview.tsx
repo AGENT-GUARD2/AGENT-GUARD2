@@ -31,8 +31,27 @@ window.fetch = async (input, init) => {
   if (input === "/api/v1/chat/messages/stream") {
     const encoder = new TextEncoder();
     const text =
-      "This is a simulated response. The agent and monitoring stages are not connected yet.";
-    let index = 0;
+      "This is a simulated response. Activity events in this local preview are simulated.";
+    const simulated = [
+      {
+        id: "a1",
+        kind: "model",
+        state: "running",
+        agent: "orchestrator",
+        elapsedMs: 0,
+      },
+      {
+        id: "a1",
+        kind: "model",
+        state: "succeeded",
+        agent: "orchestrator",
+        elapsedMs: 600,
+      },
+      { id: "a2", kind: "safety_output", state: "running", elapsedMs: 0 },
+      { id: "a2", kind: "safety_output", state: "succeeded", elapsedMs: 600 },
+    ];
+    let index = 0,
+      offset = 0;
     return new Response(
       new ReadableStream({
         async pull(controller) {
@@ -40,19 +59,23 @@ window.fetch = async (input, init) => {
             controller.close();
             return;
           }
-          if (index >= text.length) {
+          if (index < simulated.length) {
+            await new Promise((resolve) => setTimeout(resolve, 600));
             controller.enqueue(
-              encoder.encode('event: done\ndata: {"demo":true}\n\n'),
+              encoder.encode(
+                `event: status\ndata: ${JSON.stringify(simulated[index++])}\n\n`,
+              ),
             );
+          } else if (offset < text.length) {
+            controller.enqueue(
+              encoder.encode(
+                `event: delta\ndata: ${JSON.stringify({ text: text.slice(offset, (offset += 24)) })}\n\n`,
+              ),
+            );
+          } else {
+            controller.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
             controller.close();
-            return;
           }
-          await new Promise((resolve) => setTimeout(resolve, 35));
-          controller.enqueue(
-            encoder.encode(
-              `event: delta\ndata: ${JSON.stringify({ text: text.slice(index, (index += 4)) })}\n\n`,
-            ),
-          );
         },
       }),
       { headers: { "Content-Type": "text/event-stream" } },

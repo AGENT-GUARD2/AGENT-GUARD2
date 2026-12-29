@@ -40,6 +40,7 @@ def response(body=b'{"reply":"Checked answer"}', **overrides):
     stream = overrides.get(
         "response", Mock(read=Mock(side_effect=io.BytesIO(body).read))
     )
+    stream.readline.side_effect = io.BytesIO(body).readline
     stream.status = overrides.get("statusCode", 200)
     stream.getheader.return_value = overrides.get(
         "contentType", "application/json; charset=utf-8"
@@ -94,7 +95,7 @@ def test_runtime_invocations_use_the_given_session(runtime):
         assert headers == {
             "Authorization": "Bearer synthetic.jwt.token",
             "Content-Type": "application/json",
-            "Accept": "application/json",
+            "Accept": "text/event-stream",
         }
     assert sessions == [SESSION, SESSION]
     for stream in responses:
@@ -112,7 +113,7 @@ def test_runtime_invocations_use_the_given_session(runtime):
         (
             b'{"reply":"ok"}',
             {"contentType": "text/event-stream"},
-            "^Runtime response failed$",
+            "^Interrupted Runtime stream$",
         ),
         (b'{"error":"unknown"}', {}, "^Invalid Runtime response$"),
         (b'{"error":null}', {}, "^Invalid Runtime response$"),
@@ -173,9 +174,9 @@ def test_exact_envelope_limit(runtime):
 def test_utf8_response_limit(runtime):
     value = response(json.dumps({"reply": "é" * 102400}).encode())
     runtime.getresponse.return_value = value
-    assert list(reply.reply("question", "synthetic.jwt.token", SESSION)) == [
-        "é" * 102400
-    ]
+    assert (
+        "".join(reply.reply("question", "synthetic.jwt.token", SESSION)) == "é" * 102400
+    )
     value.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
 
@@ -327,3 +328,65 @@ def test_application_error(runtime, code):
         next(reply.reply("question", "synthetic.jwt.token", SESSION))
     stream.close.assert_called_once_with()
     runtime.close.assert_called_once_with()
+
+
+# Forward validated activity and Unicode deltas incrementally, closing on completion.
+def test_runtime_sse(runtime):
+    body = (
+        b'event: status\ndata: {"id":"a1","kind":"model","state":"running","agent":"research","elapsedMs":0}\n\n'
+        + 'event: delta\ndata: {"text":"😀"}\n\nevent: done\ndata: {}\n\n'.encode()
+    )
+    stream = response(contentType="text/event-stream")
+    stream.readline.side_effect = io.BytesIO(body).readline
+    runtime.getresponse.return_value = stream
+    values = list(reply.reply("question", "token", SESSION))
+    assert values[0] == (
+        "status",
+        {
+            "id": "a1",
+            "kind": "model",
+            "state": "running",
+            "agent": "research",
+            "elapsedMs": 0,
+        },
+    )
+    assert values[1] == "😀"
+    stream.close.assert_called_once()
+
+
+# An interrupted or malformed upstream stream cannot become successful completion.
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'event: delta\ndata: {"text":"partial"}\n\n',
+        b'event: status\ndata: {"prompt":"private"}\n\n',
+        b"x" * 17000,
+        b"event: done\ndata: {}\n\n",
+        b'event: delta\ndata: {"text":"\\ud800"}\n\n',
+    ],
+)
+def test_runtime_sse_invalid(runtime, body):
+    stream = response(contentType="text/event-stream")
+    stream.readline.side_effect = io.BytesIO(body).readline
+    runtime.getresponse.return_value = stream
+    with pytest.raises(ValueError):
+        list(reply.reply("question", "token", SESSION))
+    stream.close.assert_called_once()
+
+
+# The real HTTP chunk parser preserves SSE frames and multibyte text split at every byte.
+def test_fragmented_http_sse(runtime):
+    from types import SimpleNamespace
+
+    payload = 'event: delta\ndata: {"text":"Approved 😀"}\n\nevent: done\ndata: {}\n\n'.encode()
+    wire = b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+    wire += (
+        b"".join(b"1\r\n" + bytes([byte]) + b"\r\n" for byte in payload) + b"0\r\n\r\n"
+    )
+    stream = reply.http.client.HTTPResponse(
+        SimpleNamespace(makefile=lambda _: io.BufferedReader(io.BytesIO(wire)))
+    )
+    stream.begin()
+    runtime.getresponse.return_value = stream
+    assert list(reply.reply("Synthetic", "token", SESSION)) == ["Approved 😀"]
+    assert stream.closed

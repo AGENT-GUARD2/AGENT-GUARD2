@@ -27,6 +27,7 @@ import glyphs from "@dicebear/styles/glyphs.json";
 import Markdown from "react-markdown";
 import { Auth, SessionExpired } from "./auth";
 import { RateLimited, readEvents } from "./stream";
+import { currentActivity, type Activity } from "./activity";
 import {
   loadHistory,
   writeHistory,
@@ -95,6 +96,24 @@ export default function Chat({
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [selectedTurn, setSelectedTurn] = useState<string | null>(null);
   const [selectedStep, setSelectedStep] = useState(0);
+  const [timelines, setTimelines] = useState<
+    Record<string, Record<string, Activity[]>>
+  >({});
+  function finishActivities(
+    conversation: string,
+    turn: string,
+    state: "cancelled" | "failed",
+  ) {
+    setTimelines((items) => ({
+      ...items,
+      [conversation]: {
+        ...items[conversation],
+        [turn]: (items[conversation]?.[turn] ?? []).map((item) =>
+          item.state === "running" ? { ...item, state } : item,
+        ),
+      },
+    }));
+  }
   const [historyReady, setHistoryReady] = useState(false);
   const [identity, setIdentity] = useState<string | null>(null);
   const accountAvatar = useMemo(
@@ -312,6 +331,7 @@ export default function Chat({
     controller.current = null;
     if (active.current) {
       const { conversation, turn: turnId } = active.current;
+      finishActivities(conversation, turnId, "cancelled");
       changeTurn(conversation, turnId, (item) => ({
         ...item,
         state: "stopped",
@@ -376,7 +396,11 @@ export default function Chat({
     setSelectedStep(0);
     setInput("");
     setBusy(true);
-    setStatus("Preparing a reply…");
+    setTimelines((items) => ({
+      ...items,
+      [conversation.id]: { ...items[conversation.id], [turnId]: [] },
+    }));
+    setStatus("Waiting for activity");
     const setState = (state: RunState) =>
       changeTurn(conversation.id, turnId, (entry) => ({
         ...entry,
@@ -411,15 +435,31 @@ export default function Chat({
       )
         throw new Error("Request failed");
       setState("generating");
-      await readEvents(response.body, (text) => {
-        if (id !== generation.current) return;
-        setStatus("Receiving reply…");
-        changeTurn(conversation.id, turnId, (entry) => ({
-          ...entry,
-          reply: entry.reply + text,
-          stage: 3,
-        }));
-      });
+      await readEvents(
+        response.body,
+        (text) => {
+          if (id !== generation.current) return;
+          setStatus("Receiving reply…");
+          changeTurn(conversation.id, turnId, (entry) => ({
+            ...entry,
+            reply: entry.reply + text,
+            stage: 3,
+          }));
+        },
+        (value) => {
+          if (id !== generation.current) return;
+          setTimelines((items) => {
+            const entries = items[conversation.id]?.[turnId] ?? [];
+            const next = entries.some((entry) => entry.id === value.id)
+              ? entries.map((entry) => (entry.id === value.id ? value : entry))
+              : [...entries, value];
+            return {
+              ...items,
+              [conversation.id]: { ...items[conversation.id], [turnId]: next },
+            };
+          });
+        },
+      );
       if (id === generation.current) {
         setState("complete");
         await persistTurn(conversation.id, turnId);
@@ -427,6 +467,7 @@ export default function Chat({
       }
     } catch (error) {
       if (id !== generation.current) return;
+      finishActivities(conversation.id, turnId, "failed");
       setState("failed");
       void persistTurn(conversation.id, turnId);
       if (error instanceof SessionExpired) onLogout(true);
@@ -567,6 +608,11 @@ export default function Chat({
                                         id: entry.id,
                                       }).then((saved) => {
                                         if (!saved) return;
+                                        setTimelines((items) => {
+                                          const next = { ...items };
+                                          delete next[entry.id];
+                                          return next;
+                                        });
                                         update((items) =>
                                           items.filter(
                                             (c) => c.id !== entry.id,
@@ -735,7 +781,14 @@ export default function Chat({
                     <h2 className="response-label">Response</h2>
                     {entry.reply ? (
                       <AssistantReply text={entry.reply} />
-                    ) : busy && active.current?.turn === entry.id ? (
+                    ) : !(busy && active.current?.turn === entry.id) ? (
+                      <p className="muted-reply">
+                        {entry.state === "stopped"
+                          ? "Generation stopped."
+                          : "No reply received."}
+                      </p>
+                    ) : null}
+                    {busy && active.current?.turn === entry.id && (
                       <div className="thinking">
                         <DotmSquare1
                           animated={visible}
@@ -744,14 +797,14 @@ export default function Chat({
                           color="#e88c8e"
                           ariaLabel="Preparing reply"
                         />
-                        <span>Preparing a reply</span>
+                        <span>
+                          {currentActivity(
+                            current
+                              ? timelines[current.id]?.[entry.id]
+                              : undefined,
+                          )}
+                        </span>
                       </div>
-                    ) : (
-                      <p className="muted-reply">
-                        {entry.state === "stopped"
-                          ? "Generation stopped."
-                          : "No reply received."}
-                      </p>
                     )}
                     <button
                       className="inspect-turn"
@@ -762,7 +815,7 @@ export default function Chat({
                         if (window.innerWidth <= 900) setSidebar(false);
                       }}
                     >
-                      <Squares2X2Icon /> View simulated flow
+                      <Squares2X2Icon /> View activity
                     </button>
                   </article>
                 </div>
@@ -800,7 +853,11 @@ export default function Chat({
             </p>
           )}
           <p className="stream-status" role="status">
-            {status}
+            {busy && active.current
+              ? currentActivity(
+                  timelines[active.current.conversation]?.[active.current.turn],
+                )
+              : status}
           </p>
           {overLimit && (
             <p
@@ -838,7 +895,7 @@ export default function Chat({
             />
             <div className="composer-toolbar">
               <div className="composer-actions">
-                <span className="composer-caption">No agent connected</span>
+                <span className="composer-caption">Agent activity</span>
                 {busy ? (
                   <button
                     type="button"
@@ -863,8 +920,8 @@ export default function Chat({
             </div>
           </form>
           <p className="privacy-note">
-            History is saved to your account. Each reply uses only your latest
-            message.
+            History is saved to your account. Approved exchanges can inform
+            future replies.
           </p>
         </div>
       </main>
@@ -881,6 +938,9 @@ export default function Chat({
             <Monitor
               open={monitor}
               turn={turn}
+              activities={
+                current && turn ? timelines[current.id]?.[turn.id] : undefined
+              }
               selected={selectedStep}
               onSelect={setSelectedStep}
               onClose={closeMonitor}
