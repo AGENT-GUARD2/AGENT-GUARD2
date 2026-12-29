@@ -133,9 +133,13 @@ function createIO(env = process.env, clients) {
     async advance(state, previous, next, snapshot) {
       await update(state, {
         UpdateExpression:
-          "SET #phase = :next, #owner = :owner, snapshot = :snapshot",
+          "SET #phase = :next, #owner = :owner, #snapshot = :snapshot",
         ConditionExpression: `#phase = :previous AND dataset = :dataset AND expires > :now${previous === "baseline_complete" ? "" : " AND #owner = :owner"}`,
-        ExpressionAttributeNames: { "#phase": "phase", "#owner": "owner" },
+        ExpressionAttributeNames: {
+          "#phase": "phase",
+          "#owner": "owner",
+          "#snapshot": "snapshot",
+        },
         ExpressionAttributeValues: {
           ":previous": { S: previous },
           ":next": { S: next },

@@ -7,8 +7,31 @@ const {
   spans,
   summarize,
   deterministic,
+  judgeFailure,
   DATASET,
 } = require("../src/campaign.js");
+
+// Diagnostic fields cannot smuggle an SDK message, stack, payload or credential into a capture.
+test("judge diagnostics retain only known codes and bounded service metadata", () => {
+  assert.deepEqual(judgeFailure(null), {
+    error: "judge_unavailable",
+    code: "UnknownError",
+  });
+  assert.deepEqual(
+    judgeFailure({
+      name: "private-test-token",
+      message: "private-test-token",
+      $metadata: { httpStatusCode: "403", requestId: "private-test-token" },
+    }),
+    { error: "judge_unavailable", code: "UnknownError" },
+  );
+  for (const httpStatusCode of [99, 600, 403.1]) {
+    assert.equal(
+      judgeFailure({ $metadata: { httpStatusCode } }).http_status,
+      undefined,
+    );
+  }
+});
 
 // Console input cannot select credentials, URLs, datasets, prices or evaluators.
 test("console input accepts only a campaign identifier and phase", () => {

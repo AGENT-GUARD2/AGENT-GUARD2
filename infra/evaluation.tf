@@ -145,9 +145,11 @@ data "aws_iam_policy_document" "evaluation_worker" {
     actions   = ["appconfig:ListDeployments"]
     resources = [aws_appconfig_application.chat.arn, "${aws_appconfig_application.chat.arn}/environment/${aws_appconfig_environment.chat.environment_id}"]
   }
+
+  # Evaluate checks the regional account ARN, unlike the global ARN returned by GetEvaluator.
   statement {
     actions   = ["bedrock-agentcore:Evaluate"]
-    resources = ["arn:${data.aws_partition.current.partition}:bedrock-agentcore:::evaluator/Builtin.Helpfulness"]
+    resources = ["arn:${data.aws_partition.current.partition}:bedrock-agentcore:${var.region}:${data.aws_caller_identity.current.account_id}:evaluator/Builtin.Helpfulness"]
   }
 }
 

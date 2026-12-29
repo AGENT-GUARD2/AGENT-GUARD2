@@ -156,12 +156,25 @@ test("transport failures are recorded without retrying or refunding", async () =
 test("judge failure stays in the report denominator", async () => {
   const { io, run, captures } = fixture();
   io.evaluate = async () => {
-    throw new Error("private error");
+    throw Object.assign(new Error("private error with private-test-token"), {
+      name: "AccessDeniedException",
+      $metadata: {
+        httpStatusCode: 403,
+        requestId: "12345678-1234-1234-1234-123456789abc",
+      },
+    });
   };
   await phase(run, "baseline");
   const report = captures.get("pilot-001/baseline/summary.json");
   assert.equal(report.summary.judge_failed, 4);
   assert.equal(report.summary.mean_score, null);
+  assert.deepEqual(captures.get("pilot-001/baseline/greeting.json").judge, {
+    error: "judge_unavailable",
+    code: "AccessDeniedException",
+    http_status: 403,
+    request_id: "12345678-1234-1234-1234-123456789abc",
+  });
+  assert.ok(!JSON.stringify([...captures.values()]).includes("private error"));
 });
 
 // Drift before a case prevents a paid request from being submitted.

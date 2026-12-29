@@ -9,6 +9,7 @@ const {
   deterministic,
   spans,
   summarize,
+  judgeFailure,
 } = require("./campaign.js");
 
 const key = (state, suffix) =>
@@ -107,8 +108,8 @@ function createWorkflow(io) {
         capture.judge = await io.evaluate(
           spans(capture, `${state.campaign_id}-${state.phase}-${item.id}`),
         );
-      } catch {
-        capture.judge = { error: "judge_unavailable" };
+      } catch (error) {
+        capture.judge = judgeFailure(error);
       }
     } else {
       capture.judge = { skipped: "invocation_failed" };

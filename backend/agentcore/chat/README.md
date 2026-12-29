@@ -671,6 +671,12 @@ SHA-256 digest of the conversation ID, so a conversation's cost and duration can
 grouped in CloudWatch Logs Insights without exposing the ID. Telemetry failures are
 logged and never change the response.
 
+The image sets `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` before
+`opentelemetry-instrument` starts. ADOT otherwise enables botocore message capture
+in AgentCore independently of Strands redaction. The offline regression exercises
+the installed distro and botocore exporters for both Converse and ConverseStream,
+including system text, prompts, tool arguments/results and replies.
+
 | Record (`body`) | Emitted | Main attributes |
 | --- | --- | --- |
 | `agent_guard.request` | Once per request, whatever the outcome | `outcome` (`ok`, an error code, `timeout`), `duration_ms`, token counts, `cost.estimated_usd`, `model.latency_ms`, `tool.calls`/`failures`/`timeouts`, `guardrail.checks`/`blocks`, `alerts` |

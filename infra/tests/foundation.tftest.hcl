@@ -1189,6 +1189,12 @@ run "playground_isolation" {
     error_message = "Campaign roles must separate orchestration from test credentials and preserve JWT-only application access."
   }
 
+  # Evaluate authorizes the regional account ARN even though GetEvaluator returns a global built-in ARN.
+  assert {
+    condition     = one([for statement in data.aws_iam_policy_document.evaluation_worker[0].statement : statement.resources if contains(statement.actions, "bedrock-agentcore:Evaluate")]) == toset(["arn:aws:bedrock-agentcore:eu-west-3:000000000000:evaluator/Builtin.Helpfulness"])
+    error_message = "The worker must evaluate only Helpfulness through the regional account resource checked by the data plane."
+  }
+
   # Keep resource names and stage separate from existing environments.
   assert {
     condition     = local.name == "agent-guard-playground" && aws_api_gateway_stage.api.stage_name == "playground" && length(aws_s3_bucket.lambda_packages.bucket_prefix) <= 37

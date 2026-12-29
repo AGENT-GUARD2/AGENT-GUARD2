@@ -122,6 +122,30 @@ than an invented answer. Execution and judge failures remain explicit; they are
 not converted into successful scores. An observed quality improvement is evidence
 for review, never automatic approval to merge or deploy a candidate.
 
+## Diagnosing failed campaigns
+
+Each failed judge attempt retains a known error code, HTTP status and service
+request UUID when available in its private case capture. Unknown codes become
+`UnknownError`; SDK messages, stacks and request payloads are never copied to
+diagnostics or workflow logs. Use the private record to distinguish authorization,
+validation, throttling and service failures. Do not retry a claimed paid step or
+reset its ledger. Failed invocations and skipped judges remain in the summary.
+
+AgentCore `GetEvaluator` returns a global built-in evaluator ARN, but the live
+`Evaluate` authorization check uses the judge region and caller account in that
+ARN. The worker's Terraform policy grants only the regional account resource for
+`Builtin.Helpfulness`. It does not need direct model-invocation permission for
+this built-in evaluator. Phase transitions alias DynamoDB's reserved `snapshot`
+attribute so reporting can finalize the ledger and emit its CloudWatch summary.
+
+The first live pilot found five of six deterministic checks passing, both
+expected document denials, four judge authorization failures, and a finalization
+failure. The comparison case incorrectly reported an existing February reading
+as unavailable; keep that as a baseline quality finding, rather than altering the
+frozen dataset to make it pass. A successful paid rerun of the deployed fixes is
+required before accepting the runner. The existing failed campaign remains
+immutable evidence and cannot be reused as a completed baseline.
+
 ## Local checks
 
 ```sh

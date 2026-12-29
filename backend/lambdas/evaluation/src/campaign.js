@@ -54,6 +54,33 @@ const DATASET_HASH = crypto
 const OVERHEAD_CENTS = 100;
 const LIMIT_CENTS = 1000;
 
+function judgeFailure(error) {
+  const known = [
+    "AccessDeniedException",
+    "ValidationException",
+    "ResourceNotFoundException",
+    "ThrottlingException",
+    "ServiceQuotaExceededException",
+    "ServiceUnavailableException",
+    "InternalServerException",
+    "TimeoutError",
+  ];
+  const result = {
+    error: "judge_unavailable",
+    code: known.includes(error?.name) ? error.name : "UnknownError",
+  };
+  const status = error?.$metadata?.httpStatusCode;
+  if (Number.isInteger(status) && status >= 100 && status <= 599)
+    result.http_status = status;
+  const request = error?.$metadata?.requestId;
+  if (
+    typeof request === "string" &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(request)
+  )
+    result.request_id = request;
+  return result;
+}
+
 function validateInput(input) {
   if (
     !input ||
@@ -145,6 +172,7 @@ module.exports = {
   DATASET_HASH,
   OVERHEAD_CENTS,
   LIMIT_CENTS,
+  judgeFailure,
   validateInput,
   reservation,
   deterministic,

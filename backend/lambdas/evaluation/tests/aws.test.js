@@ -122,6 +122,8 @@ test("paid claims couple phase ownership, deduplication and remaining budget", a
   assert.equal(request.ExpressionAttributeNames["#step"], "baseline-invoke-0");
   await io.advance(state, "baseline", "baseline_complete", {});
   assert.match(calls[1].input.ConditionExpression, /#owner = :owner/);
+  assert.match(calls[1].input.UpdateExpression, /#snapshot = :snapshot/);
+  assert.equal(calls[1].input.ExpressionAttributeNames["#snapshot"], "snapshot");
   await io.advance(
     { ...state, phase: "candidate" },
     "baseline_complete",
