@@ -390,3 +390,50 @@ def test_fragmented_http_sse(runtime):
     runtime.getresponse.return_value = stream
     assert list(reply.reply("Synthetic", "token", SESSION)) == ["Approved 😀"]
     assert stream.closed
+
+
+# SSE failures preserve the same public exception contract as legacy JSON envelopes.
+@pytest.mark.parametrize(
+    "code",
+    [
+        "tool_denied",
+        "input_blocked",
+        "output_blocked",
+        "configuration_unavailable",
+        "safety_unavailable",
+        "conversation_unavailable",
+        "memory_unavailable",
+        "generation_unavailable",
+        "rate_limited",
+        "authentication_required",
+    ],
+)
+def test_sse_application_error(runtime, code):
+    value = response(contentType="text/event-stream")
+    value.readline.side_effect = io.BytesIO(
+        f"event: error\ndata: {json.dumps({'code': code})}\n\n".encode()
+    ).readline
+    runtime.getresponse.return_value = value
+    expected = (
+        reply.ToolDeniedError if code == "tool_denied" else reply.RuntimeReplyError
+    )
+    with pytest.raises(expected) as raised:
+        list(reply.reply("Synthetic", "token", SESSION))
+    assert str(raised.value) == (
+        "Tool access denied" if code == "tool_denied" else code
+    )
+    value.close.assert_called_once()
+
+
+# Cancellation before iteration prevents connection establishment without touching an absent socket.
+def test_cancel_before_connect(runtime):
+    source = reply.reply("Synthetic", "token", SESSION)
+    source.cancel()
+    with pytest.raises(StopIteration):
+        next(source)
+    runtime.connect.assert_not_called()
+    pending = reply.reply("Synthetic", "token", SESSION)
+    pending.connection = runtime
+    pending.cancel()
+    runtime.sock.shutdown.assert_not_called()
+    pending.close()

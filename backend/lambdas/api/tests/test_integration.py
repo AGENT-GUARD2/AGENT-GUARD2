@@ -621,3 +621,54 @@ def test_heartbeat_consumer_cleanup():
     chunks.close()
     assert source.release.is_set()
     assert source.closed.wait(1)
+
+
+# A downstream write failure deterministically closes the source generator and Runtime API connection.
+def test_downstream_write_failure_closes_source(monkeypatch):
+    closed = []
+
+    def source():
+        try:
+            yield b"metadata"
+            yield b"delta"
+        finally:
+            closed.append(True)
+
+    def send(*args, **kwargs):
+        body = iter(kwargs["body"])
+        next(body)
+        next(body)
+        raise OSError("downstream disconnected")
+
+    connection = Mock(request=Mock(side_effect=send))
+    monkeypatch.setattr(
+        runtime.http.client, "HTTPConnection", Mock(return_value=connection)
+    )
+    monkeypatch.setattr(runtime, "stream_response", lambda _: (200, {}, source()))
+    with pytest.raises(OSError):
+        runtime.invoke(
+            "localhost",
+            event(body={"message": "Synthetic"}, path=STREAM_PATH),
+            {"Lambda-Runtime-Aws-Request-Id": "synthetic"},
+        )
+    assert closed == [True]
+    connection.close.assert_called_once()
+
+
+# Invalid streaming requests send bounded JSON and close cleanly without a generator-only close method.
+def test_runtime_invalid_stream_request_cleanup(monkeypatch):
+    sent = []
+    connection = Mock()
+    connection.getresponse.return_value.status = 200
+    connection.request.side_effect = lambda *args, **kwargs: sent.extend(kwargs["body"])
+    monkeypatch.setattr(
+        runtime.http.client, "HTTPConnection", Mock(return_value=connection)
+    )
+    runtime.invoke(
+        "localhost",
+        event(body={}, path=STREAM_PATH),
+        {"Lambda-Runtime-Aws-Request-Id": "synthetic"},
+    )
+    assert json.loads(sent[0].partition(b"\0" * 8)[0])["statusCode"] == 400
+    assert json.loads(sent[1])["error"]
+    connection.close.assert_called_once()

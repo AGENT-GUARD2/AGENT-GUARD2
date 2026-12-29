@@ -10,6 +10,7 @@ Responsibilities:
 
 import io
 import json
+import socket
 from unittest.mock import Mock
 
 import pytest
@@ -167,6 +168,6 @@ def test_adapter_cancellation(monkeypatch):
     source = reply.reply("Synthetic", "token", "session")
     assert next(source) == "approved"
     source.cancel()
-    connection.sock.shutdown.assert_called_once()
+    connection.sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)
     source.close()
     assert connection.close.call_count >= 1

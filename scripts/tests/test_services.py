@@ -314,3 +314,53 @@ def test_archive_diagnostic_equivalence(tmp_path, monkeypatch, status, change, i
     assert (
         "1 reviewed equivalent survivors." in (tmp_path / "summary.md").read_text()
     ) == ignored
+
+
+# Streaming equivalents are ignored only for their exact service, ID, exception and message diff.
+@pytest.mark.parametrize(
+    "kind,name,mutant,line",
+    [
+        (
+            "lambdas",
+            "api",
+            "stream_events.x_status__mutmut_32",
+            '        raise ValueError("Invalid activity")',
+        ),
+        (
+            "agentcore",
+            "chat",
+            "activity.xǁTimelineǁstart__mutmut_10",
+            '        raise ValueError("Invalid activity")',
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "change,ignored",
+    [
+        ("        raise ValueError(None)", True),
+        ("        raise RuntimeError(None)", False),
+        ('        raise ValueError("different")', False),
+        ("    return None", False),
+    ],
+)
+def test_stream_diagnostic_review(
+    tmp_path, monkeypatch, kind, name, mutant, line, change, ignored
+):
+    service = services.Service(
+        services.ROOT / "backend" / kind / name, kind, "python", kind == "agentcore"
+    )
+    diff = f"-{line}\n+{change}\n"
+
+    def run(*command, **kwargs):
+        if command[-1] == "results":
+            return SimpleNamespace(stdout=f"{mutant}: survived\n")
+        if command[-2] == "show":
+            return SimpleNamespace(stdout=diff)
+        return None
+
+    monkeypatch.setattr(services, "run", run)
+    if ignored:
+        services.mutation(service)
+    else:
+        with pytest.raises(RuntimeError, match="Mutation survivors"):
+            services.mutation(service)
