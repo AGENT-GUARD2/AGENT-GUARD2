@@ -14,6 +14,7 @@ import logging
 import os
 
 import browser
+import quota
 import sandbox
 
 LOGGER = logging.getLogger(__name__)
@@ -32,8 +33,14 @@ def lambda_handler(event, context):
     argument, handler = TOOLS.get(tool, (None, None))
     if handler is None or set(event) != {argument}:
         raise ValueError("Invalid tool request")
+    headers = metadata.get("bedrockAgentCorePropagatedHeaders")
+    if not isinstance(headers, dict) or not isinstance(
+        headers.get("quota_subject"), str
+    ):
+        raise TypeError("Invalid tool request")
     try:
-        return handler(event[argument])
+        with quota.slot(headers["quota_subject"]):
+            return handler(event[argument])
     except Exception as error:  # noqa: BLE001 - provider details must not reach the Gateway result
         LOGGER.warning("Tool %s failed: %s", tool, type(error).__name__)
         raise RuntimeError("Tool execution failed") from None

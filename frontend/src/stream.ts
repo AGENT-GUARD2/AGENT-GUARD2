@@ -1,3 +1,5 @@
+export class RateLimited extends Error {}
+
 export async function readEvents(
   body: ReadableStream<Uint8Array>,
   delta: (text: string) => void,
@@ -22,6 +24,8 @@ export async function readEvents(
         .join("\n");
       if (!value) continue;
       const data = JSON.parse(value);
+      if (name === "error" && data?.code === "rate_limited")
+        throw new RateLimited();
       if (name === "error")
         throw new Error("Response interrupted. Please try again.");
       if (name === "done") {

@@ -183,6 +183,10 @@ resource "aws_cloudfront_distribution" "web" {
     domain_name = "${aws_api_gateway_rest_api.api.id}.execute-api.${var.region}.amazonaws.com"
     origin_id   = "api"
     origin_path = "/${var.environment}"
+    custom_header {
+      name  = "X-Origin-Verify"
+      value = sensitive(random_password.api_origin[var.api_origin_active_slot].result)
+    }
     custom_origin_config {
       http_port              = 80
       https_port             = 443
@@ -269,5 +273,12 @@ resource "aws_s3_object" "config_failover" {
 # Deployment Outputs
 ###############################
 
-output "website_url" { value = "https://${aws_cloudfront_distribution.web.domain_name}" }
-output "user_pool_id" { value = aws_cognito_user_pool.users.id }
+output "website_url" {
+  description = "HTTPS URL of the CloudFront distribution serving the web application."
+  value       = "https://${aws_cloudfront_distribution.web.domain_name}"
+}
+
+output "user_pool_id" {
+  description = "Cognito user pool ID for invited application users."
+  value       = aws_cognito_user_pool.users.id
+}

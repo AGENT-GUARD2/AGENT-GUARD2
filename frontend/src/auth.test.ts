@@ -38,6 +38,19 @@ it("handles rejected sign-in without exposing provider details", async () => {
     "Sign-in failed. Check your email and password.",
   );
 });
+it("invalidates queued work when sign-in starts or the user signs out", async () => {
+  const service = auth();
+  const initial = service.sessionGeneration;
+  fake.user.authenticateUser.mockImplementation((_, callbacks) =>
+    callbacks.onFailure(new Error("private")),
+  );
+  await expect(
+    service.login("user@example.invalid", "secret"),
+  ).rejects.toThrow();
+  expect(service.sessionGeneration).toBe(initial + 1);
+  service.logout();
+  expect(service.sessionGeneration).toBe(initial + 2);
+});
 it("handles initial password replacement", async () => {
   const service = auth();
   fake.user.authenticateUser.mockImplementation((_, callbacks) =>

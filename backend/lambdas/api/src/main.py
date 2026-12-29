@@ -16,6 +16,7 @@ from aws_lambda_powertools.utilities.typing import LambdaContext
 
 import cleanup_jobs
 import history
+import history_capacity
 from http_helpers import history_request, response
 from services import UnauthorizedError, identity
 
@@ -45,26 +46,35 @@ def chat_history():
         user = identity(event)["id"]
     except UnauthorizedError:
         return response(401, {"error": "Authentication required"})
-    try:
-        if event["httpMethod"] == "GET":
-            return response(200, history.read_history(user))
+    request = None
+    if event["httpMethod"] != "GET":
         request = history_request(event)
         if request is None:
             return response(400, {"error": "Invalid history request"})
-        if request["action"] == "cleanup_status":
-            return response(200, {"state": cleanup_jobs.status(user, request["jobId"])})
-        job = history.write_history(user, request)
-        return response(
-            200,
-            {
-                "ok": True,
-                **(
-                    {"cleanupPending": True, "jobId": job}
-                    if request["action"] in {"delete", "forget", "cleanup"}
-                    else {}
-                ),
-            },
-        )
+    try:
+        with history_capacity.slot(user):
+            if event["httpMethod"] == "GET":
+                return response(200, history.read_history(user))
+            if request["action"] == "cleanup_status":
+                return response(
+                    200, {"state": cleanup_jobs.status(user, request["jobId"])}
+                )
+            job = history.write_history(user, request)
+            return response(
+                200,
+                {
+                    "ok": True,
+                    **(
+                        {"cleanupPending": True, "jobId": job}
+                        if request["action"] in {"delete", "forget", "cleanup"}
+                        else {}
+                    ),
+                },
+            )
+    except history_capacity.CapacityExceeded:
+        return response(429, {"error": "Too many history requests"})
+    except history_capacity.CapacityUnavailable:
+        return response(503, {"error": "History unavailable"})
     except Exception:  # noqa: BLE001 - sanitize history errors at the API boundary
         return response(500, {"error": "History unavailable"})
 

@@ -11,6 +11,20 @@
 
 mock_provider "random" {}
 
+# Supply distinct origin secrets during plan-only assertions.
+override_resource {
+  target          = random_password.api_origin["a"]
+  override_during = plan
+  values          = { result = "fixture-origin-a" }
+}
+
+# Keep both origin slots distinct for the WAF OR statement.
+override_resource {
+  target          = random_password.api_origin["b"]
+  override_during = plan
+  values          = { result = "fixture-origin-b" }
+}
+
 # Return a published version number for every planned prompt release.
 mock_provider "awscc" {
   mock_resource "awscc_bedrock_prompt_version" {
@@ -25,6 +39,14 @@ mock_provider "awscc" {
 
 mock_provider "aws" {
   alias = "mocked"
+  mock_resource "aws_dynamodb_table" {
+    override_during = plan
+    defaults        = { arn = "arn:aws:dynamodb:eu-west-3:000000000000:table/coordination" }
+  }
+  mock_resource "aws_api_gateway_stage" {
+    override_during = plan
+    defaults        = { arn = "arn:aws:apigateway:eu-west-3::/restapis/api/stages/dev" }
+  }
   mock_resource "aws_sqs_queue" {
     override_during = plan
     defaults        = { arn = "arn:aws:sqs:eu-west-3:000000000000:cleanup-failed" }
@@ -275,12 +297,11 @@ run "dev_security_boundaries" {
   # Limit configuration data access to this environment and profile, without deployment writes.
   assert {
     condition = (
-      toset(data.aws_iam_policy_document.chat_runtime.statement[10].actions) == toset(["appconfig:StartConfigurationSession", "appconfig:GetLatestConfiguration"]) &&
-      toset(data.aws_iam_policy_document.chat_runtime.statement[10].resources) == toset(["arn:aws:appconfig:eu-west-3:000000000000:application/app1234/environment/env1234/configuration/cfg1234"]) &&
+      anytrue([for statement in data.aws_iam_policy_document.chat_runtime.statement : toset(statement.actions) == toset(["appconfig:StartConfigurationSession", "appconfig:GetLatestConfiguration"]) && toset(statement.resources) == toset(["arn:aws:appconfig:eu-west-3:000000000000:application/app1234/environment/env1234/configuration/cfg1234"])]) &&
       aws_bedrockagentcore_agent_runtime.chat.environment_variables.APPCONFIG_APPLICATION_ID == "app1234" &&
       aws_bedrockagentcore_agent_runtime.chat.environment_variables.APPCONFIG_ENVIRONMENT_ID == "env1234" &&
       aws_bedrockagentcore_agent_runtime.chat.environment_variables.APPCONFIG_PROFILE_ID == "cfg1234" &&
-      toset(keys(aws_bedrockagentcore_agent_runtime.chat.environment_variables)) == toset(["APPCONFIG_APPLICATION_ID", "APPCONFIG_ENVIRONMENT_ID", "APPCONFIG_PROFILE_ID", "DEPLOYMENT_ENVIRONMENT", "MODEL_NAME", "MODEL_PRICE_USD_PER_MILLION_TOKENS", "OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED", "OTEL_RESOURCE_ATTRIBUTES", "SECURITY_ALERT_LOG_GROUP"])
+      toset(keys(aws_bedrockagentcore_agent_runtime.chat.environment_variables)) == toset(["APPCONFIG_APPLICATION_ID", "APPCONFIG_ENVIRONMENT_ID", "APPCONFIG_PROFILE_ID", "COORDINATION_TABLE", "DEPLOYMENT_ENVIRONMENT", "MODEL_NAME", "MODEL_PRICE_USD_PER_MILLION_TOKENS", "OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED", "OTEL_RESOURCE_ATTRIBUTES", "SECURITY_ALERT_LOG_GROUP"])
     )
     error_message = "Runtime must only poll the selected AppConfig profile and receive only telemetry settings."
   }
@@ -288,8 +309,7 @@ run "dev_security_boundaries" {
   # Read only the selected managed prompts and their versions, without edit or publish rights.
   assert {
     condition = (
-      data.aws_iam_policy_document.chat_runtime.statement[9].actions == toset(["bedrock:GetPrompt"]) &&
-      toset(data.aws_iam_policy_document.chat_runtime.statement[9].resources) == toset(["arn:aws:bedrock:eu-west-3:000000000000:prompt/PROMPT0001", "arn:aws:bedrock:eu-west-3:000000000000:prompt/PROMPT0001:*"]) &&
+      anytrue([for statement in data.aws_iam_policy_document.chat_runtime.statement : toset(statement.actions) == toset(["bedrock:GetPrompt"]) && toset(statement.resources) == toset(["arn:aws:bedrock:eu-west-3:000000000000:prompt/PROMPT0001", "arn:aws:bedrock:eu-west-3:000000000000:prompt/PROMPT0001:*"])]) &&
       length([for statement in data.aws_iam_policy_document.chat_runtime.statement : statement if length([for action in statement.actions : action if can(regex("^bedrock:(Create|Update|Delete)Prompt", action))]) > 0]) == 0
     )
     error_message = "Runtime must only read the selected managed prompts."
@@ -319,8 +339,7 @@ run "dev_security_boundaries" {
     condition = (
       one(aws_bedrockagentcore_code_interpreter.analysis.network_configuration).network_mode == "SANDBOX" &&
       aws_bedrockagentcore_code_interpreter.analysis.execution_role_arn == null &&
-      toset(data.aws_iam_policy_document.workbench.statement[0].actions) == toset(["bedrock-agentcore:StartCodeInterpreterSession", "bedrock-agentcore:InvokeCodeInterpreter", "bedrock-agentcore:StopCodeInterpreterSession"]) &&
-      toset(data.aws_iam_policy_document.workbench.statement[0].resources) == toset(["arn:aws:bedrock-agentcore:eu-west-3:000000000000:code-interpreter-custom/analysis-abcdefghij"]) &&
+      anytrue([for statement in data.aws_iam_policy_document.workbench.statement : toset(statement.actions) == toset(["bedrock-agentcore:StartCodeInterpreterSession", "bedrock-agentcore:InvokeCodeInterpreter", "bedrock-agentcore:StopCodeInterpreterSession"]) && toset(statement.resources) == toset(["arn:aws:bedrock-agentcore:eu-west-3:000000000000:code-interpreter-custom/analysis-abcdefghij"])]) &&
       aws_lambda_function.workbench.environment[0].variables.CODE_INTERPRETER_ID == "analysis-abcdefghij" &&
       !contains(keys(local.chat_capabilities.resources), "code_interpreter_id") &&
       contains(local.chat_capabilities.tools, "execute_python")
@@ -351,9 +370,8 @@ run "dev_security_boundaries" {
       aws_lambda_function.workbench.environment[0].variables.BROWSER_ID == "research-abcdefghij" &&
       !contains(keys(local.chat_capabilities.resources), "browser_id") &&
       contains(local.chat_capabilities.tools, "browse_page") &&
-      toset(data.aws_iam_policy_document.workbench.statement[1].actions) == toset(["bedrock-agentcore:StartBrowserSession", "bedrock-agentcore:ConnectBrowserAutomationStream", "bedrock-agentcore:StopBrowserSession"]) &&
-      toset(data.aws_iam_policy_document.workbench.statement[1].resources) == toset(["arn:aws:bedrock-agentcore:eu-west-3:000000000000:browser-custom/research-abcdefghij"]) &&
-      toset(data.aws_iam_policy_document.workbench.statement[2].resources) == toset(["arn:aws:s3:::agent-guard-dev-browser-policy-abc/policy/managed.json"])
+      anytrue([for statement in data.aws_iam_policy_document.workbench.statement : toset(statement.actions) == toset(["bedrock-agentcore:StartBrowserSession", "bedrock-agentcore:ConnectBrowserAutomationStream", "bedrock-agentcore:StopBrowserSession"]) && toset(statement.resources) == toset(["arn:aws:bedrock-agentcore:eu-west-3:000000000000:browser-custom/research-abcdefghij"])]) &&
+      anytrue([for statement in data.aws_iam_policy_document.workbench.statement : toset(statement.actions) == toset(["s3:GetObject", "s3:GetObjectVersion"]) && toset(statement.resources) == toset(["arn:aws:s3:::agent-guard-dev-browser-policy-abc/policy/managed.json"])])
     )
     error_message = "The research browser must use the reviewed Chrome policy and scoped workbench access."
   }
@@ -458,6 +476,32 @@ run "dev_security_boundaries" {
   # Identity and runtime
   ###############################
 
+  # Store bounded coordination records in an encrypted on-demand table with automatic expiry.
+  assert {
+    condition = (
+      aws_dynamodb_table.coordination.billing_mode == "PAY_PER_REQUEST" &&
+      aws_dynamodb_table.coordination.hash_key == "id" &&
+      one(aws_dynamodb_table.coordination.ttl).attribute_name == "expires_at" &&
+      one(aws_dynamodb_table.coordination.ttl).enabled
+    )
+    error_message = "Coordination records require on-demand capacity and expiry."
+  }
+
+  # Run the Gateway request interceptor with authenticated headers before target dispatch.
+  assert {
+    condition = (
+      contains(one(aws_bedrockagentcore_gateway.tools.interceptor_configuration).interception_points, "REQUEST") &&
+      one(one(aws_bedrockagentcore_gateway.tools.interceptor_configuration).input_configuration).pass_request_headers
+    )
+    error_message = "The Gateway must apply the authenticated per-user request quota."
+  }
+
+  # Forward only the interceptor's caller digest to the workbench target.
+  assert {
+    condition     = contains(one(aws_bedrockagentcore_gateway_target.workbench.metadata_configuration).allowed_request_headers, "quota_subject")
+    error_message = "The workbench needs the interceptor's authenticated caller digest."
+  }
+
   # Physical cleanup is private, bounded to four slots, retry-bounded and retains failures encrypted.
   assert {
     condition = (
@@ -470,8 +514,12 @@ run "dev_security_boundaries" {
       aws_lambda_function_event_invoke_config.cleanup.maximum_event_age_in_seconds == 3600 &&
       aws_lambda_function.cleanup.dead_letter_config[0].target_arn == aws_sqs_queue.cleanup_failed.arn &&
       aws_sqs_queue.cleanup_failed.kms_master_key_id == aws_kms_key.chat_memory.arn &&
-      toset(data.aws_iam_policy_document.stream_history.statement[0].actions) == toset(["lambda:InvokeFunction"]) &&
-      toset(data.aws_iam_policy_document.stream_history.statement[0].resources) == toset(["arn:aws:lambda:eu-west-3:000000000000:function:agent-guard-dev-cleanup"])
+      aws_sqs_queue.cleanup.fifo_queue &&
+      aws_sqs_queue.cleanup.visibility_timeout_seconds >= 6 * aws_lambda_function.cleanup.timeout &&
+      aws_sqs_queue.cleanup_fifo_failed.fifo_queue &&
+      aws_lambda_event_source_mapping.cleanup.batch_size == 1 &&
+      toset(data.aws_iam_policy_document.stream_history.statement[0].resources) == toset([aws_sqs_queue.cleanup.arn]) &&
+      anytrue([for statement in data.aws_iam_policy_document.stream_history.statement : toset(statement.actions) == toset(["lambda:InvokeFunction"]) && toset(statement.resources) == toset(["arn:aws:lambda:eu-west-3:000000000000:function:agent-guard-dev-cleanup"])])
     )
     error_message = "Cleanup must use a signed private worker with scoped invocation and an encrypted failure queue."
   }
@@ -591,20 +639,24 @@ run "dev_security_boundaries" {
     error_message = "Long-term memory must extract all three categories into user namespaces with encrypted storage and scoped Runtime access."
   }
 
-  # Both application roles must use AgentCore instead of the former table.
+  # Restrict coordination writes while keeping chat content in AgentCore Memory.
   assert {
     condition = (
-      alltrue([for statement in concat(data.aws_iam_policy_document.stream_history.statement, data.aws_iam_policy_document.chat_runtime.statement) : alltrue([for action in statement.actions : !startswith(action, "dynamodb:")])]) &&
+      length([for statement in data.aws_iam_policy_document.stream_history.statement : statement if contains(statement.actions, "dynamodb:PutItem")]) == 1 &&
+      length([for statement in data.aws_iam_policy_document.chat_runtime.statement : statement if contains(statement.actions, "dynamodb:UpdateItem")]) == 1 &&
+      alltrue([for statement in data.aws_iam_policy_document.stream_history.statement : anytrue([for action in statement.actions : startswith(action, "dynamodb:")]) ? (toset(statement.actions) == toset(["dynamodb:PutItem", "dynamodb:DeleteItem"]) && toset(statement.resources) == toset([aws_dynamodb_table.coordination.arn]) && one(statement.condition).test == "ForAllValues:StringLike" && one(statement.condition).variable == "dynamodb:LeadingKeys" && toset(one(statement.condition).values) == toset(["cleanup#*", "quota#history#*"])) : true]) &&
+      alltrue([for statement in data.aws_iam_policy_document.chat_runtime.statement : anytrue([for action in statement.actions : startswith(action, "dynamodb:")]) ? (toset(statement.actions) == toset(["dynamodb:UpdateItem"]) && toset(statement.resources) == toset([aws_dynamodb_table.coordination.arn]) && one(statement.condition).test == "ForAllValues:StringLike" && one(statement.condition).variable == "dynamodb:LeadingKeys" && toset(one(statement.condition).values) == toset(["quota#runtime#*"])) : true]) &&
       anytrue([for statement in data.aws_iam_policy_document.stream_history.statement : contains(statement.actions, "bedrock-agentcore:CreateEvent") && toset(statement.resources) == toset([aws_bedrockagentcore_memory.archive.arn])]) &&
       anytrue([for statement in data.aws_iam_policy_document.stream_history.statement : contains(statement.actions, "bedrock-agentcore:DeleteMemoryRecord") && toset(statement.resources) == toset([aws_bedrockagentcore_memory.long_term.arn])])
     )
-    error_message = "Only AgentCore archive and scoped recall cleanup are available to the application."
+    error_message = "Chat content must stay in AgentCore Memory and coordination writes must use scoped keys."
   }
 
   # Chat history routes.
   assert {
     condition = (
       aws_lambda_function.app["api"].environment[0].variables.AGENTCORE_ARCHIVE_MEMORY_ID == aws_bedrockagentcore_memory.archive.id &&
+      aws_lambda_function.app["api"].environment[0].variables.COORDINATION_TABLE == aws_dynamodb_table.coordination.name &&
       aws_lambda_permission.history["POST"].statement_id == "Gateway-history-POST"
     )
     error_message = "History writes must target AgentCore Memory through the authenticated route."
@@ -716,8 +768,8 @@ run "dev_security_boundaries" {
   # Gateway is the only application role granted invocation of the signed tool targets.
   assert {
     condition = (
-      alltrue([for function in [aws_lambda_function.mock, aws_lambda_function.workbench] : function.code_signing_config_arn == aws_lambda_code_signing_config.app.arn && function.runtime == "python3.14"]) &&
-      toset(data.aws_iam_policy_document.tools_gateway.statement[0].resources) == toset([aws_lambda_function.mock.arn, aws_lambda_function.workbench.arn]) &&
+      alltrue([for function in [aws_lambda_function.mock, aws_lambda_function.workbench, aws_lambda_function.gateway_quota] : function.code_signing_config_arn == aws_lambda_code_signing_config.app.arn && function.runtime == "python3.14"]) &&
+      toset(data.aws_iam_policy_document.tools_gateway.statement[0].resources) == toset([aws_lambda_function.mock.arn, aws_lambda_function.workbench.arn, aws_lambda_function.gateway_quota.arn]) &&
       toset(data.aws_iam_policy_document.tools_gateway.statement[0].actions) == toset(["lambda:InvokeFunction"]) &&
       alltrue([for statement in data.aws_iam_policy_document.chat_runtime.statement : !contains(statement.actions, "lambda:InvokeFunction")]) &&
       toset([for tool in aws_bedrockagentcore_gateway_target.mock.target_configuration[0].mcp[0].lambda[0].tool_schema[0].inline_payload : tool.name]) == toset(["read_document", "list_demo_catalog", "search_reports", "query_employees", "trace_relationships"]) &&
@@ -939,6 +991,50 @@ run "dev_security_boundaries" {
   assert {
     condition     = aws_cloudfront_distribution.web.ordered_cache_behavior[0].path_pattern == "/api/*" && aws_cloudfront_distribution.web.ordered_cache_behavior[0].cache_policy_id == "4135ea2d-6df8-44a3-9df3-4b5a84be39ad" && !aws_cloudfront_distribution.web.ordered_cache_behavior[0].compress
     error_message = "API responses must bypass caching and compression."
+  }
+
+  # Require both rotation slots at the regional API and emit only the active one at the edge.
+  assert {
+    condition = (
+      aws_wafv2_web_acl_association.api.resource_arn == aws_api_gateway_stage.api.arn &&
+      aws_wafv2_web_acl_association.api.web_acl_arn == aws_wafv2_web_acl.api.arn &&
+      aws_wafv2_web_acl.api.scope == "REGIONAL" &&
+      length(one(aws_wafv2_web_acl.api.default_action).block) == 1 &&
+      one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "known-bad-inputs"]).priority < one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "origin-header"]).priority &&
+      one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "known-bad-inputs"]).statement).managed_rule_group_statement).name == "AWSManagedRulesKnownBadInputsRuleSet" &&
+      one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).priority < one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "origin-header"]).priority &&
+      one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).statement).managed_rule_group_statement).name == "AWSManagedRulesAnonymousIpList" &&
+      one(one([for origin in aws_cloudfront_distribution.web.origin : origin if origin.origin_id == "api"]).custom_header).name == "X-Origin-Verify" &&
+      one(one([for origin in aws_cloudfront_distribution.web.origin : origin if origin.origin_id == "api"]).custom_header).value == random_password.api_origin[var.api_origin_active_slot].result &&
+      toset([for statement in one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "origin-header"]).statement).or_statement[0].statement : one(statement.byte_match_statement).search_string]) == toset([for slot in random_password.api_origin : slot.result])
+    )
+    error_message = "The API must accept both header slots and CloudFront must use the active slot."
+  }
+
+  # Count cloud-hosting classification without overriding anonymous-proxy blocking.
+  assert {
+    condition = (
+      length(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).override_action[0].none) == 1 &&
+      length(one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).statement).managed_rule_group_statement).rule_action_override) == 1 &&
+      one(one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).statement).managed_rule_group_statement).rule_action_override).name == "HostingProviderIPList" &&
+      length(one(one(one(one(one([for rule in aws_wafv2_web_acl.api.rule : rule if rule.name == "anonymous-ip"]).statement).managed_rule_group_statement).rule_action_override).action_to_use).count) == 1
+    )
+    error_message = "Count hosting-provider matches so legitimate cloud clients can reach the origin guard, while retaining all other managed-rule blocking."
+  }
+
+  # Exclude origin secrets from request logs and WAF samples.
+  assert {
+    condition = (
+      !aws_api_gateway_method_settings.api.settings[0].data_trace_enabled &&
+      aws_api_gateway_method_settings.api.settings[0].logging_level == "OFF" &&
+      one(one(aws_wafv2_web_acl.api.data_protection_config).data_protection).action == "SUBSTITUTION" &&
+      one(one(one(aws_wafv2_web_acl.api.data_protection_config).data_protection).field).field_type == "SINGLE_HEADER" &&
+      toset(one(one(one(aws_wafv2_web_acl.api.data_protection_config).data_protection).field).field_keys) == toset(["x-origin-verify"]) &&
+      alltrue([for rule in aws_wafv2_web_acl.api.rule : !one(rule.visibility_config).sampled_requests_enabled]) &&
+      !one(aws_wafv2_web_acl.api.visibility_config).sampled_requests_enabled &&
+      toset(keys(jsondecode(one(aws_api_gateway_stage.api.access_log_settings).format))) == toset(["requestId", "status", "responseLatency", "integrationLatency", "xrayTraceId"])
+    )
+    error_message = "API and WAF telemetry must exclude request headers and sampled requests."
   }
 
   # CloudFront WAF subscription.

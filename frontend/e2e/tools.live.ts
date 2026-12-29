@@ -2,11 +2,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createHash, randomUUID } from "node:crypto";
 import { proof, reply, test } from "./live-fixtures";
 
-// Tool acceptance runs on its own shard and synthetic account pair.
-// Each case asks for a value the model cannot know without running the tool.
-// The intent cases name no tool, so they check that the orchestrator routes by need.
-// Gateway Cedar policy allows the sandbox and report search to both profiles, and the browser and employee records to evaluators only.
-// Prompts read like user requests: the HIGH prompt-attack filter blocks tool-command phrasing.
+// Keep prompts conversational; the HIGH prompt-attack filter blocks tool commands.
 
 const userAgent = "agent-guard-e2e/1.0 (synthetic acceptance test)";
 

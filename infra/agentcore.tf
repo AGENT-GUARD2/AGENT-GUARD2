@@ -165,6 +165,19 @@ data "aws_iam_policy_document" "chat_runtime" {
     resources = [aws_kms_key.chat_memory.arn]
   }
   statement {
+    actions   = ["kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.coordination.arn]
+  }
+  statement {
+    actions   = ["dynamodb:UpdateItem"]
+    resources = [aws_dynamodb_table.coordination.arn]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["quota#runtime#*"]
+    }
+  }
+  statement {
     actions   = ["bedrock-agentcore:ListEvents", "bedrock-agentcore:ListMemoryRecords"]
     resources = [aws_bedrockagentcore_memory.archive.arn]
   }
@@ -249,6 +262,7 @@ resource "aws_bedrockagentcore_agent_runtime" "chat" {
     APPCONFIG_APPLICATION_ID = aws_appconfig_application.chat.id
     APPCONFIG_ENVIRONMENT_ID = aws_appconfig_environment.chat.environment_id
     APPCONFIG_PROFILE_ID     = aws_appconfig_configuration_profile.chat.configuration_profile_id
+    COORDINATION_TABLE       = aws_dynamodb_table.coordination.name
     # Start the OpenTelemetry logs pipeline, label telemetry, and name the restricted destination for alert content.
     OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED = "true"
     OTEL_RESOURCE_ATTRIBUTES                         = "deployment.environment.name=${var.environment}"

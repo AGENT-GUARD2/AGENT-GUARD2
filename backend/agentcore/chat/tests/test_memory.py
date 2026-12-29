@@ -463,12 +463,29 @@ def test_scope_reset_before_save(storage):
     )
 
 
+# A revocation during short-term writes prevents a later long-term extraction request.
+def test_scope_revoked_before_long_term_write(storage):
+    resolver, _ = storage
+    adapter = memory.ConversationMemory(credential(), CONVERSATION)
+    resolver.side_effect = [
+        (GENERATION, GENERATION, GENERATION),
+        memory.ConversationUnavailable(),
+    ]
+
+    with pytest.raises(memory.ConversationUnavailable):
+        adapter.save("prompt", "reply")
+
+    assert adapter.manager.create_message.call_count == 2
+    adapter.manager.memory_client.create_event.assert_not_called()
+
+
 # A reset racing an approved write keeps extraction in the obsolete namespace and withholds the reply.
 def test_scope_reset_during_save(storage):
     resolver, _ = storage
     adapter = memory.ConversationMemory(credential(), CONVERSATION)
     original_actor = adapter.user_actor
     resolver.side_effect = [
+        (GENERATION, GENERATION, GENERATION),
         (GENERATION, GENERATION, GENERATION),
         (GENERATION, GENERATION, USER),
     ]

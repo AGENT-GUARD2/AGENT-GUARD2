@@ -98,6 +98,7 @@ def reply(message, token, session, conversation_id=None):
                     "conversation_unavailable",
                     "memory_unavailable",
                     "generation_unavailable",
+                    "rate_limited",
                 ):
                     raise RuntimeReplyError(code)
             if (

@@ -9,6 +9,7 @@ export class SessionExpired extends Error {}
 export class Auth {
   private pool: CognitoUserPool;
   private pending?: CognitoUser;
+  private generation = 0;
   constructor(config: Config) {
     this.pool = new CognitoUserPool({
       UserPoolId: config.userPoolId,
@@ -16,7 +17,11 @@ export class Auth {
       Storage: sessionStorage,
     });
   }
+  get sessionGeneration(): number {
+    return this.generation;
+  }
   login(email: string, password: string): Promise<"ready" | "password"> {
+    this.generation++;
     const user = new CognitoUser({
       Username: email,
       Pool: this.pool,
@@ -114,6 +119,7 @@ export class Auth {
     );
   }
   logout() {
+    this.generation++;
     this.pending = undefined;
     this.pool.getCurrentUser()?.signOut();
   }

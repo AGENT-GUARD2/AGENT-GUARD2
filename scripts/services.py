@@ -228,6 +228,11 @@ EQUIVALENT_API_MUTATIONS = {
     ),
 }
 EQUIVALENT_CHAT_MUTATIONS = {
+    "quota.x_consume__mutmut_12": (
+        '-            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))',
+        '+            base64.urlsafe_b64decode(payload + "=" * (+len(payload) % 4))',
+        "Valid base64 payloads have length modulo four of 0, 2 or 3; Python accepts the extra padding in the last case.",
+    ),
     "main.x_execute__mutmut_113": (
         "-                                    + json.dumps(records, ensure_ascii=False)",
         "+                                    + json.dumps(records, ensure_ascii=None)",
@@ -327,6 +332,31 @@ EQUIVALENT_MOCK_MUTATIONS = {
     ),
 }
 EQUIVALENT_WORKBENCH_MUTATIONS = {
+    "quota.x_subject__mutmut_14": (
+        '-        scheme, token = values[0].split(" ", 1)',
+        '+        scheme, token = values[0].split(" ", )',
+        "Gateway-authorized JWTs contain no spaces, so both splits yield the scheme and token.",
+    ),
+    "quota.x_subject__mutmut_15": (
+        '-        scheme, token = values[0].split(" ", 1)',
+        '+        scheme, token = values[0].rsplit(" ", 1)',
+        "Gateway-authorized JWTs contain no spaces, so splitting from either end yields the same pair.",
+    ),
+    "quota.x_subject__mutmut_18": (
+        '-        scheme, token = values[0].split(" ", 1)',
+        '+        scheme, token = values[0].split(" ", 2)',
+        "Gateway-authorized JWTs contain no spaces, so raising the split limit leaves the pair unchanged.",
+    ),
+    "quota.x_subject__mutmut_40": (
+        '-            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))',
+        '+            base64.urlsafe_b64decode(payload + "=" * (+len(payload) % 4))',
+        "Valid base64 payloads have length modulo four of 0, 2 or 3; Python accepts the extra padding in the last case.",
+    ),
+    "browser.xǁSessionǁclose__mutmut_3": (
+        "-    stop_failed = False",
+        "+    stop_failed = None",
+        "Both falsey initial values avoid reporting a session-stop failure until one occurs.",
+    ),
     "browser.x_public_url__mutmut_22": (
         '-        and HOST.fullmatch(parts.hostname or "") is not None',
         '+        and HOST.fullmatch(parts.hostname or "XXXX") is not None',

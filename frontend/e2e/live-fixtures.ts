@@ -10,7 +10,6 @@ import process from "node:process";
 import type { Conversation } from "../src/history";
 import { login, observeStream, send, streamFrames } from "./fixtures";
 
-// Shared live-suite helpers: dedicated synthetic accounts, authenticated API calls and cleanup.
 export type Role = "reader" | "evaluator";
 
 function credentials(role: Role): { email: string; password: string } {

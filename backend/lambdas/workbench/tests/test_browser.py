@@ -186,12 +186,13 @@ def test_creates_page_target(service):
     assert stream.sent[2]["params"] == {"targetId": "created", "flatten": True}
 
 
-# Keep cleanup going when stopping or disconnecting fails, without exposing details.
+# Close the stream and report an uncertain session stop without exposing details.
 def test_close_failures(service, caplog):
     fake, _, _, stream = service
     fake.stop_browser_session.side_effect = RuntimeError("Private")
     stream.close = Mock(side_effect=OSError("Private"))
-    web_browser.visit(URL)
+    with pytest.raises(RuntimeError, match="^Session cleanup failed$"):
+        web_browser.visit(URL)
     stream.close.assert_called_once_with()
     assert caplog.messages[-2:] == [
         "Browser session stop failed: RuntimeError",

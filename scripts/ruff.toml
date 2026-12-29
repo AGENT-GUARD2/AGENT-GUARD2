@@ -1,2 +1,5 @@
+[lint]
+extend-select = ["BLE001", "RUF100"]
+
 [lint.isort]
 known-first-party = ["artifacts", "build", "services"]

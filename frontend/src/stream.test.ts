@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readEvents } from "./stream";
+import { RateLimited, readEvents } from "./stream";
 function body(chunks: string[]) {
   const encoder = new TextEncoder();
   return new ReadableStream<Uint8Array>({
@@ -10,6 +10,16 @@ function body(chunks: string[]) {
   });
 }
 describe("SSE reader", () => {
+  it("recognizes rate limits without exposing server-supplied messages", async () => {
+    await expect(
+      readEvents(
+        body([
+          'event: error\ndata: {"code":"rate_limited","message":"private"}\n\n',
+        ]),
+        () => {},
+      ),
+    ).rejects.toBeInstanceOf(RateLimited);
+  });
   it("handles split frames and CRLF chunks", async () => {
     let text = "";
     await readEvents(

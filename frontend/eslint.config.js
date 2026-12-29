@@ -12,6 +12,9 @@ export default ts.config(
     files: ["**/*.{ts,tsx}"],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": hooks },
-    rules: hooks.configs.recommended.rules,
+    rules: {
+      ...hooks.configs.recommended.rules,
+      "@typescript-eslint/no-non-null-assertion": "error",
+    },
   },
 );

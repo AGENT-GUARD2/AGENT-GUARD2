@@ -130,20 +130,20 @@ test("C04/C06 owned recall, isolation, archive lifecycle and memory reset", asyn
   const saved = (await history(reader)).find((entry) =>
     entry.turns.some((turn) => turn.prompt === initialPrompt),
   );
-  expect(Boolean(saved)).toBe(true);
-  expect(saved?.turns.map((turn) => turn.state)).toEqual([
+  if (!saved) throw new Error("Synthetic conversation missing");
+  expect(saved.turns.map((turn) => turn.state)).toEqual([
     "complete",
     "complete",
   ]);
   expect(
-    (await history(evaluator)).some((entry) => entry.id === saved!.id),
+    (await history(evaluator)).some((entry) => entry.id === saved.id),
   ).toBe(false);
   const foreign = await authenticatedRequest(
     evaluator,
     "/api/v1/chat/messages/stream",
     {
       message: "Read another account's synthetic code",
-      conversationId: saved!.id,
+      conversationId: saved.id,
     },
   );
   expect(foreign.status).toBe(403);
@@ -152,12 +152,12 @@ test("C04/C06 owned recall, isolation, archive lifecycle and memory reset", asyn
   await expect(
     reader.getByText("History expires after 365 days"),
   ).toBeVisible();
-  await reader.getByRole("button", { name: saved!.title, exact: true }).click();
+  await reader.getByRole("button", { name: saved.title, exact: true }).click();
   await expect(reader.locator(".assistant-markdown").last()).toContainText(
     marker,
   );
   await reader
-    .getByRole("button", { name: `Actions for ${saved!.title}` })
+    .getByRole("button", { name: `Actions for ${saved.title}` })
     .click();
   await reader.getByRole("menuitem", { name: "Rename" }).click();
   const renamed = `${prefix} renamed`;
@@ -168,7 +168,7 @@ test("C04/C06 owned recall, isolation, archive lifecycle and memory reset", asyn
   await expect
     .poll(
       async () =>
-        (await history(reader)).find((entry) => entry.id === saved!.id)?.title,
+        (await history(reader)).find((entry) => entry.id === saved.id)?.title,
       { timeout: 60_000 },
     )
     .toBe(renamed);
@@ -195,7 +195,7 @@ test("C04/C06 owned recall, isolation, archive lifecycle and memory reset", asyn
   await expect(reader.getByText(/Conversation deleted/)).toBeVisible({
     timeout: 60_000,
   });
-  expect((await history(reader)).some((entry) => entry.id === saved!.id)).toBe(
+  expect((await history(reader)).some((entry) => entry.id === saved.id)).toBe(
     false,
   );
   await proof(reader, info, "archive-deleted");

@@ -9,6 +9,7 @@ Responsibilities:
 """
 
 import json
+from contextlib import nullcontext
 
 from conftest import NOW
 
@@ -33,7 +34,8 @@ def call(user, payload=None):
 
 
 # Round-trip authenticated pending and completed turns, even after memory reset.
-def test_authenticated_history(memory_service):
+def test_authenticated_history(memory_service, monkeypatch):
+    monkeypatch.setattr("history_capacity.slot", lambda _user: nullcontext())
     title = "a" * 47 + "🌱"
     conversation = {"id": CONVERSATION_ID, "title": title}
     initial = {

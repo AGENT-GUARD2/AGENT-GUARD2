@@ -12,11 +12,13 @@ import itertools
 import json
 import os
 import time
+from contextlib import nullcontext
 from unittest.mock import Mock, patch
 from unittest.mock import call as mocked_call
 
 import pytest
 
+import history_capacity
 import runtime
 from http_helpers import request_body, valid_text
 from main import lambda_handler
@@ -37,6 +39,39 @@ def event(method="POST", body=None, path="/api/v1/chat/history", auth=True):
 
 def call(body=None, method="POST", auth=True):
     return lambda_handler(event(method, body, auth=auth), CTX)
+
+
+@pytest.fixture(autouse=True)
+def available_history_capacity(monkeypatch):
+    monkeypatch.setattr(history_capacity, "slot", lambda _user: nullcontext())
+
+
+# Reject a busy history request before it can revoke or enqueue cleanup.
+def test_history_capacity_rejects_before_deletion():
+    with (
+        patch("history_capacity.slot", side_effect=history_capacity.CapacityExceeded),
+        patch("history.revoke_conversation") as revoke,
+        patch("cleanup_jobs.enqueue") as enqueue,
+    ):
+        result = call({"action": "delete", "id": ID})
+    assert result["statusCode"] == 429
+    revoke.assert_not_called()
+    enqueue.assert_not_called()
+
+
+# Fail closed when history capacity cannot be checked, without starting a write.
+def test_history_capacity_storage_failure():
+    with (
+        patch(
+            "history_capacity.slot",
+            side_effect=history_capacity.CapacityUnavailable("private detail"),
+        ),
+        patch("history.read_history") as read,
+    ):
+        result = call(method="GET")
+    assert result["statusCode"] == 503
+    assert "private detail" not in result["body"]
+    read.assert_not_called()
 
 
 # Verify history route save load rename delete.
@@ -537,4 +572,14 @@ def test_stream_application_error():
         assert status == 200
         assert list(chunks) == [
             b'event: error\ndata: {"message": "Response interrupted. Please try again.", "code": "input_blocked"}\n\n'
+        ]
+
+
+# Report the Runtime quota as an actionable streaming error.
+def test_stream_rate_limit():
+    with patch("runtime.reply", side_effect=runtime.RuntimeReplyError("rate_limited")):
+        status, _, chunks = runtime.stream_response(event(body={"message": "hi"}))
+        assert status == 200
+        assert list(chunks) == [
+            b'event: error\ndata: {"message": "Too many requests. Please try again later.", "code": "rate_limited"}\n\n'
         ]

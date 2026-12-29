@@ -11,6 +11,8 @@ Responsibilities:
 
 import json
 import os
+import secrets
+import time
 from uuid import uuid4
 
 import boto3
@@ -56,24 +58,30 @@ def enqueue(user):
         {},
     )
     client = boto3.client(
-        "lambda",
+        "sqs",
         config=Config(
             connect_timeout=3, read_timeout=3, retries={"total_max_attempts": 1}
         ),
     )
-    result = client.invoke(
-        FunctionName=os.environ["CLEANUP_FUNCTION_ARN"],
-        InvocationType="Event",
-        Payload=json.dumps({"user": user, "jobId": job}).encode(),
+    client.send_message(
+        QueueUrl=os.environ["CLEANUP_QUEUE_URL"],
+        MessageBody=json.dumps({"user": user, "jobId": job}),
+        MessageGroupId=archive.actor(user),
+        MessageDeduplicationId=job,
     )
-    if result.get("Payload") is not None:
-        result["Payload"].close()
-    if result["StatusCode"] != 202:
-        raise RuntimeError
     return job
 
 
 def run(event):
+    if isinstance(event, dict) and "Records" in event:
+        records = event["Records"]
+        if (
+            not isinstance(records, list)
+            or len(records) != 1
+            or records[0].get("eventSource") != "aws:sqs"
+        ):
+            raise ValueError
+        event = json.loads(records[0]["body"])
     if (
         not isinstance(event, dict)
         or set(event) != {"user", "jobId"}
@@ -85,14 +93,42 @@ def run(event):
     if current is None:
         raise ValueError
     if current == "pending":
-        # Cleanup is user-wide, so it also satisfies every job queued before it started.
-        covered = pending(event["user"])
-        history.cleanup(event["user"])
-        for job in covered:
-            archive.put(
-                event["user"],
-                f"{history.CLEANUP}-{job}",
-                {"kind": "cleanup", "jobId": job, "state": "complete"},
-                {},
+        client = boto3.client("dynamodb")
+        lock = f"cleanup#{archive.actor(event['user'])}"
+        owner = secrets.token_hex(16)
+        now = int(time.time())
+        client.put_item(
+            TableName=os.environ["COORDINATION_TABLE"],
+            Item={
+                "id": {"S": lock},
+                "owner": {"S": owner},
+                "expires_at": {"N": str(now + 960)},
+            },
+            ConditionExpression="attribute_not_exists(id) OR expires_at < :now",
+            ExpressionAttributeValues={":now": {"N": str(now)}},
+        )
+        try:
+            locked_status = status(event["user"], event["jobId"])
+            if locked_status == "complete":
+                return {"ok": True}
+            if locked_status != "pending":
+                raise ValueError
+            # Cleanup covers the jobs observed before the sweep began.
+            covered = pending(event["user"])
+            history.cleanup(event["user"])
+            for job in covered:
+                archive.put(
+                    event["user"],
+                    f"{history.CLEANUP}-{job}",
+                    {"kind": "cleanup", "jobId": job, "state": "complete"},
+                    {},
+                )
+        finally:
+            client.delete_item(
+                TableName=os.environ["COORDINATION_TABLE"],
+                Key={"id": {"S": lock}},
+                ConditionExpression="#owner = :owner",
+                ExpressionAttributeNames={"#owner": "owner"},
+                ExpressionAttributeValues={":owner": {"S": owner}},
             )
     return {"ok": True}

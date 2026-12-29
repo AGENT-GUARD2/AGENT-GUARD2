@@ -19,6 +19,12 @@ from capabilities import Capabilities, active_configuration
 from prompts import ROLES, ResolvedPrompt
 
 
+# Keep HTTP tests independent of the shared quota store.
+@pytest.fixture(autouse=True)
+def configured_quota(monkeypatch):
+    monkeypatch.setattr(main, "consume_quota", Mock())
+
+
 # Provide synthetic resources for direct adapter tests and HTTP snapshots.
 @pytest.fixture
 def runtime_resources():

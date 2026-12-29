@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -230,7 +231,8 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
   );
   expect(input.getAttribute("aria-describedby")).toBe("message-limit");
   fireEvent.keyDown(input, { key: "Enter" });
-  fireEvent.submit(input.form!);
+  if (!input.form) throw new Error("Message form missing");
+  fireEvent.submit(input.form);
   expect(input.value).toBe(maxDraft + "b");
   expect(fetch).not.toHaveBeenCalledWith(
     "/api/v1/chat/messages/stream",
@@ -267,8 +269,12 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
       ([url, init]) =>
         url === "/api/v1/chat/history" && init?.method === "POST",
     );
-  const saved = JSON.parse(savedCall![1]!.body as string);
-  expect(JSON.parse(streamCall![1]!.body as string)).toEqual({
+  const savedBody = savedCall?.[1]?.body;
+  const streamBody = streamCall?.[1]?.body;
+  if (typeof savedBody !== "string" || typeof streamBody !== "string")
+    throw new Error("Expected history and stream requests");
+  const saved = JSON.parse(savedBody);
+  expect(JSON.parse(streamBody)).toEqual({
     message: pasted.slice(0, -2),
     conversationId: saved.conversation.id,
   });
@@ -279,7 +285,7 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
   ).toBeGreaterThan(0);
 });
 it("shows Neon Drift until the first reply delta on each request", async () => {
-  let stream: ReadableStreamDefaultController<Uint8Array>;
+  const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn((url) =>
@@ -291,7 +297,7 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
               new Response(
                 new ReadableStream<Uint8Array>({
                   start(controller) {
-                    stream = controller;
+                    streams.push(controller);
                   },
                 }),
                 { headers: { "content-type": "text/event-stream" } },
@@ -323,7 +329,9 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
           .mock.calls.filter(([url]) => url === "/api/v1/chat/messages/stream"),
       ).toHaveLength(turn),
     );
-    stream!.enqueue(
+    const stream = streams.at(-1);
+    if (!stream) throw new Error("Reply stream missing");
+    stream.enqueue(
       encoder.encode(
         `event: delta\ndata: ${JSON.stringify({ text: `**Reply ${turn}**` })}\n\n`,
       ),
@@ -336,20 +344,20 @@ it("shows Neon Drift until the first reply delta on each request", async () => {
     expect(
       screen.getByRole("button", { name: "Stop generation" }),
     ).toBeTruthy();
-    stream!.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
-    stream!.close();
+    stream.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
+    stream.close();
     await screen.findByRole("button", { name: "Send message" });
     expect(streamStatus.textContent).toBe("");
   }
 });
 it("fades only transcript edges with hidden content as the viewport changes", async () => {
-  let resizeTranscript: () => void;
+  const resizeCallbacks: Array<() => void> = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {
       constructor(private readonly resize: () => void) {}
       observe(target: Element) {
-        if (target.matches(".conversation")) resizeTranscript = this.resize;
+        if (target.matches(".conversation")) resizeCallbacks.push(this.resize);
       }
       disconnect() {}
     },
@@ -375,11 +383,13 @@ it("fades only transcript edges with hidden content as the viewport changes", as
     transcript.hasAttribute("data-more-above"),
     transcript.hasAttribute("data-more-below"),
   ];
-  resizeTranscript!();
+  const resizeTranscript = resizeCallbacks.at(-1);
+  if (!resizeTranscript) throw new Error("Transcript resize observer missing");
+  resizeTranscript();
   expect(fades()).toEqual([false, false]);
 
   scrollHeight = 520;
-  resizeTranscript!();
+  resizeTranscript();
   expect(transcript.scrollTop).toBe(220);
   expect(fades()).toEqual([true, false]);
 
@@ -388,7 +398,7 @@ it("fades only transcript edges with hidden content as the viewport changes", as
   expect(fades()).toEqual([true, true]);
 
   clientHeight = 360;
-  resizeTranscript!();
+  resizeTranscript();
   expect(transcript.scrollTop).toBe(60);
   expect(fades()).toEqual([true, true]);
 
@@ -436,6 +446,30 @@ it.each([401, 403])(
     }
   },
 );
+
+it("shows a fixed retry message when the stream is rate limited", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url) => {
+      if (url === "/api/v1/me") return Promise.resolve(identityResponse());
+      if (url === "/api/v1/chat/history") {
+        return Promise.resolve(historyResponse());
+      }
+      return Promise.resolve(
+        new Response(
+          'event: error\ndata: {"code":"rate_limited","message":"private"}\n\n',
+          { headers: { "content-type": "text/event-stream" } },
+        ),
+      );
+    }),
+  );
+  render(<App auth={service()} />);
+  const input = await screen.findByLabelText("Your message");
+  fireEvent.change(input, { target: { value: "hello" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Too many requests. Please try again later.");
+  expect(screen.queryByText("private")).toBeNull();
+});
 
 it("supports keyboard access to login fields and submission", async () => {
   const auth = service(false);
@@ -767,4 +801,80 @@ it("exposes retention, confirmed memory reset and cleanup retry without deleting
   } finally {
     confirm.mockRestore();
   }
+});
+
+it("does not send a queued history write under a later account", async () => {
+  type WriteResponse = { ok: boolean; status: number };
+  let releaseFirst: (response: WriteResponse) => void = () => {};
+  const firstWrite = new Promise<WriteResponse>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const writes: { authorization: string; body: string }[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      (
+        url: string,
+        options?: {
+          method?: string;
+          headers?: { Authorization: string };
+          body?: string;
+        },
+      ) => {
+        if (url === "/api/v1/me") return Promise.resolve(identityResponse());
+        if (!options || options.method !== "POST")
+          return Promise.resolve(historyResponse());
+        if (!options.headers || !options.body)
+          throw new Error("History request incomplete");
+        writes.push({
+          authorization: options.headers.Authorization,
+          body: options.body,
+        });
+        return writes.length === 1
+          ? firstWrite
+          : Promise.resolve({ ok: true, status: 200 });
+      },
+    ),
+  );
+  let token = "first-user-token";
+  const auth = {
+    sessionGeneration: 0,
+    token: vi.fn(() => Promise.resolve(token)),
+    logout: vi.fn(() => {
+      auth.sessionGeneration++;
+    }),
+    login: vi.fn(async () => {
+      auth.sessionGeneration++;
+      token = "second-user-token";
+      return "ready" as const;
+    }),
+  };
+  const user = userEvent.setup();
+  render(<App auth={auth as unknown as Auth} />);
+  await user.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  await user.click(screen.getByRole("button", { name: "Account menu" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Retry memory cleanup" }),
+  );
+  await waitFor(() => expect(writes).toHaveLength(1));
+  await user.click(screen.getByRole("button", { name: "Account menu" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Retry memory cleanup" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Account menu" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Log out" }));
+  await user.type(
+    await screen.findByLabelText("Email address"),
+    "next@example.invalid",
+  );
+  await user.type(screen.getByLabelText("Password"), "next-user-password");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await act(async () => {
+    releaseFirst({ ok: true, status: 200 });
+    await firstWrite;
+  });
+  expect(writes).toEqual([
+    { authorization: "first-user-token", body: '{"action":"cleanup"}' },
+  ]);
 });
