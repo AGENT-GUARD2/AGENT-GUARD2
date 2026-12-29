@@ -366,23 +366,10 @@ def test_plan_uses_original_summary_table():
     assert '"$RUNNER_TEMP/plan-artifact/review.enc"' in plan
 
 
-# The temporary recovery job is protected, serialized, branch-bound and limited to the exact stale lock.
-def test_one_off_unlock_scope():
+# The temporary recovery job is absent after its authorized stale lock was removed.
+def test_temporary_unlock_job_is_removed():
     root = Path(__file__).resolve().parents[2]
     caller = (root / ".github/workflows/deploy-playground.yml").read_text()
-    block = re.search(r"(?ms)^  unlock_stale_state:\n(.*?)(?=^  \w+:\n|\Z)", caller)
-    assert block is not None
-    job = block.group(1)
-    assert "github.ref == 'refs/heads/feat/live-agent-activity'" in job
-    assert "github.event_name == 'push'" in job
-    assert "environment: playground" in job
-    assert "group: terraform-playground" in job
-    assert "cancel-in-progress: false" in job
-    assert "LOCK_ID: 86f7b925-521b-f71b-5b62-59ffff60919e" in job
-    assert "terraform_version: '1.13.5'" in job
-    assert 'force-unlock -force "$LOCK_ID"' in job
-    assert "key=playground/terraform.tfstate" in job
-    assert "private_terraform apply" not in job
-    assert "terraform destroy" not in job
-    deploy = re.search(r"(?ms)^  deploy:\n(.*?)(?=^  \w+:\n|\Z)", caller).group(1)
-    assert "github.ref != 'refs/heads/feat/live-agent-activity'" in deploy
+    assert "unlock_stale_state:" not in caller
+    assert "Unlock exact stale state lock" not in caller
+    assert "force-unlock" not in caller
