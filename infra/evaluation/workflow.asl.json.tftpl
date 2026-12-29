@@ -1,0 +1,55 @@
+{
+  "Comment": "Manual baseline and candidate phases share one bounded campaign ledger. No paid task is retried.",
+  "StartAt": "Prepare",
+  "TimeoutSeconds": 1800,
+  "States": {
+    "Prepare": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"action": "prepare", "input.$": "$", "execution_id.$": "$$.Execution.Id"}},
+      "OutputPath": "$.Payload",
+      "TimeoutSeconds": 180,
+      "Next": "InvokeCase"
+    },
+    "InvokeCase": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"action": "invoke", "state.$": "$"}},
+      "OutputPath": "$.Payload",
+      "TimeoutSeconds": 180,
+      "Next": "MoreCases"
+    },
+    "MoreCases": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.more", "BooleanEquals": true, "Next": "PaceRequests"}],
+      "Default": "ResetIndex"
+    },
+    "PaceRequests": {"Type": "Wait", "Seconds": 2, "Next": "InvokeCase"},
+    "ResetIndex": {
+      "Type": "Pass",
+      "Parameters": {"campaign_id.$": "$.campaign_id", "phase.$": "$.phase", "execution_id.$": "$.execution_id", "index": 0},
+      "Next": "JudgeCase"
+    },
+    "JudgeCase": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"action": "judge", "state.$": "$"}},
+      "OutputPath": "$.Payload",
+      "TimeoutSeconds": 180,
+      "Next": "MoreJudging"
+    },
+    "MoreJudging": {
+      "Type": "Choice",
+      "Choices": [{"Variable": "$.more", "BooleanEquals": true, "Next": "JudgeCase"}],
+      "Default": "Report"
+    },
+    "Report": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {"FunctionName": "${worker_arn}", "Payload": {"action": "report", "state.$": "$"}},
+      "OutputPath": "$.Payload",
+      "TimeoutSeconds": 180,
+      "End": true
+    }
+  }
+}

@@ -16,6 +16,8 @@ Les conventions du monorepo, les commandes locales et la procédure de planifica
 
 The protected synthetic tool permission matrix and verification steps are described in the [Runtime tool guide](backend/agentcore/chat/README.md#protected-synthetic-tools).
 
+The [manual evaluation campaign guide](docs/EVALUATION.md) describes the console-launched Step Functions pilot, its shared baseline/candidate budget, and private CloudWatch/S3 review evidence.
+
 ## Web demonstration
 
 The React workspace, Python API with streaming and Terraform infrastructure are described in [the web foundation guide](docs/WEB.md). The interface’s visual system is recorded in [DESIGN.md](DESIGN.md). Deployment remains subject to the repository’s manual approval process.
