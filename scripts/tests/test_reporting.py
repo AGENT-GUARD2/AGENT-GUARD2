@@ -555,3 +555,55 @@ def test_backend_pytest_summary_is_written_after_failure(tmp_path, monkeypatch):
         services.validate(service)
     assert caught.value.returncode == 42
     assert (tmp_path / "summary.md").read_text() == "### api tests\n\n1 failed\n\n"
+
+
+# Recovery performs only backend initialization and the exact authorized unlock, preserving errors privately.
+@pytest.mark.parametrize("failure", ["", "init", "force-unlock"])
+def test_one_off_unlock_execution(tmp_path, monkeypatch, failure):
+    workflow = (ROOT / ".github/workflows/deploy-playground.yml").read_text()
+    body = textwrap.dedent(
+        workflow.split("      - name: Unlock exact stale state lock\n", 1)[1].split(
+            "        run: |\n", 1
+        )[1]
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    tool = bin_dir / "terraform"
+    tool.write_text(
+        '#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >> "$RECORD"\nif [[ $1 == $FAILURE && -n $FAILURE ]]; then echo private-recovery-error >&2; exit 42; fi\n'
+    )
+    tool.chmod(0o755)
+    record = tmp_path / "commands"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    for key, value in {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "RECORD": str(record),
+        "FAILURE": failure,
+        "TMPDIR": str(scratch),
+        "BUCKET": "fixture-bucket",
+        "AWS_REGION": "eu-west-3",
+        "LOCK_ID": "86f7b925-521b-f71b-5b62-59ffff60919e",
+        "GITHUB_WORKSPACE": str(ROOT),
+    }.items():
+        monkeypatch.setenv(key, value)
+    result = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", body],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    commands = record.read_text().splitlines()
+    assert (
+        commands[0]
+        == "init -input=false -lockfile=readonly -backend-config=bucket=fixture-bucket -backend-config=key=playground/terraform.tfstate -backend-config=region=eu-west-3"
+    )
+    assert commands[1:] == (
+        []
+        if failure == "init"
+        else ["force-unlock -force 86f7b925-521b-f71b-5b62-59ffff60919e"]
+    )
+    assert result.returncode == (42 if failure else 0)
+    assert "private-recovery-error" not in result.stdout + result.stderr
+    assert not list(scratch.iterdir())
