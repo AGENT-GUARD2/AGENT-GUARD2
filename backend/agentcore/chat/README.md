@@ -121,15 +121,28 @@ Runtime can pull its own image, use the configured model profile and Guardrail,
 and write application logs. It gets no history or direct Lambda invocation permissions.
 Default and live endpoint logs are encrypted and retained for 365 days.
 
-The API preserves `delta`/`done`/`error`. An answer arrives as one checked delta;
-403/503, malformed JSON, unexpected fields and oversized responses produce a
-sanitized stream error with no unchecked text. Sessions are server-generated and
-fresh for every request. The HTTPS adapter makes one invocation attempt with a
-3-second connection timeout and a 100-second read timeout. The Lambda allows 110 seconds and the streaming
-integration 120 seconds. While the Runtime works, the API sends an SSE `: keepalive` comment
-every 15 seconds so CloudFront's 60-second idle timeout does not close the stream.
-Slow or cold invocations can still fail this bound. Persistent conversation
-memory, request deduplication and cancellation remain C04/C08 work.
+The Runtime negotiates SSE on the existing authenticated `POST /invocations` handler
+with `Accept: text/event-stream`; JSON callers keep their existing behavior. SSE adds
+content-free `status` events for actual pipeline stages and Strands lifecycle hooks.
+IDs correlate starts and terminal outcomes, while parent IDs nest delegations and tools.
+Structured-output helper tools are omitted. See [the streaming contract](../../../docs/WEB.md)
+for fixed enums, metadata boundaries and frontend lifecycle behavior.
+
+The full answer stays private until output safety and memory handling succeed, then
+arrives in bounded Unicode-safe `delta` fragments without typing delays. The producer's
+128-entry queue bounds pending output, and its request configuration, telemetry and
+cleanup remain active through delivery. Failed or cancelled generation never produces
+`done`. Error envelopes and exception handling remain sanitized.
+
+The Lambda incrementally validates SSE frames and retains bounded legacy JSON support.
+It requires an explicit terminal event and enforces a 16 KiB frame limit, 200 KiB answer
+limit, 1,000 activities and 10,000 frames. Sessions are derived from owner and conversation
+and reused across turns. The adapter makes one invocation attempt with a 3-second
+connection timeout and 100-second read timeout. The Lambda allows 110 seconds and the
+streaming integration 120 seconds. Both layers preserve 15-second keepalives; the API
+also enforces a 105-second idle limit. Browser Stop takes effect immediately and ignores
+late updates. Consumer termination closes upstream sockets/workers and cancels runtime
+request tasks, but cancellation across managed intermediaries remains best effort.
 
 Review the runner plan for ECR, KMS, Guardrail, Runtime, endpoint, logs, IAM and API
 changes before approving its playground apply. The model-policy transfer can

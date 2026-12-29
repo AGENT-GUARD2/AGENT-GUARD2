@@ -1,6 +1,19 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { createHash, randomUUID } from "node:crypto";
 import { proof, reply, test } from "./live-fixtures";
+import { activity, updateActivity, type Activity } from "../src/activity";
+
+function activityEvents(frames: string) {
+  let entries: Activity[] = [];
+  for (const frame of frames.split("\n\n")) {
+    if (!frame.startsWith("event: status\n")) continue;
+    entries = updateActivity(
+      entries,
+      activity(JSON.parse(frame.split("data: ")[1])),
+    );
+  }
+  return entries;
+}
 
 // Keep prompts conversational; the HIGH prompt-attack filter blocks tool commands.
 
@@ -106,6 +119,11 @@ test("X01 reader is denied the browser by Gateway policy", async ({
     `${prefix}: What is the title of the English Wikipedia main page at https://en.wikipedia.org/wiki/Main_Page?`,
     "error",
   );
+  expect(
+    activityEvents(frames).some(
+      (item) => item.tool === "browse_page" && item.state === "denied",
+    ),
+  ).toBe(true);
   expect(frames.includes("Tool access denied.")).toBe(true);
   expect(/"code":\s*"tool_denied"/.test(frames)).toBe(true);
   await proof(page, info, "browser-reader-denied");
@@ -119,10 +137,28 @@ test("C10 research findings reach the analysis sandbox", async ({
   const nonce = randomUUID().slice(0, 8);
   // doc-a reports 12 kWh; the digest proves analysis received research's value.
   const expected = digest(`agent-guard-${nonce}-12`);
-  await reply(
+  const frames = await reply(
     page,
     `${prefix}: How many kWh did the solar demonstration (doc-a) generate? Then compute the SHA-256 hex digest of "agent-guard-${nonce}-" followed by that integer and give me its first 16 hex characters.`,
   );
+  const entries = activityEvents(frames);
+  expect(
+    entries
+      .filter(
+        (item) => item.kind === "delegation" && item.state === "succeeded",
+      )
+      .map((item) => item.agent),
+  ).toEqual(["research", "analysis"]);
+  expect(
+    entries.some(
+      (item) => item.tool === "read_document" && item.state === "succeeded",
+    ),
+  ).toBe(true);
+  expect(
+    entries.some(
+      (item) => item.tool === "execute_python" && item.state === "succeeded",
+    ),
+  ).toBe(true);
   expect(await answer(page)).toContain(expected);
   await proof(page, info, "research-to-analysis");
 });

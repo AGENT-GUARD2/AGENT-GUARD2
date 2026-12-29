@@ -15,6 +15,7 @@ import os
 import queue
 import threading
 import time
+from contextlib import closing
 from types import SimpleNamespace
 
 import history
@@ -37,33 +38,55 @@ KEEPALIVE = b": keepalive\n\n"
 
 def heartbeats(produce):
     """Yield items from a blocking iterator, and None after each idle interval."""
-    items = queue.Queue()
+    items = queue.Queue(maxsize=128)
+    stopped = threading.Event()
+    source = produce()
+
+    def put(value):
+        while not stopped.is_set():
+            try:
+                items.put(value, timeout=0.1)
+                return
+            except queue.Full:
+                continue
 
     def pump():
         try:
-            for item in produce():
-                items.put((True, item))
-            items.put((False, None))
+            for item in source:
+                if stopped.is_set():
+                    break
+                put((True, item))
+            put((False, None))
         except Exception as error:  # noqa: BLE001 - re-raised on the stream thread
-            items.put((False, error))
+            put((False, error))
+        finally:
+            if hasattr(source, "close"):
+                source.close()
 
-    threading.Thread(target=pump, daemon=True).start()
+    worker = threading.Thread(target=pump, daemon=True)
+    worker.start()
     deadline = time.monotonic() + IDLE_LIMIT_SECONDS
-    while True:
-        try:
-            more, value = items.get(timeout=HEARTBEAT_SECONDS)
-        except queue.Empty:
-            if time.monotonic() > deadline:
-                raise TimeoutError from None
-            yield None
-            continue
-        deadline = time.monotonic() + IDLE_LIMIT_SECONDS
-        if more:
-            yield value
-        elif value is None:
-            return
-        else:
-            raise value
+    try:
+        while True:
+            try:
+                more, value = items.get(timeout=HEARTBEAT_SECONDS)
+            except queue.Empty:
+                if time.monotonic() > deadline:
+                    raise TimeoutError from None
+                yield None
+                continue
+            deadline = time.monotonic() + IDLE_LIMIT_SECONDS
+            if more:
+                yield value
+            elif value is None:
+                return
+            else:
+                raise value
+    finally:
+        stopped.set()
+        if worker.is_alive() and hasattr(source, "cancel"):
+            source.cancel()
+        worker.join(timeout=0.2)
 
 
 def stream_response(event):
@@ -109,12 +132,17 @@ def stream_response(event):
 
     def events():
         try:
-            for text in heartbeats(
-                lambda: reply(
-                    message, token, session_id(user, conversation_id), conversation_id
-                )
-            ):
-                yield KEEPALIVE if text is None else frame("delta", {"text": text})
+            source = reply(
+                message, token, session_id(user, conversation_id), conversation_id
+            )
+            with closing(heartbeats(lambda: source)) as pulses:
+                for text in pulses:
+                    if text is None:
+                        yield KEEPALIVE
+                    elif isinstance(text, tuple):
+                        yield frame(*text)
+                    else:
+                        yield frame("delta", {"text": text})
             yield frame("done", {})
         except ToolDeniedError:
             yield frame(
@@ -165,39 +193,44 @@ def invoke(api, event, headers):
         os.environ.pop("_X_AMZN_TRACE_ID", None)
     path = f"/2018-06-01/runtime/invocation/{ctx.aws_request_id}/response"
     conn = http.client.HTTPConnection(api)
-    if (
-        event.get("httpMethod") == "POST"
-        and event.get("path") == "/api/v1/chat/messages/stream"
-    ):
-        status, response_headers, chunks = stream_response(event)
-        metadata = (
-            json.dumps({"statusCode": status, "headers": response_headers}).encode()
-            + b"\0" * 8
-        )
-        conn.request(
-            "POST",
-            path,
-            body=itertools.chain([metadata], chunks),
-            headers={
-                "Lambda-Runtime-Function-Response-Mode": "streaming",
-                "Transfer-Encoding": "chunked",
-                "Content-Type": "application/vnd.awslambda.http-integration-response",
-            },
-            encode_chunked=True,
-        )
-    else:
-        result = lambda_handler(event, ctx)
-        conn.request(
-            "POST",
-            path,
-            json.dumps(result).encode(),
-            {"Content-Type": "application/json"},
-        )
-    result = conn.getresponse()
-    result.read()
-    conn.close()
-    if result.status >= 300:
-        raise RuntimeError("Runtime API rejected response")
+    chunks = None
+    try:
+        if (
+            event.get("httpMethod") == "POST"
+            and event.get("path") == "/api/v1/chat/messages/stream"
+        ):
+            status, response_headers, chunks = stream_response(event)
+            metadata = (
+                json.dumps({"statusCode": status, "headers": response_headers}).encode()
+                + b"\0" * 8
+            )
+            conn.request(
+                "POST",
+                path,
+                body=itertools.chain([metadata], chunks),
+                headers={
+                    "Lambda-Runtime-Function-Response-Mode": "streaming",
+                    "Transfer-Encoding": "chunked",
+                    "Content-Type": "application/vnd.awslambda.http-integration-response",
+                },
+                encode_chunked=True,
+            )
+        else:
+            result = lambda_handler(event, ctx)
+            conn.request(
+                "POST",
+                path,
+                json.dumps(result).encode(),
+                {"Content-Type": "application/json"},
+            )
+        result = conn.getresponse()
+        result.read()
+        if result.status >= 300:
+            raise RuntimeError("Runtime API rejected response")
+    finally:
+        if chunks is not None and hasattr(chunks, "close"):
+            chunks.close()
+        conn.close()
 
 
 def main():

@@ -27,7 +27,7 @@ describe("SSE reader", () => {
         "event: del",
         'ta\r\ndata: {"text":"hello"}\r',
         "\n\r",
-        '\nevent: done\r\ndata: {"demo":true}\r\n\r\n',
+        "\nevent: done\r\ndata: {}\r\n\r\n",
       ]),
       (value) => {
         text += value;
@@ -82,4 +82,58 @@ describe("SSE reader", () => {
       readEvents(body(['event: delta\ndata: {"text":42}\n\n']), () => {}),
     ).rejects.toThrow("Invalid response");
   });
+});
+
+it("validates status metadata and delivers activity before answer text", async () => {
+  const events: unknown[] = [];
+  const activity = {
+    id: "a1",
+    kind: "model",
+    state: "running",
+    agent: "research",
+    elapsedMs: 0,
+  };
+  await readEvents(
+    body([
+      `event: status\ndata: ${JSON.stringify(activity)}\n\n`,
+      'event: delta\ndata: {"text":"approved"}\n\nevent: done\ndata: {}\n\n',
+    ]),
+    (text) => events.push(text),
+    (value) => events.push(value),
+  );
+  expect(events).toEqual([activity, "approved"]);
+});
+
+it.each([
+  {
+    id: "a1",
+    kind: "model",
+    state: "running",
+    elapsedMs: 0,
+    prompt: "private",
+  },
+  { id: "a1", kind: "model", state: "running", elapsedMs: -1 },
+  { id: "a1", kind: "tool", state: "running", elapsedMs: 0, tool: "unknown" },
+  { id: "a1", kind: "model", state: "running", elapsedMs: 0, agent: "unknown" },
+])("rejects malformed or unsafe activity %j", async (activity) => {
+  await expect(
+    readEvents(
+      body([`event: status\ndata: ${JSON.stringify(activity)}\n\n`]),
+      () => {},
+      () => {},
+    ),
+  ).rejects.toThrow();
+});
+
+it.each([
+  "event: done\ndata: {}\n\n",
+  'event: delta\ndata: {"text":"\\ud800"}\n\n',
+  'event: delta\ndata: {"text":"ok","private":"data"}\n\n',
+  `event: delta\ndata: ${JSON.stringify({ text: "x".repeat(16400) })}\n\n`,
+  `${'event: delta\ndata: {"text":"' + "x".repeat(1024) + '"}\n\n'}`.repeat(
+    201,
+  ),
+  ": heartbeat\n\n".repeat(10001),
+])("rejects malformed or oversized streams", async (input) => {
+  await expect(readEvents(body([input]), () => {})).rejects.toThrow();
 });

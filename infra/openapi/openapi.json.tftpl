@@ -120,7 +120,7 @@
         "operationId": "message",
         "responses": {
           "200": {
-            "description": "SSE events: delta {text}, done {}, error {message}",
+            "description": "SSE status {id, parentId?, kind, state, agent?, tool?, elapsedMs}; delta {text} only after complete answer safety and memory checks; terminal done {} or sanitized error {message, code?}. Activity kinds: configuration, safety_input, memory_restore, memory_recall, memory_check, generation, delegation, model, tool, safety_handoff, safety_tool, safety_output, memory_save, delivery. States: running, succeeded, denied, blocked, failed, cancelled, timed_out. Roles: orchestrator, research, analysis. Tools are allowlisted. Activity IDs correlate start/completion; parentId nests work. Activity contains no model or tool content. See docs/WEB.md for limits and lifecycle.",
             "content": {
               "text/event-stream": {}
             }

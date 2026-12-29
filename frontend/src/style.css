@@ -662,7 +662,6 @@ textarea::placeholder {
   margin: 12px 0 0;
 }
 .stream-status {
-  min-height: 18px;
   margin: 3px 4px 7px;
   font-size: 0.78rem;
   color: #aaaab2;
@@ -1309,4 +1308,12 @@ textarea::placeholder {
 }
 .composer:focus-within {
   border-color: #c58c8e80;
+}
+
+.activity-timeline {
+  list-style: none;
+  padding-inline-start: 0;
+}
+.activity-timeline .flow-step {
+  width: 100%;
 }

@@ -818,3 +818,443 @@ def test_quota_invalid_identity(runtime, monkeypatch, resolved_prompts):
     outcome.assert_called_once_with("authentication_required")
     resolved_prompts.assert_not_called()
     runtime[1].assert_not_called()
+
+
+# Stream approved text only after real safety lifecycles have completed.
+def test_sse_approved_reply(runtime):
+    client, _, invocation, _, _ = runtime
+    invocation.run.return_value = "😀" * 900
+    response = client.post(
+        "/invocations",
+        json={"prompt": "Synthetic input"},
+        headers={"Accept": "text/event-stream"},
+    )
+    assert response.headers["content-type"].startswith("text/event-stream")
+    events = [
+        (part.splitlines()[0][7:], json.loads(part.split("data: ", 1)[1]))
+        for part in response.text.split("\n\n")
+        if part.startswith("event:")
+    ]
+    assert events[-1] == ("done", {})
+    assert (
+        "".join(data["text"] for name, data in events if name == "delta") == "😀" * 900
+    )
+    assert sum(name == "delta" for name, _ in events) > 1
+    assert next(i for i, (name, _) in enumerate(events) if name == "delta") > next(
+        i
+        for i, (name, data) in enumerate(events)
+        if name == "status"
+        and data["kind"] == "safety_output"
+        and data["state"] == "succeeded"
+    )
+
+
+# A rejected answer emits a terminal sanitized error and no text or done event.
+def test_sse_safety_withholds_answer(runtime):
+    client, _, _, _, check = runtime
+    check.side_effect = [Decision.ALLOWED, Decision.BLOCKED]
+    response = client.post(
+        "/invocations",
+        json={"prompt": "Synthetic input"},
+        headers={"Accept": "text/event-stream"},
+    )
+    assert "event: error" in response.text
+    assert "output_blocked" in response.text
+    assert "event: delta" not in response.text
+    assert "event: done" not in response.text
+    assert "Synthetic reply" not in response.text
+
+
+# Observe status over a real HTTP socket while inference, output safety and saving are paused.
+def test_http_activity_precedes_generation_and_approved_delivery(runtime, monkeypatch):
+    import http.client
+    import socket
+    import threading
+    import time
+
+    import uvicorn
+
+    client, _, invocation, _, check = runtime
+    gates = [threading.Event() for _ in range(3)]
+    memory = Mock(restore=Mock(return_value=[]), recall=Mock(return_value=[]))
+    monkeypatch.setattr(main, "ConversationMemory", Mock(return_value=memory))
+
+    async def generate(*_):
+        await main.run_in_threadpool(gates[0].wait, 5)
+        return "Approved 😀 answer"
+
+    def safety(text, source):
+        if source == "OUTPUT":
+            assert gates[1].wait(5)
+        return Decision.ALLOWED
+
+    def save(*_):
+        assert gates[2].wait(5)
+
+    invocation.run.side_effect = generate
+    check.side_effect = safety
+    memory.save.side_effect = save
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    server = uvicorn.Server(
+        uvicorn.Config(main.app, log_level="critical", lifespan="off")
+    )
+    worker = threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True)
+    worker.start()
+    conn = http.client.HTTPConnection("127.0.0.1", sock.getsockname()[1], timeout=3)
+    try:
+        deadline = time.monotonic() + 3
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.01)
+        conn.request(
+            "POST",
+            "/invocations",
+            json.dumps(
+                {
+                    "prompt": "Synthetic input",
+                    "conversation_id": "22222222-2222-4222-8222-222222222222",
+                }
+            ),
+            {
+                "Accept": "text/event-stream",
+                "Authorization": client.headers["authorization"],
+                "Content-Type": "application/json",
+            },
+        )
+        response = conn.getresponse()
+
+        def until(kind):
+            for _ in range(100):
+                name = response.readline()
+                if name == b"\n":
+                    continue
+                assert name == b"event: status\n"
+                data = json.loads(response.readline()[6:])
+                assert response.readline() == b"\n"
+                if data["kind"] == kind and data["state"] == "running":
+                    return
+            raise AssertionError("Expected stage did not arrive")
+
+        until("generation")
+        assert not gates[0].is_set()
+        gates[0].set()
+        until("safety_output")
+        gates[1].set()
+        until("memory_save")
+        gates[2].set()
+        remaining = response.read().decode()
+        assert "event: delta" in remaining
+        assert "Approved 😀 answer" in remaining
+        assert remaining.endswith("event: done\ndata: {}\n\n")
+    finally:
+        for gate in gates:
+            gate.set()
+        conn.close()
+        server.should_exit = True
+        worker.join(timeout=5)
+        sock.close()
+    assert not worker.is_alive()
+
+
+# Closing the consumer cancels its request-scoped generation task and restores context.
+def test_stream_worker_cleanup(monkeypatch):
+    import activity
+
+    cleaned = []
+
+    async def complete(*_):
+        activity.start("generation", agent="orchestrator")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaned.append(True)
+
+    monkeypatch.setattr(main, "complete", complete)
+
+    async def exercise():
+        stream = main.stream_events(None, "Synthetic", None)
+        first = await anext(stream)
+        assert b'"kind": "generation"' in first
+        await stream.aclose()
+        assert activity.current.get() is None
+
+    asyncio.run(exercise())
+    assert cleaned == [True]
+
+
+# Recorded denials and timeouts are terminal and never become done or unchecked text.
+@pytest.mark.parametrize(
+    "failure,code,state",
+    [
+        (main.ToolDeniedError(), "tool_denied", "denied"),
+        (TimeoutError(), "generation_unavailable", "timed_out"),
+        (main.HandoffBlocked(), "output_blocked", "blocked"),
+    ],
+)
+def test_stream_failure_outcomes(runtime, failure, code, state):
+    client, _, invocation, _, _ = runtime
+    invocation.run.side_effect = failure
+    response = client.post(
+        "/invocations",
+        json={"prompt": "Synthetic"},
+        headers={"Accept": "text/event-stream"},
+    )
+    assert f'"state": "{state}"' in response.text
+    assert f'"code": "{code}"' in response.text
+    assert "event: delta" not in response.text
+    assert "event: done" not in response.text
+
+
+# A maximum-size approved answer applies backpressure without losing terminal events.
+def test_sse_answer_backpressure(runtime):
+    client, _, invocation, _, _ = runtime
+    invocation.run.return_value = "a" * (200 * 1024)
+    response = client.post(
+        "/invocations",
+        json={"prompt": "Synthetic"},
+        headers={"Accept": "application/json, text/event-stream; q=0.9"},
+    )
+    assert response.text.count("event: delta") == 400
+    assert "event: error" not in response.text
+    assert response.text.endswith("event: done\ndata: {}\n\n")
+
+
+# Upstream keepalives continue during silent work and consumer closure cancels that work.
+def test_sse_keepalive(monkeypatch):
+    monkeypatch.setattr(main, "HEARTBEAT_SECONDS", 0.001)
+    cleaned = []
+
+    async def complete(*_):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cleaned.append(True)
+
+    monkeypatch.setattr(main, "complete", complete)
+
+    async def exercise():
+        stream = main.stream_events(None, "Synthetic", None)
+        assert await anext(stream) == b": keepalive\n\n"
+        await stream.aclose()
+
+    asyncio.run(exercise())
+    assert cleaned == [True]
+
+
+def parsed_events(response):
+    return [
+        (part.splitlines()[0][7:], json.loads(part.split("data: ", 1)[1]))
+        for part in response.text.split("\n\n")
+        if part.startswith("event:")
+    ]
+
+
+# Every memory mode retains exact public stages, nested generation and private SSE headers.
+@pytest.mark.parametrize("mode", ["full", "short", "off"])
+def test_stream_pipeline_metadata(runtime, configured_capabilities, monkeypatch, mode):
+    from dataclasses import replace
+
+    import activity
+
+    client, _, invocation, _, _ = runtime
+    configured_capabilities.return_value = replace(
+        configured_capabilities.return_value, memory=mode
+    )
+    memory = Mock(
+        restore=Mock(
+            return_value=[
+                {"role": "user", "content": [{"text": "Synthetic background"}]}
+            ]
+        ),
+        recall=Mock(return_value=[]),
+    )
+    monkeypatch.setattr(main, "ConversationMemory", Mock(return_value=memory))
+
+    async def generate(prompt, messages):
+        assert prompt == "Synthetic input"
+        assert bool(messages) == (mode != "off")
+        with activity.stage("model", agent="orchestrator"):
+            return "Synthetic reply"
+
+    invocation.run.side_effect = generate
+    response = client.post(
+        "/invocations",
+        json={
+            "prompt": "Synthetic input",
+            "conversation_id": "22222222-2222-4222-8222-222222222222",
+        },
+        headers={"Accept": "application/json,text/event-stream"},
+    )
+    assert_private_headers(response)
+    events = parsed_events(response)
+    assert events[-1] == ("done", {})
+    statuses = [value for name, value in events if name == "status"]
+    generation = next(
+        item
+        for item in statuses
+        if item["kind"] == "generation" and item["state"] == "running"
+    )
+    assert generation["agent"] == "orchestrator"
+    model = next(item for item in statuses if item["kind"] == "model")
+    assert model["parentId"] == generation["id"]
+    assert all(
+        item["state"] == "succeeded" for item in statuses if item["state"] != "running"
+    )
+    assert {item["id"] for item in statuses if item["state"] == "running"} == {
+        item["id"] for item in statuses if item["state"] == "succeeded"
+    }
+    if mode == "off":
+        assert (
+            sum(
+                item["kind"] == "memory_check" and item["state"] == "succeeded"
+                for item in statuses
+            )
+            == 3
+        )
+        memory.save.assert_not_called()
+    else:
+        assert any(
+            item["kind"] == "memory_save" and item["state"] == "succeeded"
+            for item in statuses
+        )
+        assert (
+            sum(
+                item["kind"] == "safety_input" and item["state"] == "succeeded"
+                for item in statuses
+            )
+            == 2
+        )
+        memory.save.assert_called_once_with(
+            "Synthetic input",
+            "Synthetic reply",
+            **({"long_term": False} if mode == "short" else {}),
+        )
+
+
+# A request timeout closes every unfinished model as timed out before the terminal error.
+def test_stream_timeout_finishes_children(runtime):
+    import activity
+
+    client, _, invocation, _, _ = runtime
+
+    async def generate(*_):
+        activity.start("model", agent="orchestrator")
+        raise TimeoutError
+
+    invocation.run.side_effect = generate
+    events = parsed_events(
+        client.post(
+            "/invocations",
+            json={"prompt": "Synthetic input"},
+            headers={"Accept": "text/event-stream"},
+        )
+    )
+    assert events[-1] == ("error", {"code": "generation_unavailable"})
+    finished = {
+        value["kind"]: value["state"]
+        for name, value in events
+        if name == "status"
+        and value["kind"] in {"generation", "model"}
+        and value["state"] != "running"
+    }
+    assert finished == {"generation": "timed_out", "model": "timed_out"}
+
+
+# Unexpected producer errors remain fixed terminal errors and retain the original prompt.
+def test_stream_producer_exception(monkeypatch):
+    async def complete(request, prompt, conversation_id, deliver):
+        assert prompt == "Synthetic input"
+        raise RuntimeError("Private failure")
+
+    monkeypatch.setattr(main, "complete", complete)
+
+    async def exercise():
+        result = [
+            value async for value in main.stream_events(None, "Synthetic input", None)
+        ]
+        assert result == [main.frame("error", {"code": "generation_unavailable"})]
+
+    asyncio.run(exercise())
+
+
+# Repeated silent intervals reset the keepalive deadline and preserve bounded polling.
+def test_stream_keepalive_deadline_resets(monkeypatch):
+    now = [0.0]
+    original_sleep = asyncio.sleep
+
+    async def sleep(delay):
+        assert 0 < delay <= 0.01
+        now[0] = round(now[0] + delay, 2)
+        await original_sleep(0)
+
+    async def complete(*_):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(main, "HEARTBEAT_SECONDS", 0.02)
+    monkeypatch.setattr(main, "complete", complete)
+    monkeypatch.setattr(main.asyncio, "sleep", sleep)
+    monkeypatch.setattr(
+        main.asyncio, "get_running_loop", lambda: SimpleNamespace(time=lambda: now[0])
+    )
+
+    async def exercise():
+        source = main.stream_events(None, "Synthetic", None)
+        assert await anext(source) == b": keepalive\n\n"
+        assert now[0] == 0.02
+        assert await anext(source) == b": keepalive\n\n"
+        assert now[0] == 0.04
+        await source.aclose()
+
+    asyncio.run(exercise())
+
+
+# Delivery reserves lifecycle capacity and retries a full bounded queue without a typing delay.
+def test_stream_queue_reservation_and_retry(monkeypatch):
+    queue_type = main.queue.Queue
+    original_sleep = asyncio.sleep
+    created = []
+
+    class Queue(queue_type):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.reserve = False
+            self.reservation_pending = True
+            self.full_once = True
+            created.append(self)
+
+        def qsize(self):
+            if self.reservation_pending:
+                self.reservation_pending = False
+                self.reserve = True
+            return 96 if self.reserve else super().qsize()
+
+        def put_nowait(self, value):
+            if value.startswith(b"event: delta"):
+                assert not self.reserve
+                if self.full_once:
+                    self.full_once = False
+                    raise main.queue.Full
+            return super().put_nowait(value)
+
+    async def sleep(delay):
+        assert delay is not None and 0 < delay <= 0.01
+        for queue in created:
+            queue.reserve = False
+        await original_sleep(0)
+
+    async def complete(request, prompt, conversation_id, deliver):
+        await deliver("approved")
+        return main.JSONResponse({"reply": "approved"})
+
+    monkeypatch.setattr(main.queue, "Queue", Queue)
+    monkeypatch.setattr(main.asyncio, "sleep", sleep)
+    monkeypatch.setattr(main, "complete", complete)
+
+    async def exercise():
+        frames = [value async for value in main.stream_events(None, "Synthetic", None)]
+        assert main.frame("delta", {"text": "approved"}) in frames
+        assert frames[-1] == main.frame("done", {})
+        assert all(0 < queue.maxsize <= 128 for queue in created)
+        assert all(not queue.full_once for queue in created)
+
+    asyncio.run(exercise())

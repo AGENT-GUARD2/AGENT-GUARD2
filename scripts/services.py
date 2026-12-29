@@ -146,12 +146,60 @@ REVIEWED_API_DIAGNOSTICS = (
         51,
         '        raise ValueError("Invalid history action")',
     ),
+    (
+        "stream_events.x_events",
+        24,
+        '            raise ValueError("Runtime frame too large")',
+    ),
+    (
+        "stream_events.x_events",
+        44,
+        '            raise ValueError("Runtime event limit exceeded")',
+    ),
+    (
+        "stream_events.x_events",
+        81,
+        '                raise ValueError("Invalid Runtime error")',
+    ),
+    (
+        "stream_events.x_events",
+        111,
+        '                raise ValueError("Invalid Runtime delta")',
+    ),
+    (
+        "stream_events.x_events",
+        126,
+        '                raise ValueError("Runtime answer too large")',
+    ),
+    (
+        "stream_events.x_events",
+        138,
+        '            raise ValueError("Invalid Runtime event")',
+    ),
+    ("stream_events.x_status", 32, '        raise ValueError("Invalid activity")'),
+    ("stream_events.x_status", 74, '        raise ValueError("Invalid activity")'),
+    ("stream_events.x_status", 87, '            raise ValueError("Invalid activity")'),
+    (
+        "stream_events.x_status",
+        109,
+        '        raise ValueError("Invalid activity parent")',
+    ),
+    (
+        "stream_events.x_status",
+        126,
+        '            raise ValueError("Invalid activity start")',
+    ),
+    (
+        "stream_events.x_status",
+        163,
+        '        raise ValueError("Invalid activity completion")',
+    ),
 )
 
 
-def reviewed_api_diagnostics():
+def reviewed_diagnostics(reviews):
     result = {}
-    for function, first, line in REVIEWED_API_DIAGNOSTICS:
+    for function, first, line in reviews:
         prefix, message, suffix = line.split('"', 2)
         for offset, replacement in enumerate(
             (None, f"XX{message}XX", message.lower(), message.upper())
@@ -170,12 +218,47 @@ def reviewed_api_diagnostics():
 
 
 EQUIVALENT_API_MUTATIONS = {
+    "runtime.x_heartbeats__mutmut_13": (
+        "-                    break",
+        "+                    return",
+        "After consumer termination, both branches leave the producer loop, skip the stopped queue put and run the same finally cleanup.",
+    ),
+    "runtime.x_invoke__mutmut_19": (
+        "-    chunks = None",
+        '+    chunks = ""',
+        "Both initial placeholders lack a close method and are replaced whenever a streaming source exists.",
+    ),
+    "stream_events.x_events__mutmut_32": (
+        '-            lines.append(line.decode("utf-8").rstrip("\\r\\n"))',
+        '+            lines.append(line.decode("utf-8").rstrip(None))',
+        "Only insignificant field whitespace is trimmed; event names are stripped and JSON decoding ignores surrounding whitespace.",
+    ),
+    "stream_events.x_events__mutmut_33": (
+        '-            lines.append(line.decode("utf-8").rstrip("\\r\\n"))',
+        '+            lines.append(line.decode("utf-8").lstrip("\\r\\n"))',
+        "Retained line terminators are insignificant whitespace to event-name stripping and JSON decoding; frame boundaries were already consumed.",
+    ),
+    "stream_events.x_events__mutmut_36": (
+        '-            lines.append(line.decode("utf-8").rstrip("\\r\\n"))',
+        '+            lines.append(line.decode("UTF-8").rstrip("\\r\\n"))',
+        "Python treats UTF-8 encoding names case-insensitively.",
+    ),
+    "stream_events.x_events__mutmut_48": (
+        "-        name = None",
+        '+        name = ""',
+        "An absent event name is rejected identically for both placeholders whenever data is present.",
+    ),
+    "stream_events.x_events__mutmut_59": (
+        "-                data.append(item[5:].lstrip())",
+        "+                data.append(item[5:].rstrip())",
+        "JSON decoding ignores surrounding whitespace on each joined field; quoted JSON string content is unchanged.",
+    ),
     "history.x_revoke_conversation__mutmut_17": (
         '-        put_conversation(user_id, item, "delete", {}, key="delete")',
         '+        put_conversation(user_id, item, "delete", None, key="delete")',
         "Tombstone payloads are never read; revocation and cleanup scope use validated metadata only.",
     ),
-    **reviewed_api_diagnostics(),
+    **reviewed_diagnostics(REVIEWED_API_DIAGNOSTICS),
     "http_helpers.x_history_request__mutmut_117": (
         '-        or not valid_text(t.get("reply"), 200 * 1024, False)',
         '+        or not valid_text(t.get("reply"), 200 * 1024, None)',
@@ -201,24 +284,24 @@ EQUIVALENT_API_MUTATIONS = {
         "+                    if revision_order(previous) > revision_order(turn):",
         "Equal revision keys and the validated immutable identity imply identical turn contents.",
     ),
-    "runtime.x_heartbeats__mutmut_9": (
-        "-    threading.Thread(target=pump, daemon=True).start()",
-        "+    threading.Thread(target=pump, daemon=None).start()",
+    "runtime.x_heartbeats__mutmut_28": (
+        "-    worker = threading.Thread(target=pump, daemon=True)",
+        "+    worker = threading.Thread(target=pump, daemon=None)",
         "The daemon flag only matters at interpreter exit; the Lambda runtime loop never exits while a reply is pending.",
     ),
-    "runtime.x_heartbeats__mutmut_11": (
-        "-    threading.Thread(target=pump, daemon=True).start()",
-        "+    threading.Thread(target=pump, ).start()",
+    "runtime.x_heartbeats__mutmut_30": (
+        "-    worker = threading.Thread(target=pump, daemon=True)",
+        "+    worker = threading.Thread(target=pump, )",
         "The daemon flag only matters at interpreter exit; the Lambda runtime loop never exits while a reply is pending.",
     ),
-    "runtime.x_heartbeats__mutmut_12": (
-        "-    threading.Thread(target=pump, daemon=True).start()",
-        "+    threading.Thread(target=pump, daemon=False).start()",
+    "runtime.x_heartbeats__mutmut_31": (
+        "-    worker = threading.Thread(target=pump, daemon=True)",
+        "+    worker = threading.Thread(target=pump, daemon=False)",
         "The daemon flag only matters at interpreter exit; the Lambda runtime loop never exits while a reply is pending.",
     ),
-    "runtime.x_heartbeats__mutmut_18": (
-        "-            if time.monotonic() > deadline:",
-        "+            if time.monotonic() >= deadline:",
+    "runtime.x_heartbeats__mutmut_37": (
+        "-                if time.monotonic() > deadline:",
+        "+                if time.monotonic() >= deadline:",
         "Monotonic time never lands exactly on the deadline after a blocking wait, so both comparisons stop at the same poll.",
     ),
     "history.x_get_conversation__mutmut_169": (
@@ -227,23 +310,62 @@ EQUIVALENT_API_MUTATIONS = {
         "Metadata-only reads use the dictionary keys and truthiness, never its values.",
     ),
 }
+REVIEWED_CHAT_DIAGNOSTICS = (
+    (
+        "activity.xǁTimelineǁfinish",
+        7,
+        '        raise ValueError("Invalid activity state")',
+    ),
+    ("activity.xǁTimelineǁstart", 10, '        raise ValueError("Invalid activity")'),
+    (
+        "activity.xǁTimelineǁstart",
+        16,
+        '        raise ValueError("Activity limit exceeded")',
+    ),
+)
 EQUIVALENT_CHAT_MUTATIONS = {
+    "orchestration.xǁToolMonitorǁ__init____mutmut_4": (
+        "-    self.model_activity = None",
+        '+    self.model_activity = ""',
+        "The model lifecycle always replaces this placeholder in before_model before after_model can read it.",
+    ),
+    "main.x_invoke__mutmut_65": (
+        '-        for media in request.headers.get("accept", "").split(",")',
+        '+        for media in request.headers.get("ACCEPT", "").split(",")',
+        "Starlette Headers performs case-insensitive lookup, so both names select the same Accept value.",
+    ),
+    "main.x_invoke__mutmut_66": (
+        '-        for media in request.headers.get("accept", "").split(",")',
+        '+        for media in request.headers.get("accept", "XXXX").split(",")',
+        "Both defaults select JSON when Accept is absent; neither default is an SSE media type.",
+    ),
+    "main.x_execute__mutmut_245": (
+        "-        activity.finish(generation_activity, activity.outcome(failure))",
+        "+        activity.finish(None, activity.outcome(failure))",
+        "The immediately following close finishes every pending activity with the same failure outcome, including generation.",
+    ),
+    "main.x_frame__mutmut_2": (
+        '-    return f"event: {name}\\ndata: {json.dumps(data, ensure_ascii=False)}\\n\\n".encode()',
+        '+    return f"event: {name}\\ndata: {json.dumps(data, ensure_ascii=None)}\\n\\n".encode()',
+        "The JSON encoder treats both falsey ensure_ascii values identically and preserves Unicode.",
+    ),
+    **reviewed_diagnostics(REVIEWED_CHAT_DIAGNOSTICS),
     "quota.x_consume__mutmut_12": (
         '-            base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))',
         '+            base64.urlsafe_b64decode(payload + "=" * (+len(payload) % 4))',
         "Valid base64 payloads have length modulo four of 0, 2 or 3; Python accepts the extra padding in the last case.",
     ),
-    "main.x_execute__mutmut_113": (
+    "main.x_execute__mutmut_143": (
         "-                                    + json.dumps(records, ensure_ascii=False)",
         "+                                    + json.dumps(records, ensure_ascii=None)",
         "The JSON encoder treats both falsey values identically and preserves Unicode.",
     ),
-    "main.x_execute__mutmut_149": (
+    "main.x_execute__mutmut_179": (
         "-    invocation = None",
         '+    invocation = ""',
         "Both falsey placeholders make the error handler fall back to the raised error.",
     ),
-    "orchestration.xǁInvocationǁdelegate__mutmut_76": (
+    "orchestration.xǁInvocationǁdelegate_task__mutmut_82": (
         "-        text = json.dumps(value.model_dump(), ensure_ascii=False)",
         "+        text = json.dumps(value.model_dump(), ensure_ascii=None)",
         "The JSON encoder treats both falsey values identically and preserves Unicode.",

@@ -826,3 +826,74 @@ def test_direct_repeat_is_rejected(harness, caplog):
     assert (
         "Handoff rejected: repeated or invalid analysis delegation" in caplog.messages
     )
+
+
+# Real Strands hooks report only fixed metadata for direct and all specialist combinations.
+@pytest.mark.parametrize(
+    "roles", [[], ["research"], ["analysis"], ["research", "analysis"]]
+)
+def test_public_activity(harness, roles):
+    import activity
+
+    run, _, _ = harness
+    steps = [call(f"delegate_{role}", task="Private synthetic task") for role in roles]
+    scripts = {
+        "orchestrator": [*steps, text("Private synthetic answer")],
+        "research": RESEARCH,
+        "analysis": ANALYSIS,
+    }
+    events = []
+    token = activity.current.set(
+        activity.Timeline(lambda name, value: events.append(value))
+    )
+    try:
+        result, _, _ = run(scripts)
+    finally:
+        activity.current.reset(token)
+    assert result == "Private synthetic answer"
+    assert "Private" not in json.dumps(events)
+    assert not any(
+        event.get("tool") in {"ResearchResult", "AnalysisResult"} for event in events
+    )
+    starts = {event["id"]: event for event in events if event["state"] == "running"}
+    ends = {event["id"]: event for event in events if event["state"] != "running"}
+    assert starts.keys() == ends.keys()
+    assert all(event["elapsedMs"] >= 0 for event in ends.values())
+    assert {
+        event["agent"] for event in starts.values() if event["kind"] == "model"
+    } == {"orchestrator", *roles}
+    for event in starts.values():
+        if event["kind"] == "delegation":
+            assert starts[event["parentId"]]["tool"] == f"delegate_{event['agent']}"
+        if event.get("agent") in roles and event["kind"] == "model":
+            assert starts[event["parentId"]]["kind"] == "delegation"
+
+
+# A Gateway denial finishes both the protected tool and its delegation as denied.
+def test_public_tool_denial(harness):
+    import activity
+
+    run, _, gateway = harness
+    gateway.side_effect = ToolDeniedError("Private policy")
+    events = []
+    token = activity.current.set(
+        activity.Timeline(lambda name, value: events.append(value))
+    )
+    try:
+        result, _, _ = run(
+            {
+                "orchestrator": [call("delegate_research", task="Read solar")],
+                "research": RESEARCH,
+            }
+        )
+    finally:
+        activity.current.reset(token)
+    assert isinstance(result, Exception)
+    assert any(
+        event.get("tool") == "read_document" and event["state"] == "denied"
+        for event in events
+    )
+    assert any(
+        event["kind"] == "delegation" and event["state"] == "denied" for event in events
+    )
+    assert "Private" not in json.dumps(events)

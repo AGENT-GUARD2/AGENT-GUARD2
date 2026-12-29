@@ -25,6 +25,7 @@ from starlette.concurrency import run_in_threadpool
 from strands import tool
 from strands.hooks import BeforeModelCallEvent, BeforeToolCallEvent
 
+import activity
 import telemetry
 from capabilities import resource
 from safety import Decision, check
@@ -342,7 +343,7 @@ class ProtectedTools:
             value = gateway_call(self.credential, name, arguments)
             passage = json.dumps(value, ensure_ascii=False)
             with telemetry.stage("tool_result"):
-                decision = check(passage, "INPUT")
+                decision = activity.checked(check, passage, "INPUT", "safety_tool")
             if decision == Decision.BLOCKED:
                 raise ToolSafetyError
             if decision != Decision.ALLOWED:
