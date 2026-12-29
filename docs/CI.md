@@ -32,6 +32,29 @@ PR CI runs for `main`, selects component suites by changed paths, always scans s
 
 General checks use `ubuntu-24.04`; backend container checks, Terraform and native ARM packaging use `ubuntu-24.04-arm`. Setup actions pin Node 22.23.5, Python 3.14.10, uv 0.8.17 and Terraform 1.13.5. Architecture-specific caches, checksum verification, a deployment build cache keyed by `scripts/build.py --inputs-digest` over artifact sources only (backend `tests/`, `frontend/e2e/`, `frontend/local-preview/`, Playwright configs and `*.test.ts(x)` files are excluded, so test-only changes reuse the cached build), encrypted plan bundles, immutable build artifacts and one-day artifact retention remain in place. Apply restores the exact approved plan and artifacts and is serialized for playground. After a successful apply, the separate `acceptance` job depends explicitly on `apply` and runs in a four-runner matrix under the shared deployment workflow concurrency group. It verifies the applied state object ETag before sending any live traffic, so a newer deployment cannot receive acceptance credit for an older apply. Each shard uses the read-only planning role with a scoped OIDC session to retrieve its own two Terraform-generated synthetic account credentials from encrypted SSM parameters and clears AWS credentials before launching the browser. Stale/expired plans require a fresh plan and review. Prior custom runner infrastructure has not been retired.
 
+## Terraform organization
+
+Root Terraform files group resources by purpose. These are navigation boundaries
+within the same module; resource addresses, dependencies and state ownership do
+not depend on the filenames.
+
+| File in `infra/` | Purpose |
+| --- | --- |
+| `frontend.tf` | Cognito authentication, REST API, frontend assets, CloudFront, origin policies and WAF |
+| `infrastructure-tests.tf` | Synthetic browser/canary accounts, encrypted credentials, canary network, artifacts and on-demand acceptance runs |
+| `lambda.tf` | Signed packages, application functions, cleanup queues, shared IAM and encryption policies, logs and alarms |
+| `agentcore.tf` | Runtime images and endpoint, Guardrails, memory, managed prompts and AppConfig rollout |
+| `tools.tf` | Gateway, Cedar policies, tool adapters, quotas, Code Interpreter and restricted browser networking |
+| `investigation.tf` | Synthetic corpus database, reports, Knowledge Base, access policies and loader |
+| `grafana.tf` | Workspace access, telemetry data sources, dashboards and provisioning |
+| `variables.tf` | Root-module inputs |
+| `versions.tf` | Terraform/provider requirements, backend, provider instances and shared naming |
+
+Keep supporting assets in their existing directories: `environments/`, `policies/`,
+`prompts/`, `browser/`, `canary/`, `openapi/` and `tests/`. Group related additions
+under the topic file's section banners rather than introducing a file per resource
+or IAM policy.
+
 ## Backend service convention
 
 Each Python service under `backend/lambdas/<name>` or `backend/agentcore/<name>` has `src/`, `tests/`, `pyproject.toml` and `uv.lock`; AgentCore services also have a Dockerfile. Python application coverage must reach 85% across its entire source. Node services have package manifests, lint/test/build scripts and explicit packaged files. Service discovery and packaging remain managed by `scripts/services.py` and `scripts/build.py`. AgentCore images are packaged as inspected ARM64 image archives with an image-ID/checksum manifest inside the encrypted plan bundle. The required infrastructure scan also runs Checkov Dockerfile policies over AgentCore services. See the [Runtime service guide](../backend/agentcore/chat/README.md) for its HTTP contract and remaining deployment prerequisites.

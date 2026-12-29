@@ -1,13 +1,199 @@
 /*
- * Frontend delivery infrastructure.
+ * Authenticated web application infrastructure.
  *
  * Purpose:
- *   Serve private frontend assets and API requests through CloudFront.
+ *   Serve the web application and its authenticated API behind shared edge protection.
  *
  * Responsibilities:
- *   - Configure private primary and backup asset buckets.
- *   - Route frontend and API traffic through CloudFront and publish runtime configuration.
+ *   - Configure Cognito users, the public client and REST API routes.
+ *   - Deliver private frontend assets through CloudFront and scoped origin policies.
+ *   - Protect the edge and regional API with WAF and monitor API behavior.
  */
+
+###############################
+# User Directory and Password Policies
+###############################
+
+resource "aws_cognito_user_pool" "users" {
+  name                     = local.name
+  username_attributes      = ["email"]
+  auto_verified_attributes = ["email"]
+  deletion_protection      = "ACTIVE"
+  username_configuration {
+    case_sensitive = false
+  }
+  admin_create_user_config {
+    allow_admin_create_user_only = true
+  }
+  password_policy {
+    minimum_length                   = 12
+    require_lowercase                = true
+    require_uppercase                = true
+    require_numbers                  = true
+    require_symbols                  = true
+    temporary_password_validity_days = 3
+  }
+  account_recovery_setting {
+    recovery_mechanism {
+      name     = "verified_email"
+      priority = 1
+    }
+  }
+}
+
+###############################
+# Browser Authentication Client
+###############################
+
+resource "aws_cognito_user_pool_client" "web" {
+  name                          = "${local.name}-web"
+  user_pool_id                  = aws_cognito_user_pool.users.id
+  generate_secret               = false
+  explicit_auth_flows           = ["ALLOW_USER_SRP_AUTH", "ALLOW_REFRESH_TOKEN_AUTH"]
+  prevent_user_existence_errors = "ENABLED"
+  enable_token_revocation       = true
+  access_token_validity         = 15
+  id_token_validity             = 15
+  refresh_token_validity        = 1
+  token_validity_units {
+    access_token  = "minutes"
+    id_token      = "minutes"
+    refresh_token = "days"
+  }
+  read_attributes  = ["email", "email_verified", "sub"]
+  write_attributes = ["email"]
+}
+
+###############################
+# OpenAPI and REST API Deployment
+###############################
+
+locals {
+  openapi = templatefile("${path.module}/../artifacts/openapi.json.tftpl", {
+    region   = var.region, partition = data.aws_partition.current.partition,
+    pool_arn = aws_cognito_user_pool.users.arn, client_id = aws_cognito_user_pool_client.web.id,
+    api_arn  = aws_lambda_function.app["api"].arn
+  })
+}
+
+resource "aws_api_gateway_rest_api" "api" {
+  name              = local.name
+  body              = local.openapi
+  put_rest_api_mode = "overwrite"
+  fail_on_warnings  = true
+  lifecycle {
+    create_before_destroy = true
+  }
+  endpoint_configuration {
+    types = ["REGIONAL"]
+  }
+}
+
+resource "aws_api_gateway_deployment" "api" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  triggers    = { specification = sha256(local.openapi) }
+  lifecycle {
+    create_before_destroy = true
+  }
+  depends_on = [aws_lambda_permission.api, aws_lambda_permission.stream, aws_lambda_permission.history]
+}
+
+###############################
+# API Access Logs and Stage Settings
+###############################
+
+resource "aws_cloudwatch_log_group" "gateway" {
+  name              = "/aws/apigateway/${local.name}"
+  retention_in_days = 365
+  kms_key_id        = aws_kms_key.logs.arn
+}
+
+resource "aws_api_gateway_stage" "api" {
+  rest_api_id          = aws_api_gateway_rest_api.api.id
+  deployment_id        = aws_api_gateway_deployment.api.id
+  stage_name           = var.environment
+  xray_tracing_enabled = true
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.gateway.arn
+    format          = jsonencode({ requestId = "$context.requestId", status = "$context.status", responseLatency = "$context.responseLatency", integrationLatency = "$context.integration.latency", xrayTraceId = "$context.xrayTraceId" })
+  }
+  depends_on = [aws_api_gateway_account.logs]
+}
+
+resource "aws_api_gateway_method_settings" "api" {
+  rest_api_id = aws_api_gateway_rest_api.api.id
+  stage_name  = aws_api_gateway_stage.api.stage_name
+  method_path = "*/*"
+  settings {
+    metrics_enabled        = true
+    logging_level          = "OFF"
+    data_trace_enabled     = false
+    throttling_burst_limit = 20
+    throttling_rate_limit  = 10
+  }
+}
+
+###############################
+# API Gateway Logging Permissions
+###############################
+
+resource "aws_iam_role" "gateway_logs" {
+  name               = "${local.name}-gateway-logs"
+  assume_role_policy = data.aws_iam_policy_document.gateway_trust.json
+}
+
+# API Gateway uses one logging role per account/region; share this across dev/prod.
+resource "aws_api_gateway_account" "logs" {
+  count               = var.environment == "dev" ? 1 : 0
+  cloudwatch_role_arn = aws_iam_role.gateway_logs.arn
+  depends_on          = [aws_iam_role_policy.gateway_logs]
+}
+
+###############################
+# API Error Alarms
+###############################
+
+resource "aws_cloudwatch_metric_alarm" "gateway" {
+  for_each            = toset(["4XXError", "5XXError"])
+  alarm_name          = "${local.name}-${each.key}"
+  namespace           = "AWS/ApiGateway"
+  metric_name         = each.key
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 5
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+  dimensions          = { ApiName = aws_api_gateway_rest_api.api.name, Stage = var.environment }
+}
+
+###############################
+# API Throttle Detection and Alarm
+###############################
+
+resource "aws_cloudwatch_log_metric_filter" "gateway_throttles" {
+  name           = "${local.name}-gateway-throttles"
+  log_group_name = aws_cloudwatch_log_group.gateway.name
+  pattern        = "{ $.status = \"429\" }"
+  metric_transformation {
+    name          = "GatewayThrottles"
+    namespace     = local.name
+    value         = "1"
+    default_value = 0
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "gateway_throttles" {
+  alarm_name          = "${local.name}-gateway-throttles"
+  namespace           = local.name
+  metric_name         = aws_cloudwatch_log_metric_filter.gateway_throttles.metric_transformation[0].name
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+}
 
 ###############################
 # Private Frontend Storage
@@ -281,4 +467,323 @@ output "website_url" {
 output "user_pool_id" {
   description = "Cognito user pool ID for invited application users."
   value       = aws_cognito_user_pool.users.id
+}
+
+###############################
+# Private frontend origins:
+# CloudFront origin access and HTTPS enforcement.
+###############################
+
+data "aws_iam_policy_document" "web" {
+  provider = aws.policy
+
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.web.arn}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.web.arn]
+    }
+  }
+
+  statement {
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.web.arn,
+      "${aws_s3_bucket.web.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+# Backup origin access and HTTPS enforcement.
+data "aws_iam_policy_document" "web_failover" {
+  provider = aws.policy
+
+  statement {
+    effect    = "Allow"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.web_failover.arn}/*"]
+    principals {
+      type        = "Service"
+      identifiers = ["cloudfront.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "AWS:SourceArn"
+      values   = [aws_cloudfront_distribution.web.arn]
+    }
+  }
+
+  statement {
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.web_failover.arn,
+      "${aws_s3_bucket.web_failover.arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+# Enforce distribution-scoped origin access and deny unencrypted requests.
+resource "aws_s3_bucket_policy" "web" {
+  bucket     = aws_s3_bucket.web.id
+  policy     = data.aws_iam_policy_document.web.json
+  depends_on = [aws_s3_bucket_public_access_block.web]
+}
+
+resource "aws_s3_bucket_policy" "web_failover" {
+  bucket     = aws_s3_bucket.web_failover.id
+  policy     = data.aws_iam_policy_document.web_failover.json
+  depends_on = [aws_s3_bucket_public_access_block.web_failover]
+}
+
+resource "aws_wafv2_web_acl" "web" {
+  #checkov:skip=CKV2_AWS_31:WAF request logging is not included in the CloudFront Free plan.
+  region = "us-east-1"
+  name   = local.name
+  scope  = "CLOUDFRONT"
+
+  default_action {
+    allow {}
+  }
+
+  # Block IP addresses exceeding 2,000 requests in five minutes, except the playground canary address.
+  rule {
+    name     = "rate-limit"
+    priority = 0
+    action {
+      block {}
+    }
+    statement {
+      rate_based_statement {
+        aggregate_key_type    = "IP"
+        evaluation_window_sec = 300
+        limit                 = 2000
+        dynamic "scope_down_statement" {
+          for_each = aws_wafv2_ip_set.canary
+          content {
+            not_statement {
+              statement {
+                ip_set_reference_statement {
+                  arn = scope_down_statement.value.arn
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = false
+      metric_name                = "rate-limit"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  # Apply AWS managed protection against common web attacks.
+  rule {
+    name     = "common-rules"
+    priority = 1
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesCommonRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = false
+      metric_name                = "common-rules"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  # Block known malicious request patterns with AWS managed rules.
+  rule {
+    name     = "known-bad-inputs"
+    priority = 2
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = false
+      metric_name                = "known-bad-inputs"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = false
+    metric_name                = local.name
+    sampled_requests_enabled   = false
+  }
+}
+
+resource "aws_pricingplanmanager_subscription" "web" {
+  plan_family   = "CloudFront"
+  plan_tier     = "FREE"
+  resource_arns = [aws_cloudfront_distribution.web.arn, aws_wafv2_web_acl.web.arn]
+}
+
+###############################
+# Regional API origin protection
+###############################
+
+# Maintain two secret slots so a replacement can be staged before CloudFront uses it.
+resource "random_password" "api_origin" {
+  for_each = var.api_origin_generations
+  length   = 48
+  special  = false
+  keepers  = { generation = tostring(each.value) }
+}
+
+# Require the CloudFront origin header before accepting regional API requests.
+resource "aws_wafv2_web_acl" "api" {
+  #checkov:skip=CKV2_AWS_31:The origin header must not be captured in WAF logs.
+  name  = "${local.name}-api-origin"
+  scope = "REGIONAL"
+
+  default_action {
+    block {}
+  }
+
+  data_protection_config {
+    data_protection {
+      action = "SUBSTITUTION"
+      field {
+        field_type = "SINGLE_HEADER"
+        field_keys = ["x-origin-verify"]
+      }
+    }
+  }
+
+  # Block known malicious request patterns, including Log4j exploits.
+  rule {
+    name     = "known-bad-inputs"
+    priority = 0
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesKnownBadInputsRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "api-known-bad-inputs"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  # Block anonymizers while counting hosting networks used by legitimate API clients.
+  rule {
+    name     = "anonymous-ip"
+    priority = 1
+    override_action {
+      none {}
+    }
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesAnonymousIpList"
+        vendor_name = "AWS"
+
+        # Cloud-hosted clients, including acceptance runners, still need the origin header.
+        rule_action_override {
+          name = "HostingProviderIPList"
+          action_to_use {
+            count {}
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "api-anonymous-ip"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  # Allow either staged origin secret while CloudFront propagates an update.
+  rule {
+    name     = "origin-header"
+    priority = 2
+    action {
+      allow {}
+    }
+    statement {
+      or_statement {
+        dynamic "statement" {
+          for_each = random_password.api_origin
+          content {
+            byte_match_statement {
+              field_to_match {
+                single_header {
+                  name = "x-origin-verify"
+                }
+              }
+              positional_constraint = "EXACTLY"
+              search_string         = sensitive(statement.value.result)
+              text_transformation {
+                priority = 0
+                type     = "NONE"
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "api-origin-header"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "${local.name}-api-origin"
+    sampled_requests_enabled   = false
+  }
+}
+
+# Attach the origin guard after CloudFront has deployed its header.
+resource "aws_wafv2_web_acl_association" "api" {
+  resource_arn = aws_api_gateway_stage.api.arn
+  web_acl_arn  = aws_wafv2_web_acl.api.arn
+  depends_on   = [aws_cloudfront_distribution.web]
 }
