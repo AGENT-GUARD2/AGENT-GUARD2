@@ -325,7 +325,7 @@ export default function Chat({
     if (title) void persist({ action: "rename", id: renaming.id, title });
     setRenaming(null);
   }
-  function stop(showStatus = true) {
+  function stop() {
     generation.current++;
     controller.current?.abort();
     controller.current = null;
@@ -340,14 +340,14 @@ export default function Chat({
       active.current = null;
     }
     setBusy(false);
-    if (showStatus) setStatus("Generation stopped.");
+    setStatus("");
   }
   function closeMonitor() {
     setMonitor(false);
     requestAnimationFrame(() => monitorTrigger.current?.focus());
   }
   function switchConversation(id: string | null) {
-    stop(false);
+    stop();
     followLatest.current = true;
     setCurrentId(id);
     setSelectedTurn(null);
@@ -396,11 +396,11 @@ export default function Chat({
     setSelectedStep(0);
     setInput("");
     setBusy(true);
+    setStatus("");
     setTimelines((items) => ({
       ...items,
       [conversation.id]: { ...items[conversation.id], [turnId]: [] },
     }));
-    setStatus("Waiting for activity");
     const setState = (state: RunState) =>
       changeTurn(conversation.id, turnId, (entry) => ({
         ...entry,
@@ -439,7 +439,6 @@ export default function Chat({
         response.body,
         (text) => {
           if (id !== generation.current) return;
-          setStatus("Receiving reply…");
           changeTurn(conversation.id, turnId, (entry) => ({
             ...entry,
             reply: entry.reply + text,
@@ -677,7 +676,7 @@ export default function Chat({
                               )
                             )
                               return;
-                            stop(false);
+                            stop();
                             void persist({ action: "forget" }).then((saved) => {
                               if (saved)
                                 setStorageNotice(
@@ -707,7 +706,7 @@ export default function Chat({
                         <Menu.Item
                           className="conversation-menu-item"
                           onClick={() => {
-                            stop(false);
+                            stop();
                             onLogout();
                           }}
                         >
@@ -852,13 +851,11 @@ export default function Chat({
               {storageNotice}
             </p>
           )}
-          <p className="stream-status" role="status">
-            {busy && active.current
-              ? currentActivity(
-                  timelines[active.current.conversation]?.[active.current.turn],
-                )
-              : status}
-          </p>
+          {status && (
+            <p className="stream-status" role="status">
+              {status}
+            </p>
+          )}
           {overLimit && (
             <p
               className="message-limit-warning"

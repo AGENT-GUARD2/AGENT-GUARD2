@@ -81,10 +81,7 @@ test("activity appears before approved text, nests tools and stays private to th
   await emit(page, "status", delegation);
   await emit(page, "status", model);
   await expect(page.locator(".thinking")).toHaveText("Research agent thinking");
-  await expect(page.locator(".stream-status")).toHaveAttribute(
-    "role",
-    "status",
-  );
+  await expect(page.locator(".stream-status")).toHaveCount(0);
   await expect(page.locator(".assistant-markdown")).toHaveCount(0);
   await page.getByRole("button", { name: "View activity" }).click();
   await expect(

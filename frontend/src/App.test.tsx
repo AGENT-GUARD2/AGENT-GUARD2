@@ -321,9 +321,7 @@ it("keeps Neon Drift visible while each request is active", async () => {
       name: "Preparing reply",
     });
     expect(loader.querySelector(".dmx-diagonal-alt-sweep")).toBeTruthy();
-    expect(screen.getAllByText("Waiting for activity").length).toBeGreaterThan(
-      0,
-    );
+    expect(screen.getAllByText("Waiting for activity")).toHaveLength(1);
     await waitFor(() =>
       expect(
         vi
@@ -339,8 +337,7 @@ it("keeps Neon Drift visible while each request is active", async () => {
       ),
     );
     expect((await screen.findByText(`Reply ${turn}`)).tagName).toBe("STRONG");
-    const streamStatus = document.querySelector(".stream-status");
-    if (!streamStatus) throw new Error("Stream status missing");
+    expect(document.querySelector(".stream-status")).toBeNull();
     expect(
       screen.getByRole("status", { name: "Preparing reply" }),
     ).toBeTruthy();
@@ -350,7 +347,6 @@ it("keeps Neon Drift visible while each request is active", async () => {
     stream.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
     stream.close();
     await screen.findByRole("button", { name: "Send message" });
-    expect(streamStatus.textContent).toBe("");
   }
 });
 it("fades only transcript edges with hidden content as the viewport changes", async () => {
