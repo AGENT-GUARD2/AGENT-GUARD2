@@ -24,6 +24,7 @@ dev = [
 
 [tool.mutmut]
 source_paths = ["src/"]
+also_copy = ["Dockerfile"]
 pytest_add_cli_args_test_selection = ["tests/"]
 
 [tool.pytest.ini_options]
