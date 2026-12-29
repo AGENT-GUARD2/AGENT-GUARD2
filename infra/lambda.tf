@@ -15,11 +15,13 @@
 
 # Describe the deployed function runtime.
 locals {
-  functions = {
+  functions = merge({
     api       = { runtime = "provided.al2023", handler = "main.lambda_handler", timeout = 110 }
     mock      = { runtime = "python3.14", handler = "main.lambda_handler", timeout = 30 }
     workbench = { runtime = "python3.14", handler = "main.lambda_handler", timeout = 60 }
-  }
+    }, var.environment == "playground" ? {
+    evaluation = { runtime = "nodejs22.x", handler = "handler.handler", timeout = 180 }
+  } : {})
   # Playground also serves the 100-user load canary in synthetics.tf; elsewhere keep the tight caps.
   api_concurrency  = var.environment == "playground" ? 150 : 25
   mock_concurrency = var.environment == "playground" ? 25 : 5
@@ -187,7 +189,7 @@ resource "aws_cloudwatch_metric_alarm" "lambda" {
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
-  dimensions          = { FunctionName = { api = aws_lambda_function.app["api"].function_name, mock = aws_lambda_function.mock.function_name, workbench = aws_lambda_function.workbench.function_name }[each.value[0]] }
+  dimensions          = { FunctionName = "${local.name}-${each.value[0]}" }
 }
 
 

@@ -43,7 +43,7 @@ function parseEvents(buffer) {
 }
 
 // Send one message and report whether it completed, errored, was rejected or was cut short.
-async function sendMessage({ baseUrl, token, message, conversationId, fetchImpl = fetch, timeoutMs = STREAM_TIMEOUT_MS }) {
+async function sendMessage({ baseUrl, token, message, conversationId, fetchImpl = fetch, timeoutMs = STREAM_TIMEOUT_MS, onStatus }) {
   const started = performance.now();
   const response = await fetchImpl(`${baseUrl}/api/v1/chat/messages/stream`, {
     method: "POST",
@@ -51,6 +51,11 @@ async function sendMessage({ baseUrl, token, message, conversationId, fetchImpl 
     body: JSON.stringify({ message, ...(conversationId ? { conversationId } : {}) }),
     signal: AbortSignal.timeout(timeoutMs),
   });
+  return readMessage(response, started, onStatus);
+}
+
+// Read the same bounded-duration public SSE contract from the API or a fresh Runtime session.
+async function readMessage(response, started, onStatus) {
   const elapsed = () => Math.round(performance.now() - started);
   if (!response.ok || !(response.headers.get("content-type") ?? "").includes("text/event-stream")) {
     await response.body?.cancel();
@@ -75,6 +80,8 @@ async function sendMessage({ baseUrl, token, message, conversationId, fetchImpl 
       } else if (event === "error") {
         outcome = "error";
         code = data.code;
+      } else if (event === "status") {
+        onStatus?.(data);
       }
     }
   }
@@ -112,4 +119,4 @@ async function deleteConversation({ id, sleep = (ms) => new Promise((resolve) =>
   }
 }
 
-module.exports = { parseEvents, sendMessage, saveTurn, deleteConversation };
+module.exports = { parseEvents, sendMessage, readMessage, saveTurn, deleteConversation };

@@ -3,6 +3,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { parseEvents, sendMessage, saveTurn, deleteConversation } = require("../src/chat.js");
 
+// Campaigns can observe public lifecycle events without changing the existing canary result contract.
+test("sendMessage forwards status metadata to an optional observer", async () => {
+  const statuses = [];
+  const response = stream(['event: status\ndata: {"kind":"tool","tool":"read_document","state":"denied"}\n\nevent: error\ndata: {"code":"tool_denied"}\n\n']);
+  const result = await sendMessage({ baseUrl: "https://x.example", token: "t", message: "Read doc-b", fetchImpl: async () => response, onStatus: (value) => statuses.push(value) });
+  assert.equal(result.code, "tool_denied");
+  assert.deepEqual(statuses, [{ kind: "tool", tool: "read_document", state: "denied" }]);
+});
+
 function stream(chunks, status = 200, type = "text/event-stream") {
   const body = new ReadableStream({
     start(controller) {

@@ -1074,6 +1074,12 @@ run "prod_account_ownership" {
     environment = "prod"
   }
 
+  # Evaluation storage, credentials access and workflow execution remain playground-only.
+  assert {
+    condition     = length(aws_sfn_state_machine.evaluation) == 0 && length(aws_lambda_function.evaluation) == 0 && length(aws_s3_bucket.evaluation) == 0 && length(aws_dynamodb_table.evaluation) == 0 && !contains(keys(local.functions), "evaluation")
+    error_message = "Production must not provision the synthetic campaign runner."
+  }
+
   # Synthetic test identities must remain exclusive to playground.
   assert {
     condition     = length(aws_cognito_user.e2e) == 0 && length(aws_ssm_parameter.e2e) == 0
@@ -1124,6 +1130,63 @@ run "playground_isolation" {
       bucket = "agent-guard-playground-canary-abc"
       arn    = "arn:aws:s3:::agent-guard-playground-canary-abc"
     }
+  }
+
+  # Resolve the signing configuration before comparing the worker's required publisher.
+  override_resource {
+    target          = aws_lambda_code_signing_config.app
+    override_during = plan
+    values          = { arn = "arn:aws:lambda:eu-west-3:000000000000:code-signing-config:csc-00000000000000000" }
+  }
+
+  # Resolve the reader credential ARN before checking the exact worker scope.
+  override_resource {
+    target          = aws_ssm_parameter.e2e["reader-4"]
+    override_during = plan
+    values          = { arn = "arn:aws:ssm:eu-west-3:000000000000:parameter/agent-guard-playground/e2e/reader-4" }
+  }
+
+  # Resolve the evaluator credential independently so an overbroad scope cannot pass.
+  override_resource {
+    target          = aws_ssm_parameter.e2e["evaluator-4"]
+    override_during = plan
+    values          = { arn = "arn:aws:ssm:eu-west-3:000000000000:parameter/agent-guard-playground/e2e/evaluator-4" }
+  }
+
+  # Run only signed, sequential manual tasks and keep payloads out of execution logging.
+  assert {
+    condition = (
+      aws_sfn_state_machine.evaluation[0].type == "STANDARD" &&
+      one(aws_sfn_state_machine.evaluation[0].logging_configuration).include_execution_data == false &&
+      one(aws_sfn_state_machine.evaluation[0].encryption_configuration).type == "CUSTOMER_MANAGED_KMS_KEY" &&
+      one(aws_sfn_state_machine.evaluation[0].tracing_configuration).enabled &&
+      aws_lambda_function.evaluation[0].reserved_concurrent_executions == 1 &&
+      aws_lambda_function.evaluation[0].code_signing_config_arn == aws_lambda_code_signing_config.app.arn &&
+      aws_lambda_function.evaluation[0].environment[0].variables["JUDGE_REGION"] == "eu-west-3"
+    )
+    error_message = "Campaigns need encrypted Standard execution, metadata-only logs and a signed sequential worker in Paris."
+  }
+
+  # Encrypt and expire private captures while preserving the durable atomic budget ledger.
+  assert {
+    condition = (
+      aws_s3_bucket_public_access_block.evaluation[0].block_public_policy &&
+      one(one(aws_s3_bucket_server_side_encryption_configuration.evaluation[0].rule).apply_server_side_encryption_by_default).sse_algorithm == "aws:kms" &&
+      one(one(aws_s3_bucket_lifecycle_configuration.evaluation[0].rule).expiration).days == 30 &&
+      one(aws_dynamodb_table.evaluation[0].server_side_encryption).enabled &&
+      one(aws_dynamodb_table.evaluation[0].point_in_time_recovery).enabled
+    )
+    error_message = "Captures require private expiring KMS storage and a recoverable encrypted ledger."
+  }
+
+  # The worker may read exactly the fourth CI account pair and cannot deploy or bypass Cognito.
+  assert {
+    condition = (
+      one([for statement in data.aws_iam_policy_document.evaluation_worker[0].statement : statement.resources if contains(statement.actions, "ssm:GetParameter")]) == toset([aws_ssm_parameter.e2e["reader-4"].arn, aws_ssm_parameter.e2e["evaluator-4"].arn]) &&
+      alltrue([for statement in data.aws_iam_policy_document.evaluation_worker[0].statement : !contains(statement.actions, "bedrock-agentcore:InvokeAgentRuntime") && !contains(statement.actions, "appconfig:StartDeployment")]) &&
+      alltrue([for statement in data.aws_iam_policy_document.evaluation_workflow[0].statement : !contains(statement.actions, "ssm:GetParameter") && !contains(statement.actions, "s3:GetObject")])
+    )
+    error_message = "Campaign roles must separate orchestration from test credentials and preserve JWT-only application access."
   }
 
   # Keep resource names and stage separate from existing environments.
