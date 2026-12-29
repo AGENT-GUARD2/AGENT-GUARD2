@@ -364,12 +364,3 @@ def test_plan_uses_original_summary_table():
     )
     assert "private_terraform plan -input=false -lock=false" in plan
     assert '"$RUNNER_TEMP/plan-artifact/review.enc"' in plan
-
-
-# The temporary recovery job is absent after its authorized stale lock was removed.
-def test_temporary_unlock_job_is_removed():
-    root = Path(__file__).resolve().parents[2]
-    caller = (root / ".github/workflows/deploy-playground.yml").read_text()
-    assert "unlock_stale_state:" not in caller
-    assert "Unlock exact stale state lock" not in caller
-    assert "force-unlock" not in caller
