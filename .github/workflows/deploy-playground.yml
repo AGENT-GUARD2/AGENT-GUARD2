@@ -11,53 +11,9 @@ permissions:
 
 jobs:
   deploy:
-    if: github.event.deleted != true && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/feat/live-agent-activity'
+    if: github.event.deleted != true && startsWith(github.ref, 'refs/heads/')
     uses: ./.github/workflows/terraform.yml
     with:
       target: playground
     secrets:
       PLAN_BUNDLE_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}
-
-  # This recovery job is removed immediately after the authorized unlock succeeds.
-  unlock_stale_state:
-    name: Remove stale playground lock
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/live-agent-activity'
-    runs-on: ubuntu-24.04-arm
-    environment: playground
-    concurrency:
-      group: terraform-playground
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      LOCK_ID: 86f7b925-521b-f71b-5b62-59ffff60919e
-      BUCKET: ${{ vars.TF_STATE_BUCKET }}
-      TF_IN_AUTOMATION: 'true'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: '1.13.5'
-          terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
-        with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
-          aws-region: ${{ vars.AWS_REGION }}
-          mask-aws-account-id: true
-      - name: Unlock exact stale state lock
-        working-directory: infra
-        run: |
-          source "$GITHUB_WORKSPACE/.github/ci/report.sh"
-          : "${BUCKET:?}" "${AWS_REGION:?}" "${LOCK_ID:?}"
-          diagnostics=$(mktemp)
-          trap 'status=$?; rm -f "$diagnostics"; exit "$status"' EXIT
-          private_terraform() { terraform "$@" >"$diagnostics" 2>&1; }
-          ci_run 'Initialize recovery backend' 'Inspect the playground backend privately; recovery must not change its identity.' \
-            private_terraform init -input=false -lockfile=readonly \
-            -backend-config="bucket=$BUCKET" -backend-config="key=playground/terraform.tfstate" \
-            -backend-config="region=$AWS_REGION"
-          ci_run 'Remove verified stale lock' 'If the lock identity changed, stop and investigate; do not unlock another ID.' \
-            private_terraform force-unlock -force "$LOCK_ID"
