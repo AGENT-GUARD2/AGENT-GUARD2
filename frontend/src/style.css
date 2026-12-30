@@ -774,7 +774,8 @@ button[data-glass-host]:focus-visible {
 }
 
 @media (forced-colors: active) {
-  :is(button, a, input, textarea):focus-visible {
+  :is(button, a, input, textarea):focus-visible,
+  button[data-glass-host]:focus-visible {
     outline: 1px solid Highlight;
     outline-offset: -2px;
   }

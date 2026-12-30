@@ -60,6 +60,12 @@ test("metal and glass work under the retained custom Content Security Policy", a
         (window as Window & { policyViolations?: string[] }).policyViolations,
     ),
   ).toEqual([]);
+  await page.emulateMedia({ forcedColors: "active" });
+  await page.getByRole("button", { name: "Account menu" }).focus();
+  await expect(page.getByRole("button", { name: "Account menu" })).toHaveCSS(
+    "outline-style",
+    "solid",
+  );
 });
 
 test("the silver star animates, then freezes for reduced motion", async ({
