@@ -32,6 +32,24 @@ test("composer: the whole container focuses the input and the text is centered",
   ).toBeLessThanOrEqual(1);
 });
 
+// The conversation actions trigger hides again after a pointer closes its menu.
+test("conversation actions trigger does not stay visible after the menu closes", async ({
+  page,
+  api,
+}) => {
+  expect(api.messages).toEqual([]);
+  await login(page);
+  await send(page, "hello");
+  const row = page.locator(".history-row").first();
+  const trigger = row.locator(".conversation-menu-trigger");
+  await row.hover();
+  await trigger.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.mouse.click(700, 300);
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(trigger).toHaveCSS("opacity", "0");
+});
+
 test.afterEach(async ({ page }, info) => {
   if (info.status === "passed") {
     const path = info.outputPath("proof.png");

@@ -294,14 +294,19 @@ svg {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.conversation-menu-trigger > canvas {
+  display: none;
+}
 .conversation-menu-trigger {
+  transform: none !important;
+  scale: none !important;
   width: 28px;
   height: 28px;
   margin-inline-end: 4px;
   opacity: 0;
 }
 .history-row:hover .conversation-menu-trigger,
-.history-row:focus-within .conversation-menu-trigger,
+.history-row:has(:focus-visible) .conversation-menu-trigger,
 .conversation-menu-trigger[data-popup-open] {
   opacity: 1;
 }
@@ -342,6 +347,7 @@ svg {
   width: 36px;
   height: 36px;
   border-radius: 10px;
+  padding: 0;
   overflow: hidden;
   background: var(--user);
 }
@@ -355,6 +361,15 @@ svg {
 }
 .account-trigger > span > span {
   display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The menu fades in instead of growing out of the trigger, so the trigger's content stays. */
+[data-glass-anchor][data-glass-morphing] > .floating-menu-label {
+  filter: none !important;
+}
+[data-glass-anchor][data-glass-morphing] .floating-menu-label svg {
+  opacity: 1 !important;
 }
 .account-trigger svg {
   display: block;
