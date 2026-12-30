@@ -10,8 +10,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { Auth, SessionExpired } from "./auth";
 import userEvent from "@testing-library/user-event";
-vi.mock("./OrbitalSecurity", () => ({ default: () => null }));
-vi.mock("./WatercolorBackground", () => ({ default: () => null }));
 const identityResponse = () => ({
   ok: true,
   status: 200,
@@ -45,6 +43,12 @@ beforeEach(() => {
   );
 });
 
+async function openSidebar() {
+  await screen.findByRole("textbox", { name: "Your message" });
+  const trigger = screen.queryByRole("button", { name: "Open sidebar" });
+  if (trigger) await userEvent.click(trigger);
+}
+
 const service = (signedIn = true) =>
   ({
     token: vi
@@ -65,7 +69,7 @@ it("shows login and initial password replacement", async () => {
   const auth = service(false);
   vi.mocked(auth.login).mockResolvedValue("password");
   render(<App auth={auth} />);
-  await screen.findByText("Welcome back.");
+  await screen.findByText("Welcome back");
   fireEvent.change(screen.getByLabelText("Email address"), {
     target: { value: "user@example.invalid" },
   });
@@ -73,7 +77,7 @@ it("shows login and initial password replacement", async () => {
     target: { value: "temporary" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-  await screen.findByText("Make it yours.");
+  await screen.findByText("Make it yours");
 });
 it("grows and shrinks the composer as its content changes", async () => {
   render(<App auth={service()} />);
@@ -91,8 +95,8 @@ it("grows and shrinks the composer as its content changes", async () => {
 });
 it("generates the same account avatar for the same user", async () => {
   const first = render(<App auth={service()} />);
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await userEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  await screen.findByRole("heading", { name: "Start with a question" });
+  await openSidebar();
   await waitFor(() =>
     expect(
       screen
@@ -103,8 +107,8 @@ it("generates the same account avatar for the same user", async () => {
   const avatar = screen.getByRole("button", { name: "Account menu" }).innerHTML;
   first.unmount();
   render(<App auth={service()} />);
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
-  await userEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  await screen.findByRole("heading", { name: "Start with a question" });
+  await openSidebar();
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Account menu" }).innerHTML).toBe(
       avatar,
@@ -147,7 +151,7 @@ it("renders assistant Markdown safely, clears conversations, and logs out", asyn
     ),
   );
   const { container } = render(<App auth={auth} />);
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await screen.findByRole("heading", { name: "Start with a question" });
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
       "/api/v1/chat/history",
@@ -176,17 +180,17 @@ it("renders assistant Markdown safely, clears conversations, and logs out", asyn
   expect(container.querySelector(".message.assistant img")).toBeNull();
   expect(screen.getByRole("heading", { name: "Response" })).toBeTruthy();
   expect(screen.queryByRole("heading", { name: /AGENT-GUARD/ })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
+  await openSidebar();
   fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
   expect(
-    screen.getByRole("heading", { name: "What’s on your mind?" }),
+    screen.getByRole("heading", { name: "Start with a question" }),
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "**hello**" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
   await userEvent.click(
     await screen.findByRole("menuitem", { name: "Log out" }),
   );
-  await screen.findByText("Welcome back.");
+  await screen.findByText("Welcome back");
   expect(auth.logout).toHaveBeenCalled();
 });
 it("warns only above 48 KiB, preserves pasted drafts, and stops generation", async () => {
@@ -205,7 +209,7 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
     ),
   );
   render(<App auth={service()} />);
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await screen.findByRole("heading", { name: "Start with a question" });
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
       "/api/v1/chat/history",
@@ -284,7 +288,7 @@ it("warns only above 48 KiB, preserves pasted drafts, and stops generation", asy
     (await screen.findAllByText("Generation stopped.")).length,
   ).toBeGreaterThan(0);
 });
-it("keeps Neon Drift visible while each request is active", async () => {
+it("keeps the 3×3 dot-matrix loader visible while each request is active", async () => {
   const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
   vi.stubGlobal(
     "fetch",
@@ -320,8 +324,10 @@ it("keeps Neon Drift visible while each request is active", async () => {
     const loader = await screen.findByRole("status", {
       name: "Preparing reply",
     });
-    expect(loader.querySelector(".dmx-diagonal-alt-sweep")).toBeTruthy();
-    expect(screen.getAllByText("Waiting for activity")).toHaveLength(1);
+    expect(loader.querySelector(".dmx-center-ripple-3")).toBeTruthy();
+    expect(document.querySelector(".thinking")?.textContent).toBe(
+      "Waiting for activity",
+    );
     await waitFor(() =>
       expect(
         vi
@@ -344,9 +350,14 @@ it("keeps Neon Drift visible while each request is active", async () => {
     expect(
       screen.getByRole("button", { name: "Stop generation" }),
     ).toBeTruthy();
+    const activity = screen
+      .getAllByRole("button", { name: "View activity" })
+      .at(-1);
+    activity?.focus();
     stream.enqueue(encoder.encode("event: done\ndata: {}\n\n"));
     stream.close();
     await screen.findByRole("button", { name: "Send message" });
+    expect(document.activeElement).toBe(activity);
   }
 });
 it("fades only transcript edges with hidden content as the viewport changes", async () => {
@@ -423,7 +434,7 @@ it.each([401, 403])(
         ),
     );
     render(<App auth={service()} />);
-    await screen.findByRole("heading", { name: "What’s on your mind?" });
+    await screen.findByRole("heading", { name: "Start with a question" });
     await waitFor(() =>
       expect(fetch).toHaveBeenCalledWith(
         "/api/v1/chat/history",
@@ -474,7 +485,7 @@ it("supports keyboard access to login fields and submission", async () => {
   const auth = service(false);
   const user = userEvent.setup();
   render(<App auth={auth} />);
-  await screen.findByText("Welcome back.");
+  await screen.findByText("Welcome back");
   await user.tab();
   await user.tab();
   expect(document.activeElement).toBe(screen.getByLabelText("Email address"));
@@ -486,43 +497,38 @@ it("supports keyboard access to login fields and submission", async () => {
   expect(document.activeElement).toBe(screen.getByLabelText("Password"));
   vi.mocked(auth.token).mockResolvedValue("token");
   await user.type(screen.getByLabelText("Password"), "temporary{Enter}");
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await screen.findByRole("heading", { name: "Start with a question" });
 });
 
-it("reveals and collapses login fields as their prerequisites change", async () => {
+it("keeps sign-in fields stable and validates before enabling submit", async () => {
   render(<App auth={service(false)} />);
-  await screen.findByText("Welcome back.");
+  await screen.findByText("Welcome back");
   const email = screen.getByLabelText("Email address");
   const password = screen.getByLabelText("Password") as HTMLInputElement;
-  expect(password.disabled).toBe(true);
-  expect(password.closest(".login-stage")?.getAttribute("aria-hidden")).toBe(
-    "true",
-  );
-  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
-  fireEvent.change(email, { target: { value: "incomplete" } });
-  expect(password.disabled).toBe(true);
-  fireEvent.change(email, { target: { value: "user@example.invalid" } });
+  const submit = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Sign in",
+  });
   expect(password.disabled).toBe(false);
-  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(submit.disabled).toBe(true);
   fireEvent.change(password, { target: { value: "secret" } });
-  expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
-  fireEvent.change(password, { target: { value: "" } });
-  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
-  fireEvent.change(email, { target: { value: "" } });
-  expect(password.disabled).toBe(true);
-  expect(password.closest(".login-stage")?.getAttribute("aria-hidden")).toBe(
-    "true",
-  );
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(email, { target: { value: "user@example.invalid" } });
+  expect(submit.disabled).toBe(false);
+  fireEvent.change(email, { target: { value: "incomplete" } });
+  expect(submit.disabled).toBe(true);
+  expect(password.value).toBe("secret");
 });
 
 it("keeps password recovery available before entering an email", async () => {
   render(<App auth={service(false)} />);
-  await screen.findByText("Welcome back.");
+  await screen.findByText("Welcome back");
   fireEvent.click(screen.getByRole("button", { name: "Forgot password?" }));
-  expect(screen.getByText("Reset your password.")).toBeTruthy();
+  expect(screen.getByText("Reset your password")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Send reset code" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
-  expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Sign in" }).disabled,
+  ).toBe(true);
 });
 
 it("restores history and shows unavailable activity for an earlier turn", async () => {
@@ -542,7 +548,7 @@ it("restores history and shows unavailable activity for an earlier turn", async 
     },
   ];
   render(<App auth={service()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  await openSidebar();
   fireEvent.click(await screen.findByRole("button", { name: "Previous chat" }));
   expect(screen.getByText("Earlier reply").tagName).toBe("STRONG");
   fireEvent.click(screen.getByRole("button", { name: "View activity" }));
@@ -572,7 +578,7 @@ it("renames conversations and preserves the saved title when editing is cancelle
   historyData = [{ id: "c1", title: "Previous chat", turns: [] }];
   const user = userEvent.setup();
   render(<App auth={service()} />);
-  await user.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  await openSidebar();
   await user.click(
     await screen.findByRole("button", { name: "Previous chat" }),
   );
@@ -619,7 +625,7 @@ it.each([403, 500])(
         ),
     );
     render(<App auth={service()} />);
-    await screen.findByRole("heading", { name: "What’s on your mind?" });
+    await screen.findByRole("heading", { name: "Start with a question" });
     await waitFor(() =>
       expect(fetch).toHaveBeenCalledWith(
         "/api/v1/chat/history",
@@ -698,7 +704,7 @@ it("saves both versions of a turn and restores a prompt with an emoji at the tit
   );
   const auth = service();
   const view = render(<App auth={auth} />);
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await screen.findByRole("heading", { name: "Start with a question" });
   await waitFor(() =>
     expect(fetch).toHaveBeenCalledWith(
       "/api/v1/chat/history",
@@ -741,7 +747,7 @@ it("saves both versions of a turn and restores a prompt with an emoji at the tit
   expect(saved[0].turns).toHaveLength(1);
   view.unmount();
   render(<App auth={auth} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  await openSidebar();
   fireEvent.click(await screen.findByRole("button", { name: title }));
   expect(screen.getByText(prompt)).toBeTruthy();
   expect(screen.getByText("answer")).toBeTruthy();
@@ -753,9 +759,7 @@ it("exposes retention, confirmed memory reset and cleanup retry without deleting
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   try {
     render(<App auth={service()} />);
-    await user.click(
-      await screen.findByRole("button", { name: "Open sidebar" }),
-    );
+    await openSidebar();
     expect(
       await screen.findByText("History expires after 365 days"),
     ).toBeTruthy();
@@ -846,7 +850,7 @@ it("does not send a queued history write under a later account", async () => {
   };
   const user = userEvent.setup();
   render(<App auth={auth as unknown as Auth} />);
-  await user.click(await screen.findByRole("button", { name: "Open sidebar" }));
+  await openSidebar();
   await user.click(screen.getByRole("button", { name: "Account menu" }));
   await user.click(
     await screen.findByRole("menuitem", { name: "Retry memory cleanup" }),
@@ -864,7 +868,7 @@ it("does not send a queued history write under a later account", async () => {
   );
   await user.type(screen.getByLabelText("Password"), "next-user-password");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
-  await screen.findByRole("heading", { name: "What’s on your mind?" });
+  await screen.findByRole("heading", { name: "Start with a question" });
   await act(async () => {
     releaseFirst({ ok: true, status: 200 });
     await firstWrite;

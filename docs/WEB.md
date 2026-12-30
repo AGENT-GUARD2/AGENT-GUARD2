@@ -2,30 +2,30 @@
 
 The frontend is a React/TypeScript/Vite application. It loads public Cognito settings from `/runtime-config.json`, generated as an S3 object by Terraform. Builds contain no pool IDs, client IDs, credentials, or deployment environment. Cognito sessions use sessionStorage for restoration in the same tab; conversation history is read from the authenticated user’s dedicated AgentCore Memory archive. New messages, replies, renames and deletions are represented as immutable archive events. The UI displays the 365-day history retention period. Existing browser-stored history is not migrated. Passwords are cleared after successful authentication. Accounts are invitation-only; user creation and account recovery administration require separately approved AWS operations.
 
-The chat sends each message to Amazon Nova 2 Lite through a per-environment Bedrock application inference profile based on the EU cross-region profile. The profile inherits the project's `Project` and `Environment` tags for usage and cost attribution; activate the desired cost allocation tags in AWS Billing before using them in cost reports. The Strands Runtime uses owned conversation memory and two protected tools for the synthetic solar and wind document corpus. Ordinary chat uses the conversation and recalled background without requiring a tool. Uploads and public registration are unavailable. The prompt monitor shows observed pipeline stages, model calls, specialist delegations and tool outcomes from the current session. Browser text rendering escapes user and assistant messages. Login supports SRP, the initial password challenge, password resets, session restoration/refresh, and local sign-out. Sign-out clears tokens in this tab and displayed messages. Existing issued ID tokens remain valid until expiry (15 minutes); this is not an immediate server-side revocation mechanism.
+The chat sends each message to Amazon Nova 2 Lite through a per-environment Bedrock application inference profile based on the EU cross-region profile. The profile inherits the project's `Project` and `Environment` tags for usage and cost attribution; activate the desired cost allocation tags in AWS Billing before using them in cost reports. The Strands Runtime uses owned conversation memory and two protected tools for the synthetic solar and wind document corpus. Ordinary chat uses the conversation and recalled background without requiring a tool. Uploads and public registration are unavailable. Each response shows observed pipeline stages, model calls, specialist delegations and tool outcomes inline while running, then folds them into a reopenable summary. Browser text rendering escapes user and assistant messages. Login supports SRP, the initial password challenge, password resets, session restoration/refresh, and local sign-out. Sign-out clears tokens in this tab and displayed messages. Existing issued ID tokens remain valid until expiry (15 minutes); this is not an immediate server-side revocation mechanism.
 
 ## API
 
 `infra/openapi/openapi.json.tftpl` is the single API specification. The build copies it unchanged into deployment artifacts. Terraform renders its integration and authorizer values and uses the rendered hash to trigger deployment.
 
-| Method and path | Authentication | Response |
-| --- | --- | --- |
-| GET `/api/v1/healthz` | Public | `{"status":"ok"}` |
-| GET `/api/v1/me` | Cognito ID token, matching app client | Validated `id` and `email` claims |
-| POST `/api/v1/chat/messages/stream` | Same authorizer | `text/event-stream` |
+| Method and path                     | Authentication                        | Response                          |
+| ----------------------------------- | ------------------------------------- | --------------------------------- |
+| GET `/api/v1/healthz`               | Public                                | `{"status":"ok"}`                 |
+| GET `/api/v1/me`                    | Cognito ID token, matching app client | Validated `id` and `email` claims |
+| POST `/api/v1/chat/messages/stream` | Same authorizer                       | `text/event-stream`               |
 
 Submit JSON `{"message":"Hello","conversationId":"<owned UUID>"}` with non-whitespace content up to 48 KiB in UTF-8. `conversationId` remains optional. Invalid requests receive a JSON error before stream metadata. Stream events are:
 
-| Event | Payload | Meaning |
-| --- | --- | --- |
+| Event    | Payload                                                  | Meaning                                                           |
+| -------- | -------------------------------------------------------- | ----------------------------------------------------------------- |
 | `status` | `{id, parentId?, kind, state, agent?, tool?, elapsedMs}` | Observed lifecycle metadata; labels are generated in the browser. |
-| `delta` | `{"text":"..."}` | A bounded fragment of the fully approved answer. |
-| `done` | `{}` | Successful completion. |
-| `error` | `{"message":"...","code"?:"..."}` | Terminal sanitized error; never followed by `done`. |
+| `delta`  | `{"text":"..."}`                                         | A bounded fragment of the fully approved answer.                  |
+| `done`   | `{}`                                                     | Successful completion.                                            |
+| `error`  | `{"message":"...","code"?:"..."}`                        | Terminal sanitized error; never followed by `done`.               |
 
 Activity kinds are `configuration`, `safety_input`, `memory_restore`, `memory_recall`, `memory_check`, `generation`, `delegation`, `model`, `tool`, `safety_handoff`, `safety_tool`, `safety_output`, `memory_save`, and `delivery`. States are `running`, `succeeded`, `denied`, `blocked`, `failed`, `cancelled`, and `timed_out`. Agent roles are `orchestrator`, `research`, and `analysis`. Tool names are limited to `delegate_research`, `delegate_analysis`, `read_document`, `list_demo_catalog`, `browse_page`, `search_reports`, `execute_python`, `query_employees`, and `trace_relationships`. Structured-output helper tools are excluded. Metadata never includes prompts, reasoning text, delegation tasks, tool arguments/results, credentials or raw exceptions.
 
-Each activity begins with a unique request-local ID (`a1` etc.) and `running` state. Its completion repeats the same metadata with a terminal state and elapsed milliseconds. `parentId` refers to an earlier activity and nests specialist and tool work. The monitor orders activities by their starts and shows completion durations. It stores timelines in React session memory by conversation and turn, clears them on deletion/sign-out, and shows **Activity unavailable** for saved turns after reload. The history API and turn schema are unchanged. The local preview explicitly labels its response and activity as simulated.
+Each activity begins with a unique request-local ID (`a1` etc.) and `running` state. Its completion repeats the same metadata with a terminal state and elapsed milliseconds. `parentId` refers to an earlier activity and nests specialist and tool work. The inline activity sequence orders activities by their starts and exposes individual completion durations. It stores timelines in React session memory by conversation and turn, clears them on deletion/sign-out, and shows **Activity unavailable** for saved turns after reload. The history API and turn schema are unchanged. The local preview explicitly labels its response and activity as simulated.
 
 The API requests SSE from AgentCore using `Accept: text/event-stream`; existing JSON callers retain their contract. A request-scoped producer keeps configuration and telemetry alive until approved delivery finishes. No answer text is emitted before full-answer output safety and required memory saving/access checks succeed. The approved string is then split into Unicode-safe fragments of at most 512 code points, without typing delays. Status may arrive throughout generation, including before any model result.
 
@@ -64,3 +64,7 @@ The API derives the archive actor from the authenticated Cognito subject and use
 History requests use two concurrent slots per user. Inference is limited to 12 requests per minute per user, and the Gateway allows 30 tool calls per minute and two concurrent workbench sessions per user. The minute limits use fixed windows and can admit bursts across a window boundary. Coordination failures reject new work rather than bypassing these limits.
 
 Before deploying the FIFO cleanup worker, drain old asynchronous cleanup invocations and workers. Old code cannot honor the new per-user lease. The old invocation permission is retained temporarily for API invocations already in flight; remove it only after the rollout and pending invocations have drained.
+
+## Interface
+
+The conversation-first interface follows the system light or dark theme using warm neutral surfaces and self-hosted DM Sans. Desktop history starts open and can be collapsed using the panel control; mobile history is a dismissible drawer with keyboard focus containment. The composer remains at the bottom in both empty and active conversations. A 3×3 Dot Matrix loader accompanies active requests and respects reduced motion and page visibility. All authentication, account and conversation menus use the same visual system; no ornamental canvas effects or remote font requests are used. See [DESIGN.md](../DESIGN.md) for the visual contract and [PRODUCT.md](../PRODUCT.md) for the confirmed product brief.

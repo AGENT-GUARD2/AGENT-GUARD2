@@ -1,33 +1,30 @@
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
 } from "react";
 import {
   ArrowDownOnSquareIcon,
   ArrowRightOnRectangleIcon,
   ArrowUpIcon,
-  Bars3BottomLeftIcon,
-  ChevronDoubleLeftIcon,
   EllipsisHorizontalIcon,
   PencilSquareIcon,
   PlusIcon,
-  Squares2X2Icon,
   StopIcon,
   TrashIcon,
   UserCircleIcon,
-} from "@heroicons/react/24/outline";
+} from "@heroicons/react/20/solid";
 import { Avatar, Style } from "@dicebear/core";
 import glyphs from "@dicebear/styles/glyphs.json";
 import Markdown from "react-markdown";
 import { Auth, SessionExpired } from "./auth";
 import { RateLimited, readEvents } from "./stream";
-import { currentActivity, type Activity } from "./activity";
+import type { Activity } from "./activity";
 import {
   loadHistory,
   writeHistory,
@@ -35,21 +32,15 @@ import {
   type RunState,
   type Turn,
 } from "./history";
-import Monitor from "./Monitor";
-import { DotmSquare1 } from "./components/ui/dotm-square-1";
+import ActivitySteps from "./ActivitySteps";
+import PanelIcon from "./components/PanelIcon";
 import { Menu } from "@base-ui/react/menu";
 import { usePanel } from "./usePanel";
-import AsciiWordmark from "./AsciiWordmark";
-import WatercolorBackground from "./WatercolorBackground";
 
-const greeting = "What’s on your mind?";
+const greeting = "Start with a question";
 const avatarStyle = new Style(glyphs);
 const messageLimit = 48 * 1024;
 const encoder = new TextEncoder();
-const greetingTimes = [
-  0, 80, 145, 240, 350, 410, 510, 650, 725, 820, 970, 1040, 1100, 1210, 1290,
-  1450, 1515, 1590, 1690, 1810,
-];
 const uid = () => crypto.randomUUID();
 const fresh = (): Conversation => ({
   id: uid(),
@@ -94,8 +85,6 @@ export default function Chat({
   const conversationsRef = useRef<Conversation[]>([]);
   const historyQueue = useRef<Promise<unknown>>(Promise.resolve());
   const [currentId, setCurrentId] = useState<string | null>(null);
-  const [selectedTurn, setSelectedTurn] = useState<string | null>(null);
-  const [selectedStep, setSelectedStep] = useState(0);
   const [timelines, setTimelines] = useState<
     Record<string, Record<string, Activity[]>>
   >({});
@@ -132,8 +121,20 @@ export default function Chat({
     () => document.visibilityState !== "hidden",
   );
   const [status, setStatus] = useState("");
-  const [sidebar, setSidebar, sidebarMounted] = usePanel(false);
-  const [monitor, setMonitor, monitorMounted] = usePanel(false);
+  const [compact, setCompact] = useState(() => window.innerWidth <= 900);
+  const [sidebar, setSidebar, sidebarMounted] = usePanel(
+    window.innerWidth > 900,
+  );
+  const sidebarRef = useRef<HTMLElement>(null);
+  const sidebarTrigger = useRef<HTMLButtonElement>(null);
+  const closeSidebar = useCallback(() => {
+    setSidebar(false);
+  }, [setSidebar]);
+  const wasSidebarOpen = useRef(sidebar);
+  useLayoutEffect(() => {
+    if (wasSidebarOpen.current && !sidebar) sidebarTrigger.current?.focus();
+    wasSidebarOpen.current = sidebar;
+  }, [sidebar]);
   const controller = useRef<AbortController | null>(null);
   const active = useRef<{ conversation: string; turn: string } | null>(null);
   const generation = useRef(0);
@@ -141,11 +142,7 @@ export default function Chat({
   const transcriptContent = useRef<HTMLDivElement>(null);
   const followLatest = useRef(true);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const monitorTrigger = useRef<HTMLButtonElement>(null);
   const current = conversations.find((item) => item.id === currentId);
-  const turn =
-    current?.turns.find((item) => item.id === selectedTurn) ??
-    current?.turns.at(-1);
   const excessBytes = useMemo(
     () => encoder.encode(input).length - messageLimit,
     [input],
@@ -225,15 +222,40 @@ export default function Chat({
     return () => document.removeEventListener("visibilitychange", sync);
   }, []);
   useEffect(() => {
+    const query = window.matchMedia("(max-width: 900px)");
+    const resize = () => {
+      setCompact(query.matches);
+      setSidebar(!query.matches);
+    };
+    query.addEventListener("change", resize);
+    return () => query.removeEventListener("change", resize);
+  }, [setSidebar]);
+  useEffect(() => {
+    if (!sidebar || !compact) return;
+    const panel = sidebarRef.current;
+    panel?.querySelector<HTMLButtonElement>("button")?.focus();
     function dismiss(event: KeyboardEvent) {
-      if (event.key === "Escape" && window.innerWidth <= 900) {
-        setSidebar(false);
-        setMonitor(false);
+      if (event.key === "Escape") {
+        closeSidebar();
+      }
+      if (event.key === "Tab") {
+        const controls = panel?.querySelectorAll<HTMLElement>(
+          "a[href], button, input",
+        );
+        const first = controls?.[0];
+        const last = controls?.[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
       }
     }
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [setSidebar, setMonitor]);
+  }, [compact, sidebar, closeSidebar]);
   useLayoutEffect(() => {
     const viewport = transcript.current;
     if (!viewport) return;
@@ -342,16 +364,10 @@ export default function Chat({
     setBusy(false);
     setStatus("");
   }
-  function closeMonitor() {
-    setMonitor(false);
-    requestAnimationFrame(() => monitorTrigger.current?.focus());
-  }
   function switchConversation(id: string | null) {
     stop();
     followLatest.current = true;
     setCurrentId(id);
-    setSelectedTurn(null);
-    setSelectedStep(0);
     setInput("");
     setStatus("");
     if (window.innerWidth <= 900) setSidebar(false);
@@ -392,8 +408,6 @@ export default function Chat({
           ],
     );
     setCurrentId(conversation.id);
-    setSelectedTurn(turnId);
-    setSelectedStep(0);
     setInput("");
     setBusy(true);
     setStatus("");
@@ -478,12 +492,16 @@ export default function Chat({
         setBusy(false);
         active.current = null;
         controller.current = null;
-        composer.current?.focus();
+        if (
+          document.activeElement === document.body ||
+          document.activeElement?.closest(".composer")
+        )
+          composer.current?.focus();
       }
     }
   }
   return (
-    <div className="workspace">
+    <div className="workspace" data-sidebar={sidebar}>
       {sidebarMounted && (
         <>
           <button
@@ -491,10 +509,12 @@ export default function Chat({
             data-open={sidebar}
             inert={!sidebar}
             aria-label="Close sidebar"
-            onClick={() => setSidebar(false)}
+            onClick={closeSidebar}
           />
           <div className="panel-slot sidebar-slot" data-open={sidebar}>
             <aside
+              ref={sidebarRef}
+              id="conversation-history"
               className="sidebar"
               data-open={sidebar}
               inert={!sidebar}
@@ -505,17 +525,17 @@ export default function Chat({
                 <a
                   href="/"
                   className="sidebar-brand"
-                  aria-label="AGENT-GUARD home"
+                  aria-label="Agent-Guard home"
                 >
-                  <AsciiWordmark className="ascii-wordmark sidebar-ascii" />
+                  Agent<span>-Guard</span>
                 </a>
                 <button
                   className="icon-button"
                   title="Close sidebar"
                   aria-label="Close sidebar"
-                  onClick={() => setSidebar(false)}
+                  onClick={closeSidebar}
                 >
-                  <ChevronDoubleLeftIcon />
+                  <PanelIcon open />
                 </button>
               </div>
               <button
@@ -526,7 +546,7 @@ export default function Chat({
                 <PlusIcon />
                 <span>New chat</span>
               </button>
-              <div className="history-heading">YOUR CONVERSATIONS</div>
+              <div className="history-heading">Conversations</div>
               <nav className="history-list" aria-label="Conversations">
                 {conversations.length ? (
                   conversations.map((entry) => (
@@ -722,43 +742,34 @@ export default function Chat({
           </div>
         </>
       )}
-      <main className="chat-main">
-        <WatercolorBackground />
+      <main className="chat-main" inert={compact && sidebar}>
         <div className="workspace-header">
           <div className="header-left">
-            {!sidebar && (
-              <button
-                className="icon-button"
-                aria-label="Open sidebar"
-                title="Open sidebar"
-                onClick={() => {
-                  setSidebar(true);
-                  if (window.innerWidth <= 900) setMonitor(false);
-                }}
-              >
-                <Bars3BottomLeftIcon />
-              </button>
-            )}
+            <button
+              ref={sidebarTrigger}
+              className="icon-button sidebar-open"
+              hidden={sidebar && !compact}
+              aria-label="Open sidebar"
+              aria-expanded={sidebar}
+              aria-controls="conversation-history"
+              title="Open sidebar"
+              onClick={() => setSidebar(true)}
+            >
+              <PanelIcon open={false} />
+            </button>
             <span className="header-title">
               {current?.title ?? "New conversation"}
             </span>
           </div>
-          {!monitor && (
-            <button
-              ref={monitorTrigger}
-              className="monitor-toggle"
-              aria-label="Open prompt monitor"
-              aria-expanded={false}
-              title="Open prompt monitor"
-              onClick={() => {
-                setMonitor(true);
-                if (window.innerWidth <= 900) setSidebar(false);
-              }}
-            >
-              <Squares2X2Icon />
-              <span>Prompt monitor</span>
-            </button>
-          )}
+          <button
+            className="icon-button header-new"
+            hidden={sidebar}
+            aria-label="New conversation"
+            title="New conversation"
+            onClick={() => switchConversation(null)}
+          >
+            <PencilSquareIcon />
+          </button>
         </div>
         <section
           className={`conversation ${current?.turns.length ? "" : "empty"}`}
@@ -778,6 +789,14 @@ export default function Chat({
                   </article>
                   <article className="message assistant">
                     <h2 className="response-label">Response</h2>
+                    <ActivitySteps
+                      activities={
+                        current ? timelines[current.id]?.[entry.id] : undefined
+                      }
+                      busy={busy && active.current?.turn === entry.id}
+                      visible={visible}
+                      state={entry.state}
+                    />
                     {entry.reply ? (
                       <AssistantReply text={entry.reply} />
                     ) : !(busy && active.current?.turn === entry.id) ? (
@@ -787,59 +806,18 @@ export default function Chat({
                           : "No reply received."}
                       </p>
                     ) : null}
-                    {busy && active.current?.turn === entry.id && (
-                      <div className="thinking">
-                        <DotmSquare1
-                          animated={visible}
-                          size={26}
-                          dotSize={3}
-                          color="#e88c8e"
-                          ariaLabel="Preparing reply"
-                        />
-                        <span>
-                          {currentActivity(
-                            current
-                              ? timelines[current.id]?.[entry.id]
-                              : undefined,
-                          )}
-                        </span>
-                      </div>
-                    )}
-                    <button
-                      className="inspect-turn"
-                      onClick={() => {
-                        setSelectedTurn(entry.id);
-                        setSelectedStep(0);
-                        setMonitor(true);
-                        if (window.innerWidth <= 900) setSidebar(false);
-                      }}
-                    >
-                      <Squares2X2Icon /> View activity
-                    </button>
                   </article>
                 </div>
               ))
             ) : (
               <div className="empty-copy">
-                <h1 aria-label={greeting}>
-                  <span aria-hidden="true">
-                    {Array.from(greeting, (character, index) => (
-                      <span
-                        className="greeting-character"
-                        key={index}
-                        style={
-                          {
-                            "--typed-at": `${greetingTimes[index]}ms`,
-                            "--until-next": `${(greetingTimes[index + 1] ?? greetingTimes[index]) - greetingTimes[index]}ms`,
-                          } as CSSProperties
-                        }
-                      >
-                        {character}
-                      </span>
-                    ))}
-                  </span>
-                </h1>
-                <p>Ask anything to explore the workspace.</p>
+                <div className="empty-emblem" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <h1>{greeting}</h1>
+                <p>Make room for a different perspective.</p>
               </div>
             )}
           </div>
@@ -873,7 +851,7 @@ export default function Chat({
             <textarea
               id="message"
               ref={composer}
-              placeholder="Message AGENT-GUARD…"
+              placeholder="Ask a question, explore an idea…"
               value={input}
               aria-invalid={overLimit || undefined}
               aria-describedby={overLimit ? "message-limit" : undefined}
@@ -892,7 +870,13 @@ export default function Chat({
             />
             <div className="composer-toolbar">
               <div className="composer-actions">
-                <span className="composer-caption">Agent activity</span>
+                <span className="composer-caption">
+                  <kbd>Enter</kbd> to send
+                  <span className="line-break-hint">
+                    {" "}
+                    · <kbd>Shift + Enter</kbd> for a new line
+                  </span>
+                </span>
                 {busy ? (
                   <button
                     type="button"
@@ -922,39 +906,6 @@ export default function Chat({
           </p>
         </div>
       </main>
-      {monitorMounted && (
-        <>
-          <button
-            className="scrim monitor-scrim"
-            data-open={monitor}
-            inert={!monitor}
-            aria-label="Close monitor overlay"
-            onClick={closeMonitor}
-          />
-          <div className="panel-slot monitor-slot" data-open={monitor}>
-            <Monitor
-              open={monitor}
-              turn={turn}
-              activities={
-                current && turn ? timelines[current.id]?.[turn.id] : undefined
-              }
-              selected={selectedStep}
-              onSelect={setSelectedStep}
-              onClose={closeMonitor}
-            />
-          </div>
-        </>
-      )}
-      {!sidebar && (
-        <button
-          className="mobile-new icon-button"
-          aria-label="New conversation"
-          title="New conversation"
-          onClick={() => switchConversation(null)}
-        >
-          <PlusIcon />
-        </button>
-      )}
     </div>
   );
 }

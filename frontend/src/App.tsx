@@ -1,16 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Auth } from "./auth";
 import Chat from "./Chat";
-import OrbitalSecurity from "./OrbitalSecurity";
-import AsciiWordmark from "./AsciiWordmark";
-import WatercolorBackground from "./WatercolorBackground";
+import { Dotm3x3_6 } from "./components/ui/dotm-3x3-6";
 
 export function Brand() {
   return (
-    <a className="brand" href="/" aria-label="AGENT-GUARD home">
-      <span>
-        AGENT<span className="brand-light">-GUARD</span>
-      </span>
+    <a className="brand" href="/" aria-label="Agent-Guard home">
+      Agent<span>-Guard</span>
     </a>
   );
 }
@@ -48,11 +44,12 @@ export function App({ auth }: { auth: Auth }) {
   if (loading)
     return (
       <main className="loading" role="status">
-        <span className="pixel-loader" aria-hidden="true">
-          {Array.from({ length: 9 }, (_, i) => (
-            <i key={i} />
-          ))}
-        </span>
+        <Dotm3x3_6
+          size={24}
+          dotSize={3}
+          color="currentColor"
+          ariaLabel="Loading workspace"
+        />
         <span>Opening your workspace…</span>
       </main>
     );
@@ -78,10 +75,10 @@ function Login({
     [busy, setBusy] = useState(false);
   const [emailValid, setEmailValid] = useState(false);
   const titles = {
-    login: "Welcome back.",
-    password: "Make it yours.",
-    reset: "Reset your password.",
-    code: "Check your inbox.",
+    login: "Welcome back",
+    password: "Make it yours",
+    reset: "Reset your password",
+    code: "Check your inbox",
   };
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -118,16 +115,17 @@ function Login({
   }
   return (
     <div className="login-layout">
-      <WatercolorBackground />
-      <a className="login-brand" href="/" aria-label="AGENT-GUARD home">
-        <AsciiWordmark />
-      </a>
-      <section className="intro" aria-hidden="true">
-        <OrbitalSecurity />
-      </section>
+      <header className="login-brand">
+        <Brand />
+      </header>
       <main className="login-main">
         <div className="login-form">
-          <h2>{titles[mode]}</h2>
+          <h1>{titles[mode]}</h1>
+          {mode === "login" && (
+            <p className="login-description">
+              Your thoughts. A fresh perspective.
+            </p>
+          )}
           {mode !== "login" && (
             <p className="muted">
               {mode === "password"
@@ -176,11 +174,7 @@ function Login({
               </label>
             )}
             {mode !== "reset" && (
-              <div
-                className={`login-stage ${mode !== "login" || emailValid ? "is-visible" : ""}`}
-                inert={mode === "login" && !emailValid}
-                aria-hidden={mode === "login" && !emailValid}
-              >
+              <div className="login-stage">
                 <div>
                   <label>
                     {mode === "login" ? "Password" : "New password"}
@@ -193,7 +187,7 @@ function Login({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       required
-                      disabled={busy || (mode === "login" && !emailValid)}
+                      disabled={busy}
                     />
                   </label>
                 </div>
@@ -209,6 +203,7 @@ function Login({
               <button
                 className="text-button forgot"
                 type="button"
+                disabled={busy}
                 onClick={() => {
                   setMode("reset");
                   setPassword("");
@@ -223,11 +218,7 @@ function Login({
                 {error}
               </p>
             )}
-            <div
-              className={`login-stage ${mode !== "login" || (emailValid && password) ? "is-visible" : ""}`}
-              inert={mode === "login" && (!emailValid || !password)}
-              aria-hidden={mode === "login" && (!emailValid || !password)}
-            >
+            <div className="login-stage">
               <div>
                 <button
                   className="primary full"
@@ -264,6 +255,9 @@ function Login({
           </form>
         </div>
       </main>
+      <footer className="login-footer">
+        A considered space for conversation<span>Access by invitation</span>
+      </footer>
     </div>
   );
 }
