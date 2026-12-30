@@ -34,25 +34,25 @@ test("authentication: sign-in failure, password reset and logout", async ({
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await page.getByRole("button", { name: "Send reset code" }).click();
   await expect(
-    page.getByRole("heading", { name: "Check your inbox." }),
+    page.getByRole("heading", { name: "Check your inbox" }),
   ).toBeVisible();
   await page.getByLabel("Verification code").fill("123456");
   await page.getByLabel("New password").fill("Synthetic-password-456!");
   await page.getByRole("button", { name: "Reset password" }).click();
   await expect(
-    page.getByRole("heading", { name: "Welcome back." }),
+    page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
   api.failLogin = false;
   await login(page);
   await expect(
-    page.getByRole("heading", { name: "What’s on your mind?" }),
+    page.getByRole("heading", { name: "Start with a question" }),
   ).toBeVisible();
   await sidebar(page);
   await accountAction(page, "Log out");
   await expect(page.getByText("You have been signed out.")).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Welcome back." }),
+    page.getByRole("heading", { name: "Welcome back" }),
   ).toBeVisible();
 });
 
@@ -96,10 +96,10 @@ test("C01/C04: authenticated streaming sends owned conversation and restores ord
   ]);
   await page.getByRole("button", { name: "View activity" }).first().click();
   await expect(
-    page.getByRole("complementary", { name: "Prompt monitor" }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Activity unavailable", { exact: true }),
+    page
+      .locator(".activity")
+      .first()
+      .getByText("Activity unavailable", { exact: true }),
   ).toBeVisible();
   await page.screenshot({
     path: info.outputPath("restored-conversation.png"),
@@ -240,7 +240,7 @@ test("message size limit and stopped requests are preserved", async ({
 test("expired session returns to sign in", async ({ page, api }) => {
   await login(page);
   await expect(
-    page.getByRole("heading", { name: "What’s on your mind?" }),
+    page.getByRole("heading", { name: "Start with a question" }),
   ).toBeVisible();
   await page
     .getByRole("textbox", { name: "Your message" })
@@ -271,7 +271,7 @@ test("history outage is surfaced and generation cannot bypass a failed save", as
   expect(api.messages).toEqual([]);
 });
 
-test("mobile: conversation sidebar and activity monitor are keyboard dismissible", async ({
+test("mobile: history is keyboard dismissible and activity expands inline", async ({
   page,
   api,
 }) => {
@@ -287,15 +287,15 @@ test("mobile: conversation sidebar and activity monitor are keyboard dismissible
   await expect(
     page.getByRole("button", { name: "Open sidebar" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Open prompt monitor" }).click();
+  const activity = page.getByRole("button", { name: "View activity" });
+  await activity.focus();
+  await page.keyboard.press("Enter");
+  await expect(activity).toHaveAttribute("aria-expanded", "true");
   await expect(
-    page.getByRole("complementary", { name: "Prompt monitor" }),
+    page.getByText("No activity received", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Live activity", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("button", { name: "Open prompt monitor" }),
-  ).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(activity).toHaveAttribute("aria-expanded", "false");
 });
 
 test("first sign-in requires replacement of the invited password", async ({
@@ -305,7 +305,7 @@ test("first sign-in requires replacement of the invited password", async ({
   api.requireNewPassword = true;
   await login(page);
   await expect(
-    page.getByRole("heading", { name: "Make it yours." }),
+    page.getByRole("heading", { name: "Make it yours" }),
   ).toBeVisible();
   await page.getByLabel("New password").fill("Synthetic-password-456!");
   await page.getByRole("button", { name: "Set password & continue" }).click();

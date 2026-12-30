@@ -12,6 +12,7 @@ export default defineConfig({
   ],
   use: {
     ...devices["Desktop Chrome"],
+    launchOptions: { args: ["--enable-unsafe-swiftshader"] },
     viewport: { width: 1440, height: 900 },
     baseURL: "http://127.0.0.1:4173",
     screenshot: "only-on-failure",

@@ -182,7 +182,11 @@ export async function send(page: Page, prompt: string) {
 }
 
 export async function sidebar(page: Page) {
-  await page.getByRole("button", { name: "Open sidebar" }).click();
+  const trigger = page.getByRole("button", { name: "Open sidebar" });
+  if (await trigger.isVisible()) await trigger.click();
+  await expect(
+    page.getByRole("navigation", { name: "Conversations" }),
+  ).toBeVisible();
 }
 
 export async function accountAction(page: Page, name: string) {

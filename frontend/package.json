@@ -23,7 +23,7 @@
     "@heroicons/react": "^2.2.0",
     "@tailwindcss/vite": "^4.3.5",
     "amazon-cognito-identity-js": "^6.3.16",
-    "liquid-glass-react": "^1.1.1",
+    "metal-fx": "^2.0.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-markdown": "^10.1.0",

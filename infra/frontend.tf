@@ -318,7 +318,7 @@ resource "aws_cloudfront_response_headers_policy" "web" {
   name = local.name
   security_headers_config {
     content_security_policy {
-      content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com; img-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+      content_security_policy = "default-src 'self'; script-src 'self'; style-src 'self' 'sha256-iAGIZ2xU8tbmsTX6aVyErAahXRuh1mb0u3OJRgcG6XY=' 'sha256-wrTJ3KbYm8BEspy5fhe/M37ufqzrYZ2e1kTyI3tdU4Y='; connect-src 'self' https://cognito-idp.${var.region}.amazonaws.com; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
       override                = true
     }
     content_type_options { override = true }

@@ -83,7 +83,9 @@ test("activity appears before approved text, nests tools and stays private to th
   await expect(page.locator(".thinking")).toHaveText("Research agent thinking");
   await expect(page.locator(".stream-status")).toHaveCount(0);
   await expect(page.locator(".assistant-markdown")).toHaveCount(0);
-  await page.getByRole("button", { name: "View activity" }).click();
+  await expect(
+    page.getByRole("button", { name: "View activity" }),
+  ).toHaveAttribute("aria-expanded", "true");
   await expect(
     page.getByRole("list", { name: "Agent activity timeline" }),
   ).toBeVisible();
@@ -125,6 +127,10 @@ test("activity appears before approved text, nests tools and stays private to th
   );
   await expect.poll(() => api.history[0]?.turns[0]?.state).toBe("complete");
   expect(JSON.stringify(api.writes)).not.toContain("elapsedMs");
+  await expect(
+    page.getByRole("button", { name: "View activity" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "View activity" }).click();
   await page
     .getByRole("button", { name: /Calling document reader Complete/ })
     .focus();
@@ -134,7 +140,7 @@ test("activity appears before approved text, nests tools and stays private to th
     path: info.outputPath("live-activity.png"),
     animations: "disabled",
   });
-  await page.getByRole("button", { name: "Close prompt monitor" }).click();
+  await page.getByRole("button", { name: "View activity" }).click();
   await sidebar(page);
   await page
     .getByRole("button", { name: "New conversation", exact: true })
@@ -174,7 +180,7 @@ test("Stop and conversation switching ignore late activity and answer updates", 
     page.getByRole("button", { name: /Invoking research agent Cancelled/ }),
   ).toBeVisible();
   await expect(page.locator('[data-activity-id="a2"]')).toHaveCount(0);
-  await page.getByRole("button", { name: "Close prompt monitor" }).click();
+  await page.getByRole("button", { name: "View activity" }).click();
   await sidebar(page);
   await page
     .getByRole("button", { name: "New conversation", exact: true })
@@ -189,7 +195,7 @@ test("Stop and conversation switching ignore late activity and answer updates", 
   ).toHaveCount(0);
 });
 
-test("mobile activity remains usable with reduced motion and keyboard dismissal", async ({
+test("mobile activity remains usable with reduced motion and keyboard expansion", async ({
   page,
   api,
 }) => {
@@ -201,7 +207,9 @@ test("mobile activity remains usable with reduced motion and keyboard dismissal"
   await expect.poll(() => api.history.length).toBe(1);
   await emit(page, "status", delegation);
   await emit(page, "status", tool);
-  await page.getByRole("button", { name: "View activity" }).click();
+  await expect(
+    page.getByRole("button", { name: "View activity" }),
+  ).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator('[data-activity-id="a3"]')).toBeVisible();
   expect(
     await page.evaluate(
@@ -215,9 +223,12 @@ test("mobile activity remains usable with reduced motion and keyboard dismissal"
   await expect(page.locator(".step-detail")).toContainText(
     "Calling document reader",
   );
-  await page.keyboard.press("Escape");
+  const summary = page.getByRole("button", { name: "View activity" });
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(summary).toHaveAttribute("aria-expanded", "false");
   await expect(
-    page.getByRole("complementary", { name: "Prompt monitor" }),
+    page.getByRole("list", { name: "Agent activity timeline" }),
   ).not.toBeVisible();
 });
 

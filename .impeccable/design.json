@@ -1,19 +1,595 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-11-27T20:12:00Z",
-  "title": "Design System: AGENT-GUARD",
+  "generatedAt": "2026-12-30T21:50:33.608499Z",
+  "title": "Design System: Agent-Guard",
   "extensions": {
+    "colorMeta": {
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "tonalRamp": [
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
+        ]
+      },
+      "sidebar": {
+        "role": "neutral",
+        "displayName": "Sidebar",
+        "tonalRamp": [
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "tonalRamp": [
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "tonalRamp": [
+          "oklch(15.0% 0.0017 286.3)",
+          "oklch(26.4% 0.0030 286.3)",
+          "oklch(37.9% 0.0040 286.3)",
+          "oklch(49.3% 0.0040 286.3)",
+          "oklch(60.7% 0.0040 286.3)",
+          "oklch(72.1% 0.0040 286.3)",
+          "oklch(83.6% 0.0026 286.3)",
+          "oklch(95.0% 0.0008 286.3)"
+        ]
+      },
+      "user": {
+        "role": "neutral",
+        "displayName": "User",
+        "tonalRamp": [
+          "oklch(15.0% 0.0017 286.3)",
+          "oklch(26.4% 0.0030 286.3)",
+          "oklch(37.9% 0.0040 286.3)",
+          "oklch(49.3% 0.0040 286.3)",
+          "oklch(60.7% 0.0040 286.3)",
+          "oklch(72.1% 0.0040 286.3)",
+          "oklch(83.6% 0.0026 286.3)",
+          "oklch(95.0% 0.0008 286.3)"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Text",
+        "tonalRamp": [
+          "oklch(15.0% 0.0056 285.5)",
+          "oklch(26.4% 0.0098 285.5)",
+          "oklch(37.9% 0.0130 285.5)",
+          "oklch(49.3% 0.0130 285.5)",
+          "oklch(60.7% 0.0130 285.5)",
+          "oklch(72.1% 0.0130 285.5)",
+          "oklch(83.6% 0.0085 285.5)",
+          "oklch(95.0% 0.0026 285.5)"
+        ]
+      },
+      "secondary": {
+        "role": "neutral",
+        "displayName": "Secondary",
+        "tonalRamp": [
+          "oklch(15.0% 0.0068 285.8)",
+          "oklch(26.4% 0.0119 285.8)",
+          "oklch(37.9% 0.0158 285.8)",
+          "oklch(49.3% 0.0158 285.8)",
+          "oklch(60.7% 0.0158 285.8)",
+          "oklch(72.1% 0.0158 285.8)",
+          "oklch(83.6% 0.0104 285.8)",
+          "oklch(95.0% 0.0032 285.8)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted",
+        "tonalRamp": [
+          "oklch(15.0% 0.0067 285.8)",
+          "oklch(26.4% 0.0119 285.8)",
+          "oklch(37.9% 0.0157 285.8)",
+          "oklch(49.3% 0.0157 285.8)",
+          "oklch(60.7% 0.0157 285.8)",
+          "oklch(72.1% 0.0157 285.8)",
+          "oklch(83.6% 0.0103 285.8)",
+          "oklch(95.0% 0.0031 285.8)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line",
+        "tonalRamp": [
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent",
+        "tonalRamp": [
+          "oklch(15.0% 0.0388 272.1)",
+          "oklch(26.4% 0.0684 272.1)",
+          "oklch(37.9% 0.0906 272.1)",
+          "oklch(49.3% 0.0906 272.1)",
+          "oklch(60.7% 0.0906 272.1)",
+          "oklch(72.1% 0.0906 272.1)",
+          "oklch(83.6% 0.0594 272.1)",
+          "oklch(95.0% 0.0181 272.1)"
+        ]
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "On Accent",
+        "tonalRamp": [
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
+        ]
+      },
+      "danger": {
+        "role": "neutral",
+        "displayName": "Danger",
+        "tonalRamp": [
+          "oklch(15.0% 0.0581 27.5)",
+          "oklch(26.4% 0.1023 27.5)",
+          "oklch(37.9% 0.1356 27.5)",
+          "oklch(49.3% 0.1356 27.5)",
+          "oklch(60.7% 0.1356 27.5)",
+          "oklch(72.1% 0.1356 27.5)",
+          "oklch(83.6% 0.0890 27.5)",
+          "oklch(95.0% 0.0271 27.5)"
+        ]
+      },
+      "danger-surface": {
+        "role": "neutral",
+        "displayName": "Danger Surface",
+        "tonalRamp": [
+          "oklch(15.0% 0.0054 35.7)",
+          "oklch(26.4% 0.0095 35.7)",
+          "oklch(37.9% 0.0126 35.7)",
+          "oklch(49.3% 0.0126 35.7)",
+          "oklch(60.7% 0.0126 35.7)",
+          "oklch(72.1% 0.0126 35.7)",
+          "oklch(83.6% 0.0083 35.7)",
+          "oklch(95.0% 0.0025 35.7)"
+        ]
+      },
+      "selection": {
+        "role": "neutral",
+        "displayName": "Selection",
+        "tonalRamp": [
+          "oklch(15.0% 0.0093 286.0)",
+          "oklch(26.4% 0.0163 286.0)",
+          "oklch(37.9% 0.0216 286.0)",
+          "oklch(49.3% 0.0216 286.0)",
+          "oklch(60.7% 0.0216 286.0)",
+          "oklch(72.1% 0.0216 286.0)",
+          "oklch(83.6% 0.0142 286.0)",
+          "oklch(95.0% 0.0043 286.0)"
+        ]
+      },
+      "indigo": {
+        "role": "primary",
+        "displayName": "Indigo",
+        "tonalRamp": [
+          "oklch(15.0% 0.0388 272.1)",
+          "oklch(26.4% 0.0684 272.1)",
+          "oklch(37.9% 0.0906 272.1)",
+          "oklch(49.3% 0.0906 272.1)",
+          "oklch(60.7% 0.0906 272.1)",
+          "oklch(72.1% 0.0906 272.1)",
+          "oklch(83.6% 0.0594 272.1)",
+          "oklch(95.0% 0.0181 272.1)"
+        ]
+      },
+      "midnight": {
+        "role": "primary",
+        "displayName": "Midnight",
+        "tonalRamp": [
+          "oklch(15.0% 0.0561 283.6)",
+          "oklch(26.4% 0.0987 283.6)",
+          "oklch(37.9% 0.1308 283.6)",
+          "oklch(49.3% 0.1308 283.6)",
+          "oklch(60.7% 0.1308 283.6)",
+          "oklch(72.1% 0.1308 283.6)",
+          "oklch(83.6% 0.0858 283.6)",
+          "oklch(95.0% 0.0262 283.6)"
+        ]
+      },
+      "plum": {
+        "role": "primary",
+        "displayName": "Plum",
+        "tonalRamp": [
+          "oklch(15.0% 0.0758 343.5)",
+          "oklch(26.4% 0.1334 343.5)",
+          "oklch(37.9% 0.1768 343.5)",
+          "oklch(49.3% 0.1768 343.5)",
+          "oklch(60.7% 0.1768 343.5)",
+          "oklch(72.1% 0.1768 343.5)",
+          "oklch(83.6% 0.1160 343.5)",
+          "oklch(95.0% 0.0354 343.5)"
+        ]
+      },
+      "dark-canvas": {
+        "role": "neutral",
+        "displayName": "Dark Canvas",
+        "tonalRamp": [
+          "oklch(15.0% 0.0034 285.7)",
+          "oklch(26.4% 0.0059 285.7)",
+          "oklch(37.9% 0.0079 285.7)",
+          "oklch(49.3% 0.0079 285.7)",
+          "oklch(60.7% 0.0079 285.7)",
+          "oklch(72.1% 0.0079 285.7)",
+          "oklch(83.6% 0.0052 285.7)",
+          "oklch(95.0% 0.0016 285.7)"
+        ]
+      },
+      "dark-sidebar": {
+        "role": "neutral",
+        "displayName": "Dark Sidebar",
+        "tonalRamp": [
+          "oklch(15.0% 0.0026 285.8)",
+          "oklch(26.4% 0.0046 285.8)",
+          "oklch(37.9% 0.0061 285.8)",
+          "oklch(49.3% 0.0061 285.8)",
+          "oklch(60.7% 0.0061 285.8)",
+          "oklch(72.1% 0.0061 285.8)",
+          "oklch(83.6% 0.0040 285.8)",
+          "oklch(95.0% 0.0012 285.8)"
+        ]
+      },
+      "dark-surface": {
+        "role": "neutral",
+        "displayName": "Dark Surface",
+        "tonalRamp": [
+          "oklch(15.0% 0.0040 285.7)",
+          "oklch(26.4% 0.0071 285.7)",
+          "oklch(37.9% 0.0094 285.7)",
+          "oklch(49.3% 0.0094 285.7)",
+          "oklch(60.7% 0.0094 285.7)",
+          "oklch(72.1% 0.0094 285.7)",
+          "oklch(83.6% 0.0062 285.7)",
+          "oklch(95.0% 0.0019 285.7)"
+        ]
+      },
+      "dark-hover": {
+        "role": "neutral",
+        "displayName": "Dark Hover",
+        "tonalRamp": [
+          "oklch(15.0% 0.0054 285.6)",
+          "oklch(26.4% 0.0095 285.6)",
+          "oklch(37.9% 0.0126 285.6)",
+          "oklch(49.3% 0.0126 285.6)",
+          "oklch(60.7% 0.0126 285.6)",
+          "oklch(72.1% 0.0126 285.6)",
+          "oklch(83.6% 0.0083 285.6)",
+          "oklch(95.0% 0.0025 285.6)"
+        ]
+      },
+      "dark-user": {
+        "role": "neutral",
+        "displayName": "Dark User",
+        "tonalRamp": [
+          "oklch(15.0% 0.0055 285.5)",
+          "oklch(26.4% 0.0097 285.5)",
+          "oklch(37.9% 0.0128 285.5)",
+          "oklch(49.3% 0.0128 285.5)",
+          "oklch(60.7% 0.0128 285.5)",
+          "oklch(72.1% 0.0128 285.5)",
+          "oklch(83.6% 0.0084 285.5)",
+          "oklch(95.0% 0.0026 285.5)"
+        ]
+      },
+      "dark-text": {
+        "role": "neutral",
+        "displayName": "Dark Text",
+        "tonalRamp": [
+          "oklch(15.0% 0.0023 286.3)",
+          "oklch(26.4% 0.0040 286.3)",
+          "oklch(37.9% 0.0053 286.3)",
+          "oklch(49.3% 0.0053 286.3)",
+          "oklch(60.7% 0.0053 286.3)",
+          "oklch(72.1% 0.0053 286.3)",
+          "oklch(83.6% 0.0035 286.3)",
+          "oklch(95.0% 0.0011 286.3)"
+        ]
+      },
+      "dark-secondary": {
+        "role": "neutral",
+        "displayName": "Dark Secondary",
+        "tonalRamp": [
+          "oklch(15.0% 0.0060 286.1)",
+          "oklch(26.4% 0.0106 286.1)",
+          "oklch(37.9% 0.0140 286.1)",
+          "oklch(49.3% 0.0140 286.1)",
+          "oklch(60.7% 0.0140 286.1)",
+          "oklch(72.1% 0.0140 286.1)",
+          "oklch(83.6% 0.0092 286.1)",
+          "oklch(95.0% 0.0028 286.1)"
+        ]
+      },
+      "dark-muted": {
+        "role": "neutral",
+        "displayName": "Dark Muted",
+        "tonalRamp": [
+          "oklch(15.0% 0.0073 286.0)",
+          "oklch(26.4% 0.0129 286.0)",
+          "oklch(37.9% 0.0171 286.0)",
+          "oklch(49.3% 0.0171 286.0)",
+          "oklch(60.7% 0.0171 286.0)",
+          "oklch(72.1% 0.0171 286.0)",
+          "oklch(83.6% 0.0112 286.0)",
+          "oklch(95.0% 0.0034 286.0)"
+        ]
+      },
+      "dark-line": {
+        "role": "neutral",
+        "displayName": "Dark Line",
+        "tonalRamp": [
+          "oklch(15.0% 0.0066 285.6)",
+          "oklch(26.4% 0.0117 285.6)",
+          "oklch(37.9% 0.0155 285.6)",
+          "oklch(49.3% 0.0155 285.6)",
+          "oklch(60.7% 0.0155 285.6)",
+          "oklch(72.1% 0.0155 285.6)",
+          "oklch(83.6% 0.0101 285.6)",
+          "oklch(95.0% 0.0031 285.6)"
+        ]
+      },
+      "dark-accent": {
+        "role": "primary",
+        "displayName": "Dark Accent",
+        "tonalRamp": [
+          "oklch(15.0% 0.0135 287.7)",
+          "oklch(26.4% 0.0237 287.7)",
+          "oklch(37.9% 0.0315 287.7)",
+          "oklch(49.3% 0.0315 287.7)",
+          "oklch(60.7% 0.0315 287.7)",
+          "oklch(72.1% 0.0315 287.7)",
+          "oklch(83.6% 0.0206 287.7)",
+          "oklch(95.0% 0.0063 287.7)"
+        ]
+      },
+      "dark-on-accent": {
+        "role": "neutral",
+        "displayName": "Dark On Accent",
+        "tonalRamp": [
+          "oklch(15.0% 0.0169 283.2)",
+          "oklch(26.4% 0.0297 283.2)",
+          "oklch(37.9% 0.0393 283.2)",
+          "oklch(49.3% 0.0393 283.2)",
+          "oklch(60.7% 0.0393 283.2)",
+          "oklch(72.1% 0.0393 283.2)",
+          "oklch(83.6% 0.0258 283.2)",
+          "oklch(95.0% 0.0079 283.2)"
+        ]
+      },
+      "dark-danger": {
+        "role": "neutral",
+        "displayName": "Dark Danger",
+        "tonalRamp": [
+          "oklch(15.0% 0.0357 28.3)",
+          "oklch(26.4% 0.0628 28.3)",
+          "oklch(37.9% 0.0832 28.3)",
+          "oklch(49.3% 0.0832 28.3)",
+          "oklch(60.7% 0.0832 28.3)",
+          "oklch(72.1% 0.0832 28.3)",
+          "oklch(83.6% 0.0546 28.3)",
+          "oklch(95.0% 0.0166 28.3)"
+        ]
+      },
+      "dark-danger-surface": {
+        "role": "neutral",
+        "displayName": "Dark Danger Surface",
+        "tonalRamp": [
+          "oklch(15.0% 0.0101 35.4)",
+          "oklch(26.4% 0.0178 35.4)",
+          "oklch(37.9% 0.0237 35.4)",
+          "oklch(49.3% 0.0237 35.4)",
+          "oklch(60.7% 0.0237 35.4)",
+          "oklch(72.1% 0.0237 35.4)",
+          "oklch(83.6% 0.0155 35.4)",
+          "oklch(95.0% 0.0047 35.4)"
+        ]
+      },
+      "dark-selection": {
+        "role": "neutral",
+        "displayName": "Dark Selection",
+        "tonalRamp": [
+          "oklch(15.0% 0.0205 288.7)",
+          "oklch(26.4% 0.0361 288.7)",
+          "oklch(37.9% 0.0479 288.7)",
+          "oklch(49.3% 0.0479 288.7)",
+          "oklch(60.7% 0.0479 288.7)",
+          "oklch(72.1% 0.0479 288.7)",
+          "oklch(83.6% 0.0314 288.7)",
+          "oklch(95.0% 0.0096 288.7)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Empty-conversation greeting."
+      },
+      "auth-title": {
+        "displayName": "Auth Title",
+        "purpose": "Authentication stage headings."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Markdown primary headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Assistant Markdown reading text."
+      },
+      "message": {
+        "displayName": "Message",
+        "purpose": "User prompt bubbles."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Form labels and interface controls."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "Mixed-case Agent-Guard identity."
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Code content only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "menu-fallback-light",
+        "value": "0 4px 12px rgb(25 25 40 / 8%), 0 20px 56px rgb(25 25 40 / 14%)",
+        "purpose": "--shadow on the frosted menu fallback in system light mode."
+      },
+      {
+        "name": "menu-fallback-dark",
+        "value": "0 4px 12px rgb(0 0 0 / 24%), 0 20px 56px rgb(0 0 0 / 40%)",
+        "purpose": "--shadow on the frosted menu fallback in system dark mode."
+      },
+      {
+        "name": "raised-light",
+        "value": "0 2px 6px rgb(25 25 40 / 4%), 0 16px 40px rgb(25 25 40 / 8%)",
+        "purpose": "--shadow-raised beneath the opaque composer and authentication card in light mode."
+      },
+      {
+        "name": "raised-dark",
+        "value": "0 2px 6px rgb(0 0 0 / 16%), 0 16px 40px rgb(0 0 0 / 28%)",
+        "purpose": "--shadow-raised beneath the opaque composer and authentication card in dark mode."
+      },
+      {
+        "name": "glass-light",
+        "value": "0 20px 48px oklch(0 0 0 / .105), 0 3px 10px oklch(0 0 0 / .045)",
+        "purpose": "Pinned upstream glass-popup card shadow in light mode."
+      },
+      {
+        "name": "glass-dark",
+        "value": "0 22px 55px oklch(0 0 0 / .34)",
+        "purpose": "Pinned upstream glass-popup card shadow in dark mode."
+      },
+      {
+        "name": "sidebar",
+        "value": "4px 0 24px rgb(0 0 0 / 4%)",
+        "purpose": "Subtle separation from the main canvas."
+      },
+      {
+        "name": "new-chat",
+        "value": "0 1px 3px rgb(0 0 0 / 6%)",
+        "purpose": "Small contact shadow beneath new chat."
+      },
+      {
+        "name": "primary",
+        "value": "inset 0 1px 0 rgb(255 255 255 / 18%), 0 2px 4px rgb(0 0 0 / 12%)",
+        "purpose": "Inset highlight and contact shadow on primary authentication actions."
+      },
+      {
+        "name": "empty-star",
+        "value": "drop-shadow(0 3px 3px rgb(0 0 0 / 16%))",
+        "purpose": "Filter on the empty-state silver star; compact wordmarks remain unshadowed."
+      }
+    ],
     "motion": [
       {
-        "name": "feedback",
-        "value": "160ms cubic-bezier(.23,1,.32,1)",
-        "purpose": "Short interaction feedback; disabled with reduced motion."
+        "name": "ease",
+        "value": "cubic-bezier(0.23, 1, 0.32, 1)",
+        "purpose": "Shared CSS and position-animation easing."
+      },
+      {
+        "name": "color-feedback",
+        "value": "160ms",
+        "purpose": "Button/link and panel-icon feedback."
+      },
+      {
+        "name": "press-feedback",
+        "value": "120ms",
+        "purpose": "Button scale feedback; send scales to .95."
+      },
+      {
+        "name": "menu-quick-grow",
+        "value": "open spring period 0.4s; close spring period 0.27s",
+        "purpose": "Pinned upstream quick growing popup; spring periods are not fixed animation durations. Engine activates at first menu opening."
+      },
+      {
+        "name": "desktop-history",
+        "value": "320ms",
+        "purpose": "Sidebar translation, paired with 200ms opacity."
+      },
+      {
+        "name": "content-position",
+        "value": "280ms",
+        "purpose": "Position-only WAAPI after desktop history width changes; skipped for reduced motion and cancelled if that preference becomes active."
+      },
+      {
+        "name": "mobile-history",
+        "value": "200ms",
+        "purpose": "Mobile drawer and scrim."
+      },
+      {
+        "name": "activity-disclosure",
+        "value": "240ms",
+        "purpose": "Grid-row expansion/collapse, paired with 200ms opacity."
+      },
+      {
+        "name": "user-message-entry",
+        "value": "240ms",
+        "purpose": "Opacity, 10px translation and .98 scale into place."
+      },
+      {
+        "name": "surface-entry",
+        "value": "280ms",
+        "purpose": "Empty-state star and form, 8px translation; heading has 60ms delay."
+      },
+      {
+        "name": "assistant-entry",
+        "value": "200ms",
+        "purpose": "Assistant content enters from 8px below."
       }
     ],
     "breakpoints": [
       {
-        "name": "mobile",
-        "value": "760px"
+        "name": "drawer",
+        "value": "900px"
+      },
+      {
+        "name": "small-screen",
+        "value": "600px"
       }
     ]
   },
@@ -22,31 +598,123 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "The main form action.",
-      "html": "<button class=\"primary\">Sign in</button>",
-      "css": ".primary{background:#315d51;color:white;padding:12px 18px;border:0;border-radius:7px;min-height:44px;font-size:14px;font-weight:550}.primary:focus-visible{outline:3px solid #598b7c;outline-offset:4px}"
+      "description": "Indigo-to-midnight authentication action shared by sign-in, password setup and recovery.",
+      "html": "<button class=\"ds-primary\">Sign in</button>",
+      "css": ".ds-primary{min-height:48px;padding:12px 20px;border:0;border-radius:10px;background:linear-gradient(130deg,var(--indigo, #2d386c),var(--midnight, #291a6a));color:#fff;font:500 14px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;box-shadow:inset 0 1px 0 rgb(255 255 255 / 18%),0 2px 4px rgb(0 0 0 / 12%);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-primary{min-height:48px;padding:12px 20px;border:0;border-radius:10px;background:linear-gradient(130deg,var(--indigo, #2d386c),var(--midnight, #291a6a));color:#fff;font:500 14px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;box-shadow:inset 0 1px 0 rgb(255 255 255 / 18%),0 2px 4px rgb(0 0 0 / 12%);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-primary:hover:not(:disabled){background:var(--text, #24242b);color:var(--canvas, #fafafa);}@media(prefers-color-scheme:dark){.ds-primary:hover:not(:disabled){background:var(--text, #eeeef2);color:var(--canvas, #17171b);}}.ds-primary:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-primary:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #d5d4eb);}}.ds-primary:active:not(:disabled){transform:scale(.97)}.ds-primary:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}@media(forced-colors:active){:is(button,a,input,textarea):focus-visible{outline:1px solid Highlight;outline-offset:-2px}}"
+    },
+    {
+      "name": "Panel Icon Button",
+      "kind": "button",
+      "refersTo": "button-icon",
+      "description": "Geometric history toggle, shown in its open state.",
+      "html": "<button class=\"ds-icon\" aria-label=\"Close sidebar\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"15\" rx=\"4\" stroke=\"currentColor\" stroke-width=\"1.5\"/><path d=\"M9 5v14\" stroke=\"currentColor\" stroke-width=\"1.5\"/><rect x=\"4.5\" y=\"6\" width=\"3\" height=\"12\" rx=\"1.5\" fill=\"currentColor\" opacity=\".5\"/><path d=\"M12.5 9h5M12.5 12h3\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg></button>",
+      "css": ".ds-icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #60606a);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #b9b9c3);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-icon svg{width:20px;height:20px}.ds-icon:hover{background:var(--hover, #e5e5e8);color:var(--text, #24242b);}@media(prefers-color-scheme:dark){.ds-icon:hover{background:var(--hover, #2b2b32);color:var(--text, #eeeef2);}}.ds-icon:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-icon:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #d5d4eb);}}.ds-icon:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}@media(forced-colors:active){:is(button,a,input,textarea):focus-visible{outline:1px solid Highlight;outline-offset:-2px}}"
+    },
+    {
+      "name": "Text Button",
+      "kind": "button",
+      "refersTo": "button-text",
+      "description": "Quiet secondary action used for password recovery and return navigation.",
+      "html": "<button class=\"ds-text\">Forgot password?</button>",
+      "css": ".ds-text{padding:4px 0;border:0;border-radius:4px;background:transparent;color:var(--secondary, #60606a);font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-text{padding:4px 0;border:0;border-radius:4px;background:transparent;color:var(--secondary, #b9b9c3);font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-text:hover{color:var(--text, #24242b);text-decoration:underline;text-underline-offset:4px;}@media(prefers-color-scheme:dark){.ds-text:hover{color:var(--text, #eeeef2);text-decoration:underline;text-underline-offset:4px;}}.ds-text:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-text:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #d5d4eb);}}.ds-text:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}@media(forced-colors:active){:is(button,a,input,textarea):focus-visible{outline:1px solid Highlight;outline-offset:-2px}}"
+    },
+    {
+      "name": "Authentication Card and Field",
+      "kind": "card",
+      "refersTo": "auth-card",
+      "description": "Opaque, softly raised authentication card, bounded to 404px including 32px padding, with a 340px inner form measure and visible field label.",
+      "html": "<section class=\"ds-auth-card\"><h1>Welcome back</h1><label class=\"ds-field\">Email address<input type=\"email\" placeholder=\"you@company.com\" autocomplete=\"username\"></label></section>",
+      "css": ".ds-field{display:flex;flex-direction:column;gap:8px;max-width:340px;color:var(--text, #24242b);font:500 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-field{display:flex;flex-direction:column;gap:8px;max-width:340px;color:var(--text, #eeeef2);font:500 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}.ds-field input{min-height:48px;border:1px solid var(--line, #cecece);border-radius:10px;padding:12px 14px;background:var(--surface, #fff);color:var(--text, #24242b);font:400 15px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;caret-color:var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-field input{min-height:48px;border:1px solid var(--line, #3b3b44);border-radius:10px;padding:12px 14px;background:var(--surface, #202025);color:var(--text, #eeeef2);font:400 15px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;caret-color:var(--accent, #d5d4eb);}}.ds-field input::placeholder{color:var(--muted, #62626c);opacity:1;}@media(prefers-color-scheme:dark){.ds-field input::placeholder{color:var(--muted, #a7a7b3);opacity:1;}}.ds-field input:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-field input:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #d5d4eb);}}.ds-field input:disabled{opacity:.6}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}@media(forced-colors:active){:is(button,a,input,textarea):focus-visible{outline:1px solid Highlight;outline-offset:-2px}}.ds-auth-card{box-sizing:border-box;width:100%;max-width:404px;padding:32px;border-radius:20px;background:var(--surface,#fff);color:var(--text,#24242b);box-shadow:var(--shadow-raised,0 2px 6px rgb(25 25 40 / 4%),0 16px 40px rgb(25 25 40 / 8%))}.ds-auth-card h1{margin:0 0 32px;font:500 30px/1.25 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.03em}.ds-auth-card input{box-sizing:border-box;width:100%}@media(prefers-color-scheme:dark){.ds-auth-card{background:var(--surface,#202025);color:var(--text,#eeeef2);box-shadow:var(--shadow-raised,0 2px 6px rgb(0 0 0 / 16%),0 16px 40px rgb(0 0 0 / 28%))}}"
+    },
+    {
+      "name": "History Navigation",
+      "kind": "nav",
+      "refersTo": "history-row",
+      "description": "Tonal current-conversation row with a single-line title.",
+      "html": "<nav class=\"ds-history\" aria-label=\"Conversations\"><button class=\"ds-history-item\" aria-current=\"page\">New conversation</button></nav>",
+      "css": ".ds-history{width:228px;background:var(--sidebar, #efefef);}@media(prefers-color-scheme:dark){.ds-history{width:228px;background:var(--sidebar, #121215);}}.ds-history-item{display:block;width:100%;min-height:40px;padding:12px;border:0;border-radius:8px;background:transparent;color:var(--text, #24242b);text-align:start;font:400 13px/1.3 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-history-item{display:block;width:100%;min-height:40px;padding:12px;border:0;border-radius:8px;background:transparent;color:var(--text, #eeeef2);text-align:start;font:400 13px/1.3 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-history-item:hover,.ds-history-item[aria-current=\"page\"]{background:var(--hover, #e5e5e8);}@media(prefers-color-scheme:dark){.ds-history-item:hover,.ds-history-item[aria-current=\"page\"]{background:var(--hover, #2b2b32);}}.ds-history-item:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-history-item:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #d5d4eb);}}.ds-history-item:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}@media(forced-colors:active){:is(button,a,input,textarea):focus-visible{outline:1px solid Highlight;outline-offset:-2px}}"
+    },
+    {
+      "name": "Composer",
+      "kind": "input",
+      "refersTo": "composer",
+      "description": "Softly raised, single-row bottom composer with growing textarea and gradient send action. Only keyboard-visible textarea focus changes its transparent border to accent.",
+      "html": "<div class=\"ds-composer\"><textarea aria-label=\"Your message\" placeholder=\"Ask a question, explore an idea…\" rows=\"1\"></textarea><button class=\"ds-send\" aria-label=\"Send message\"><svg viewBox=\"0 0 20 20\" fill=\"currentColor\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 17a.75.75 0 0 0 .75-.75V5.56l3.22 3.22a.75.75 0 1 0 1.06-1.06l-4.5-4.5a.75.75 0 0 0-1.06 0l-4.5 4.5a.75.75 0 0 0 1.06 1.06l3.22-3.22v10.69A.75.75 0 0 0 10 17Z\" clip-rule=\"evenodd\"/></svg></button></div>",
+      "css": ".ds-composer{display:flex;align-items:flex-end;gap:12px;max-width:736px;padding:14px;border:1px solid transparent;border-radius:16px;background:var(--surface,#fff);box-shadow:var(--shadow-raised,0 2px 6px rgb(25 25 40 / 4%),0 16px 40px rgb(25 25 40 / 8%))}.ds-composer:has(textarea:focus-visible){border-color:var(--accent,#2d386c)}.ds-composer textarea{flex:1;min-width:0;width:100%;min-height:28px;max-height:min(240px,30dvh);padding:0 4px;resize:none;border:0;outline:none;background:transparent;color:var(--text,#24242b);caret-color:var(--accent,#2d386c);font:400 15px/1.7 \"DM Sans\",ui-sans-serif,system-ui,sans-serif}.ds-composer textarea:focus-visible{box-shadow:none}.ds-composer textarea::placeholder{color:var(--muted,#62626c);opacity:1}.ds-send{display:grid;place-items:center;flex-shrink:0;width:36px;height:36px;border:0;border-radius:10px;background:linear-gradient(130deg,var(--indigo,#2d386c),var(--midnight,#291a6a));color:#fff;cursor:pointer;transition:transform 120ms cubic-bezier(.23,1,.32,1)}.ds-send svg{width:18px;height:18px}.ds-send:hover:not(:disabled){transform:translateY(-1px)}.ds-send:active:not(:disabled){transform:scale(.95)}.ds-send:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent,#2d386c)}.ds-send:disabled{background:var(--user,#ededf0);color:var(--muted,#62626c);cursor:default}@media(prefers-color-scheme:dark){.ds-composer{background:var(--surface,#202025);box-shadow:var(--shadow-raised,0 2px 6px rgb(0 0 0 / 16%),0 16px 40px rgb(0 0 0 / 28%))}.ds-composer:has(textarea:focus-visible){border-color:var(--accent,#d5d4eb)}.ds-send:focus-visible{box-shadow:inset 0 0 0 2px var(--accent,#d5d4eb)}.ds-composer textarea{color:var(--text,#eeeef2);caret-color:var(--accent,#d5d4eb)}.ds-composer textarea::placeholder{color:var(--muted,#a7a7b3)}.ds-send:disabled{background:var(--user,#27272e);color:var(--muted,#a7a7b3)}}@media(max-width:600px){.ds-composer{padding:14px 12px 10px;border-radius:14px}.ds-composer textarea{font-size:16px}}@media(forced-colors:active){.ds-composer :is(button,textarea):focus-visible{outline:1px solid Highlight;outline-offset:-2px}}@media(prefers-reduced-motion:reduce){.ds-send{transition:none}}"
+    },
+    {
+      "name": "User Message",
+      "kind": "card",
+      "refersTo": "user-message",
+      "description": "Right-aligned prompt bubble with preserved whitespace.",
+      "html": "<div class=\"ds-user\"><p>Start with a question</p></div>",
+      "css": ".ds-user{display:flex;justify-content:flex-end;color:var(--text, #24242b);}@media(prefers-color-scheme:dark){.ds-user{display:flex;justify-content:flex-end;color:var(--text, #eeeef2);}}.ds-user p{max-width:85%;margin:0;padding:14px 20px;border-radius:16px 16px 4px 16px;background:var(--user, #ededf0);white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.65 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-user p{max-width:85%;margin:0;padding:14px 20px;border-radius:16px 16px 4px 16px;background:var(--user, #27272e);white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.65 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}@media(max-width:600px){.ds-user p{max-width:92%;padding:12px 16px}}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+    },
+    {
+      "name": "Activity Summary",
+      "kind": "custom",
+      "refersTo": "activity-summary",
+      "description": "Completed execution folds to this reopenable summary; the live component supplies real events.",
+      "html": "<button class=\"ds-activity\" aria-expanded=\"false\"><span class=\"ds-bars\" aria-hidden=\"true\"><i></i><i></i><i></i></span><span>3 steps · Complete</span><svg viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><path d=\"M4 8h8M8 4v8\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg></button>",
+      "css": ".ds-activity{display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #60606a);text-align:start;font:400 12px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-activity{display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #b9b9c3);text-align:start;font:400 12px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-activity:hover{background:var(--user, #ededf0);}@media(prefers-color-scheme:dark){.ds-activity:hover{background:var(--user, #27272e);}}.ds-activity:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-activity:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--accent, #d5d4eb);}}.ds-activity:active{transform:scale(.97)}.ds-bars{display:flex;align-items:center;justify-content:center;gap:2px;width:20px;height:20px}.ds-bars i{width:3px;height:3px;border-radius:1px;background:currentColor}.ds-bars i:nth-child(2){height:9px}.ds-bars i:nth-child(3){height:6px}.ds-activity svg{width:14px;height:14px;margin-inline-start:4px;color:var(--muted, #62626c)}@media(prefers-color-scheme:dark){.ds-activity svg{color:var(--muted, #a7a7b3)}}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}@media(forced-colors:active){:is(button,a,input,textarea):focus-visible{outline:1px solid Highlight;outline-offset:-2px}}"
+    },
+    {
+      "name": "Silver Star Fallback",
+      "kind": "custom",
+      "refersTo": "metal-star",
+      "description": "Exact static silver SVG used by compact 22px wordmarks and beneath the 56px empty-state shader. The lazy-loaded metal-fx scene stays mounted across turns and pauses while hidden, while turns are present or for reduced motion. This 56px panel preview contains no shader runtime. The masked-star styles are scoped bundled CSS; entry metadata prevents the library from injecting its default stylesheet, and glow-mask image generation is disabled. The live shader uses disableGlow, glowGain=0 and glowMode=ring; the static SVG snippet requires no library styles or glow images.",
+      "html": "<span class=\"ds-metal-star\" aria-hidden=\"true\"><svg viewBox=\"0 0 64 64\"><defs><linearGradient id=\"ds-metal-star-gradient\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" gradientUnits=\"objectBoundingBox\"><stop offset=\"0\" stop-color=\"#fbfdff\"/><stop offset=\".28\" stop-color=\"#747c89\"/><stop offset=\".48\" stop-color=\"#e4e9f1\"/><stop offset=\".72\" stop-color=\"#69717e\"/><stop offset=\"1\" stop-color=\"#f3f5fa\"/></linearGradient></defs><path d=\"M32 4C35 23 41 29 60 32C41 35 35 41 32 60C29 41 23 35 4 32C23 29 29 23 32 4Z\" fill=\"none\" stroke=\"url(#ds-metal-star-gradient)\" stroke-width=\"4\" stroke-linejoin=\"round\"/></svg></span>",
+      "css": ".ds-metal-star{display:inline-flex;width:56px;height:56px;flex-shrink:0;filter:drop-shadow(0 3px 3px rgb(0 0 0 / 16%))}.ds-metal-star svg{width:100%;height:100%}"
+    },
+    {
+      "name": "Floating Action Menu Fallback",
+      "kind": "custom",
+      "refersTo": "menu",
+      "description": "Exact frosted CSS fallback preview for the account/history popup. The live menu composes unchanged pinned bilalgursen/liquid-glass popup building blocks with Base UI semantics, quick grow motion and first-open engine activation. This snippet contains no WebGL renderer. The retained custom CSP, when enforced in the compatibility regression, permits the two pinned stylesheet hashes and local SVG data images while blocking arbitrary inline styles and scripts. The live distribution currently uses AWS Managed-SecurityHeadersPolicy without that custom CSP.",
+      "html": "<div class=\"ds-menu\" role=\"menu\" aria-label=\"Conversation actions\"><button class=\"ds-menu-item\" role=\"menuitem\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><path d=\"m15 5 4 4M5 19l4-1L20 7a2.8 2.8 0 0 0-4-4L5 14v5Z\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Rename</button></div>",
+      "css": ".ds-menu{min-width:180px;padding:6px;border:1px solid rgb(0 0 0 / 10%);border-radius:12px;background:rgb(255 255 255 / 86%);color:var(--text,#24242b);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:var(--shadow,0 4px 12px rgb(25 25 40 / 8%),0 20px 56px rgb(25 25 40 / 14%))}.ds-menu-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;border-radius:6px;background:transparent;color:inherit;font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;text-align:start;cursor:pointer}.ds-menu-item svg{width:16px;height:16px;color:var(--secondary,#60606a)}.ds-menu-item:hover,.ds-menu-item:focus-visible{background:var(--hover,#e5e5e8);outline:none}.ds-menu-item:active{transform:scale(.97)}@media(prefers-color-scheme:dark){.ds-menu{background:rgb(32 32 37 / 94%);border-color:var(--line,#3b3b44);color:var(--text,#eeeef2);box-shadow:var(--shadow,0 4px 12px rgb(0 0 0 / 24%),0 20px 56px rgb(0 0 0 / 40%))}.ds-menu-item svg{color:var(--secondary,#b9b9c3)}.ds-menu-item:hover,.ds-menu-item:focus-visible{background:var(--hover,#2b2b32)}}@media(forced-colors:active){.ds-menu-item:focus-visible{outline:1px solid Highlight;outline-offset:-2px}}"
     }
   ],
   "narrative": {
-    "northStar": "A quiet workspace",
-    "overview": "Light neutral surfaces, restrained green accents, and focused interactions.",
+    "northStar": "Conversation first",
+    "overview": "Conversation first is expressed through neutral white and grey or graphite surfaces, a softly differentiated history sidebar, and deep blue-to-purple action interiors. Soft layered shadows lift the composer and authentication card, while refractive glass gives floating action menus their material character. Reading has the strongest hierarchy; execution details stay alongside their response.\n\nThe same self-hosted typeface, spacing, controls and clear states serve chat and authentication. The interface follows the system theme. A hollow four-point silver star accompanies the understated mixed-case Agent-Guard wordmark and anchors the empty state. Metal and state changes carry visible, short motion while decorative supporting copy stays out of the reading space.",
     "keyCharacteristics": [
-      "Light",
-      "Restrained",
-      "Readable"
+      "Neutral white/grey and graphite surfaces in both system themes.",
+      "Readable conversation with a stable single-row bottom composer and softly raised authentication card.",
+      "Liquid-glass action menus with a frosted fallback and short growing motion.",
+      "Indigo-to-midnight action gradients, sparse plum loading detail and an animated silver star.",
+      "Real session-only activity with a reopenable completion summary."
     ],
     "rules": [
       {
-        "name": "The Honest State Rule",
-        "body": "Label demonstration replies and report interruptions.",
+        "name": "The System Theme Rule",
+        "body": "Use the complete light or dark palette selected by the system; apply the corresponding semantic role to every surface and state.",
+        "section": "colors"
+      },
+      {
+        "name": "The Reading Measure Rule",
+        "body": "Keep the transcript and composer on the same centered outer measure; the conversation scrolls independently above the composer.",
+        "section": "layout"
+      },
+      {
+        "name": "The Honest Activity Rule",
+        "body": "Show received activity for this session, collapse it when execution ends, and explain unavailable historical activity instead of reconstructing it.",
         "section": "components"
       }
     ],
     "dos": [
-      "Preserve focus visibility and reduced motion."
+      "Do use the mixed-case Agent-Guard wordmark, hollow four-point silver star and self-hosted DM Sans.",
+      "Do preserve the light and dark semantic roles, inset keyboard focus, forced-colors focus, and reduced-motion behavior.",
+      "Do keep raised composer/card shadows and the upstream liquid-glass menu material with its usable themed fallback.",
+      "Do keep the single-row composer at the bottom in both empty and active conversations.",
+      "Do keep activity inline with its response and retain stopped, failed, empty, and unavailable states.",
+      "Do keep account-data disclosure available on demand and retain functional authentication instructions."
     ],
     "donts": [
-      "Do not render messages as raw HTML."
+      "Don't reintroduce sage, the three-stroke mark, ASCII branding, smoke, orbital imagery, or red brand decoration.",
+      "Don't fabricate activity for restored conversations or let execution details dominate the conversation.",
+      "Don't turn the sparse plum loading accent into a large pink surface or load remote fonts.",
+      "Don't restore decorative login/empty-state subtitles, login footers, or composer keyboard hints."
     ]
   }
 }

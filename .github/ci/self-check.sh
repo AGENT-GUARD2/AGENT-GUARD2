@@ -136,15 +136,6 @@ git commit -qm streaming
 bash "$helpers/checks.sh" changes HEAD^ HEAD |
   jq -e '.backend and .infra and (.frontend or .frontend_scan | not)' >/dev/null
 
-# Ciphertext is checked against the trusted plan-job checksum before decryption.
-export TF_PLAN_PASSPHRASE=ci-fixture-only
-printf 'fixture bundle' > "$scratch/plain"
-deploy encrypt "$scratch/plain" "$scratch/encrypted"
-deploy decrypt "$scratch/encrypted" "$scratch/restored"
-cmp "$scratch/plain" "$scratch/restored"
-TF_PLAN_PASSPHRASE=wrong reject decrypt "$scratch/encrypted" "$scratch/rejected"
-TF_PLAN_PASSPHRASE='' reject encrypt "$scratch/plain" "$scratch/rejected"
-
 infra_needs=$(jq '.route.outputs.changes |= (fromjson | .infra = true | tojson) | .infra.result = "success" | .infra_scan.result = "success"' <<< "$needs")
 bash "$helpers/checks.sh" gate <<< "$infra_needs"
 for result in failure cancelled skipped; do

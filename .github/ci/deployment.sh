@@ -18,13 +18,5 @@ case "${1:-}" in
         .type == "required_reviewers" and (.reviewers | length > 0))
         and .can_admins_bypass == false' <<< "$response" >/dev/null
     ;;
-  encrypt|decrypt)
-    : "${TF_PLAN_PASSPHRASE:?Set the same plan encryption secret on plan and apply environments.}"
-    flag=-e
-    if [[ "$1" == decrypt ]]; then flag=-d; fi
-    ci_run "Plan bundle $1" 'Use the approved workflow and matching environment encryption secret; never print the secret or plaintext bundle.' \
-      openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt "$flag" \
-      -pass env:TF_PLAN_PASSPHRASE -in "$2" -out "$3"
-    ;;
   *) exit 2 ;;
 esac

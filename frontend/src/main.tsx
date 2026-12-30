@@ -15,13 +15,15 @@ fetch("/runtime-config.json", { cache: "no-store" })
   })
   .catch(() =>
     root.render(
-      <main className="loading">
+      <main className="configuration-error">
         <h1>Workspace unavailable</h1>
         <p>
           Configuration could not be loaded. Please reload or contact your
           administrator.
         </p>
-        <button onClick={() => location.reload()}>Reload</button>
+        <button className="primary" onClick={() => location.reload()}>
+          Reload
+        </button>
       </main>,
     ),
   );

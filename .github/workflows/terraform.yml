@@ -5,9 +5,6 @@ on:
       target:
         type: string
         required: true
-    secrets:
-      PLAN_BUNDLE_PASSPHRASE:
-        required: true
 
 defaults:
   run:
@@ -28,7 +25,11 @@ jobs:
       startsWith(github.ref, 'refs/heads/') &&
       inputs.target == 'playground'
     outputs:
-      artifact: ${{ steps.plan.outputs.artifact }}
+      artifact: deployment-build-${{ inputs.target }}-${{ github.run_attempt }}
+      build_digest: ${{ steps.plan.outputs.build_digest }}
+      plan_key: ${{ steps.plan.outputs.plan_key }}
+      plan_version: ${{ steps.plan.outputs.plan_version }}
+      created: ${{ steps.plan.outputs.created }}
       checksum: ${{ steps.plan.outputs.checksum }}
       backend: ${{ steps.plan.outputs.backend }}
     runs-on: ubuntu-24.04-arm
@@ -41,10 +42,6 @@ jobs:
       TF_IN_AUTOMATION: 'true'
       ALWAYS_BUILD: ${{ vars.ALWAYS_BUILD }}
     steps:
-      - name: Check plan encryption secret
-        env:
-          TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}
-        run: ': "${TF_PLAN_PASSPHRASE:?Set the repository PLAN_BUNDLE_PASSPHRASE secret.}"'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -181,61 +178,77 @@ jobs:
         working-directory: source/infra
         env:
           SHA: ${{ github.sha }}
-          TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           # An empty value keeps the monitoring workspace off.
           TF_VAR_grafana_admin_user_id: ${{ vars.GRAFANA_ADMIN_USER_ID }}
         run: |
           source "$GITHUB_WORKSPACE/.github/ci/report.sh"
+          umask 077
           plan_dir=$(mktemp -d)
-          trap 'status=$?; if (( status != 0 )) && [[ -s "$plan_dir/diagnostics" ]]; then openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -e -pass env:TF_PLAN_PASSPHRASE -in "$plan_dir/diagnostics" -out "$RUNNER_TEMP/plan-diagnostics.enc" >/dev/null 2>&1 || rm -f "$RUNNER_TEMP/plan-diagnostics.enc"; fi; rm -rf "$plan_dir" || printf "::warning::Could not remove temporary plan directory.\n" >&2; exit "$status"' EXIT
-          mkdir "$RUNNER_TEMP/plan-artifact"
+          prefix="plans/$TARGET/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$SHA"
+          cleanup() {
+            status=$?
+            if (( status != 0 )) && [[ -s "$plan_dir/diagnostics" ]]; then
+              aws s3api put-object --bucket "$BUCKET" --key "$prefix/plan-diagnostics.txt" \
+                --body "$plan_dir/diagnostics" --server-side-encryption AES256 >/dev/null 2>&1 || \
+                printf '::warning::Could not save private plan diagnostics.\n' >&2
+            fi
+            rm -rf "$plan_dir" || printf '::warning::Could not remove temporary plan directory.\n' >&2
+            exit "$status"
+          }
+          trap cleanup EXIT
           private_terraform() { terraform "$@" >"$plan_dir/diagnostics" 2>&1; }
-          ci_run 'Initialize Terraform plan' 'Check backend and read-only role configuration, then generate a fresh plan in the workflow.' \
+          ci_run 'Initialize Terraform plan' 'Check backend and planning role configuration, then generate a fresh runner plan.' \
             private_terraform init -input=false -lockfile=readonly \
             -backend-config="bucket=$BUCKET" -backend-config="key=$TARGET/terraform.tfstate" \
             -backend-config="region=$AWS_REGION"
-          ci_run 'Create Terraform plan' 'Inspect the encrypted diagnostics artifact, then generate a fresh plan in the workflow.' \
+          ci_run 'Create Terraform plan' 'Inspect private S3 diagnostics, then generate a fresh runner plan.' \
             private_terraform plan -input=false -lock=false -var-file="environments/$TARGET.tfvars" -out="$plan_dir/plan"
           summarize_plan() {
             terraform show -json "$plan_dir/plan" >"$plan_dir/plan.json" 2>"$plan_dir/diagnostics"
             tf-summarize -md <"$plan_dir/plan.json" >"$plan_dir/table" 2>>"$plan_dir/diagnostics"
           }
-          ci_run 'Summarize Terraform plan' 'Inspect the encrypted diagnostics artifact if this step fails.' summarize_plan
+          ci_run 'Summarize Terraform plan' 'Inspect private S3 diagnostics if this step fails.' summarize_plan
           private_review() { terraform show -no-color "$plan_dir/plan" >"$plan_dir/review" 2>"$plan_dir/diagnostics"; }
-          ci_run 'Prepare private plan review' 'Inspect the encrypted diagnostics artifact if this step fails.' private_review
-          bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/review" "$RUNNER_TEMP/plan-artifact/review.enc"
-          review_checksum=$(sha256sum "$RUNNER_TEMP/plan-artifact/review.enc" | cut -d ' ' -f 1)
+          ci_run 'Prepare private plan review' 'Inspect private S3 diagnostics if this step fails.' private_review
+          save_plan() {
+            aws s3api put-object --bucket "$BUCKET" --key "$prefix/plan.tfplan" \
+              --body "$plan_dir/plan" --server-side-encryption AES256 --query VersionId --output text >"$plan_dir/plan-version" 2>"$plan_dir/diagnostics"
+            aws s3api put-object --bucket "$BUCKET" --key "$prefix/review.txt" \
+              --body "$plan_dir/review" --server-side-encryption AES256 --query VersionId --output text >"$plan_dir/review-version" 2>"$plan_dir/diagnostics"
+            test "$(cat "$plan_dir/plan-version")" != None
+            test "$(cat "$plan_dir/review-version")" != None
+          }
+          ci_run 'Save private Terraform plan' 'Require versioning and scoped plan-prefix writes on the private state bucket.' save_plan
+          checksum=$(sha256sum "$plan_dir/plan" | cut -d ' ' -f 1)
+          review_checksum=$(sha256sum "$plan_dir/review" | cut -d ' ' -f 1)
+          build_digest=$(cd .. && find artifacts -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+          backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           publish_plan() {
             printf '### Terraform plan\n\nEnvironment **%s** · Commit **%s**\n\n' "$TARGET" "$SHA"
             cat "$plan_dir/table"
-            printf '\nThe complete plan is encrypted in the deployment artifact as review.enc (SHA-256 %s); see docs/CI.md to review it privately. Review the complete plan, then choose **Review deployments** to approve apply and automatic live E2E acceptance. Four isolated shards use eight dedicated synthetic accounts, send at most 22 chat requests in total, browse allowlisted public sites, run sandboxed code, test cross-user denial, and delete their conversations and reset learned memory only on those accounts. Apply approval expires with the artifact after one day.\n' "$review_checksum"
+            printf '\nPrivate review key: %s/review.txt · Version: %s · SHA-256: %s\n' "$prefix" "$(cat "$plan_dir/review-version")" "$review_checksum"
+            printf '\nSaved plan SHA-256: %s · Build SHA-256: %s\n' "$checksum" "$build_digest"
+            printf '\nUse the private state bucket and the exact review version above; see docs/CI.md. Review the complete plan before choosing **Review deployments**. Apply uses this saved plan and its exact build files, expires after one day, and includes four isolated live acceptance shards: eight synthetic accounts, at most 22 chat requests, allowlisted browsing, sandboxed code, cross-user denial checks, and cleanup restricted to those accounts.\n'
           }
           publish_plan
           ci_summary "$(publish_plan)"
-          ci_run 'Create deployment bundle' 'Generate a fresh workflow plan; bundle must contain that plan and its exact artifacts.' \
-            python ../scripts/artifacts.py pack .. "$plan_dir/plan" "$plan_dir/bundle.tar"
-          bash "$GITHUB_WORKSPACE/.github/ci/deployment.sh" encrypt "$plan_dir/bundle.tar" "$RUNNER_TEMP/plan-artifact/bundle.enc"
-          backend=$(printf '%s\n' "$BUCKET" "$AWS_REGION" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           {
-            echo "artifact=terraform-$TARGET-$GITHUB_RUN_ATTEMPT"
+            echo "plan_key=$prefix/plan.tfplan"
+            echo "plan_version=$(cat "$plan_dir/plan-version")"
+            echo "created=$(date +%s)"
             echo "backend=$backend"
-            echo "checksum=$(sha256sum "$RUNNER_TEMP/plan-artifact/bundle.enc" | cut -d ' ' -f 1)"
+            echo "checksum=$checksum"
+            echo "build_digest=$build_digest"
           } >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: terraform-${{ inputs.target }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/plan-artifact/
-          retention-days: 1
-          if-no-files-found: error
-      - name: Upload encrypted plan diagnostics
-        if: ${{ failure() }}
+      - name: Upload deployment build
+        id: build_artifact
         uses: actions/upload-artifact@v4
         with:
-          name: terraform-plan-diagnostics-${{ inputs.target }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/plan-diagnostics.enc
+          name: deployment-build-${{ inputs.target }}-${{ github.run_attempt }}
+          path: source/artifacts/
           retention-days: 1
-          if-no-files-found: ignore
+          if-no-files-found: error
 
   apply:
     name: Apply approved playground plan
@@ -253,53 +266,35 @@ jobs:
       TARGET: ${{ inputs.target }}
       TF_IN_AUTOMATION: 'true'
     steps:
-      - name: Check plan encryption secret
-        env:
-          TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}
-        run: ': "${TF_PLAN_PASSPHRASE:?Set the repository PLAN_BUNDLE_PASSPHRASE secret.}"'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          persist-credentials: false
+      - name: Restore approved deployment
+        uses: actions/download-artifact@v4
         with:
           name: ${{ needs.plan.outputs.artifact }}
-          path: ${{ runner.temp }}/plan-artifact
-      - name: Verify approved bundle and backend
+          path: source/artifacts
+      - name: Verify approved build and backend
         env:
-          CHECKSUM: ${{ needs.plan.outputs.checksum }}
+          BUILD_DIGEST: ${{ needs.plan.outputs.build_digest }}
           EXPECTED_BACKEND: ${{ needs.plan.outputs.backend }}
+          CREATED: ${{ needs.plan.outputs.created }}
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
           REGION: ${{ vars.AWS_REGION }}
         run: |
           source .github/ci/report.sh
           backend=$(printf '%s\n' "${BUCKET:?}" "${REGION:?}" "$TARGET" | sha256sum | cut -d ' ' -f 1)
           ci_run 'Verify approved backend identity' 'Confirm plan and apply use the same environment backend.' test "$backend" = "$EXPECTED_BACKEND"
-          bundle_digest=$(ci_run 'Read encrypted bundle checksum' 'Check the approved bundle was downloaded successfully.' sha256sum "$RUNNER_TEMP/plan-artifact/bundle.enc")
-          ci_run 'Verify encrypted bundle checksum' 'Download the approved artifact again; never bypass its checksum.' test "$CHECKSUM" = "${bundle_digest%% *}"
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          path: source
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14.10'
-      - name: Check runner Python
-        run: |
-          test "$(python3 --version)" = 'Python 3.14.10'
-      - name: Restore approved deployment
-        env:
-          TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}
-          ROLE: ${{ vars.AWS_ROLE_ARN }}
-          REGION: ${{ vars.AWS_REGION }}
-          BUCKET: ${{ vars.TF_STATE_BUCKET }}
-        run: |
-          source .github/ci/report.sh
-          : "${ROLE:?}" "${REGION:?}" "${BUCKET:?}"
-          bundle=$(mktemp)
-          trap 'status=$?; rm -f "$bundle" || printf "::warning::Could not remove temporary decrypted bundle.\n" >&2; exit "$status"' EXIT
-          bash .github/ci/deployment.sh decrypt "$RUNNER_TEMP/plan-artifact/bundle.enc" "$bundle"
-          ci_run 'Restore approved artifacts and plan' 'Use the approved workflow bundle; do not rebuild during apply.' python3 source/scripts/artifacts.py restore source "$RUNNER_TEMP/approved.tfplan" "$bundle"
+          age=$(( $(date +%s) - CREATED ))
+          fresh_plan() { (( age >= 0 && age < 86400 )); }
+          ci_run 'Require fresh plan' 'Plans expire after one day; generate and review a fresh plan.' fresh_plan
+          actual=$(cd source && find artifacts -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+          ci_run 'Verify approved build files' 'Restore the exact build artifact; never rebuild during apply.' test "$BUILD_DIGEST" = "$actual"
       - name: Prepare Terraform provider cache
         run: |
           mkdir -p "$GITHUB_WORKSPACE/.ci-cache/terraform-plugins"
@@ -319,16 +314,45 @@ jobs:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
+      - name: Restore approved saved plan
+        env:
+          BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          PLAN_KEY: ${{ needs.plan.outputs.plan_key }}
+          PLAN_VERSION: ${{ needs.plan.outputs.plan_version }}
+          CHECKSUM: ${{ needs.plan.outputs.checksum }}
+        run: |
+          source .github/ci/report.sh
+          umask 077
+          trap 'status=$?; if (( status != 0 )); then rm -f "$RUNNER_TEMP/approved.tfplan"; fi; exit "$status"' EXIT
+          download_plan() {
+            aws s3api get-object --bucket "$BUCKET" --key "$PLAN_KEY" --version-id "$PLAN_VERSION" \
+              "$RUNNER_TEMP/approved.tfplan" >/dev/null 2>&1
+          }
+          ci_run 'Download approved saved plan' 'Use the exact private object version from the plan job.' download_plan
+          plan_digest=$(ci_run 'Read saved plan checksum' 'Check the private saved plan was downloaded successfully.' sha256sum "$RUNNER_TEMP/approved.tfplan")
+          ci_run 'Verify saved plan checksum' 'Restore the reviewed plan version; never bypass its checksum.' test "$CHECKSUM" = "${plan_digest%% *}"
       - name: Apply approved Terraform plan
         id: apply
         working-directory: source/infra
         env:
           BUCKET: ${{ vars.TF_STATE_BUCKET }}
-          TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}
+          SHA: ${{ github.sha }}
         run: |
           source "$GITHUB_WORKSPACE/.github/ci/report.sh"
+          umask 077
           apply_dir=$(mktemp -d)
-          trap 'status=$?; if (( status != 0 )) && [[ -s "$apply_dir/diagnostics" ]]; then openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -e -pass env:TF_PLAN_PASSPHRASE -in "$apply_dir/diagnostics" -out "$RUNNER_TEMP/apply-diagnostics.enc" >/dev/null 2>&1 || rm -f "$RUNNER_TEMP/apply-diagnostics.enc"; fi; rm -rf "$apply_dir"; rm -f "$RUNNER_TEMP/approved.tfplan" || printf "::warning::Could not remove approved plan.\n" >&2; exit "$status"' EXIT
+          cleanup() {
+            status=$?
+            if (( status != 0 )) && [[ -s "$apply_dir/diagnostics" ]]; then
+              aws s3api put-object --bucket "$BUCKET" --key "plans/$TARGET/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$SHA/apply-diagnostics.txt" \
+                --body "$apply_dir/diagnostics" --server-side-encryption AES256 >/dev/null 2>&1 || \
+                printf '::warning::Could not save private apply diagnostics.\n' >&2
+            fi
+            rm -rf "$apply_dir"
+            rm -f "$RUNNER_TEMP/approved.tfplan" || printf '::warning::Could not remove approved plan.\n' >&2
+            exit "$status"
+          }
+          trap cleanup EXIT
           private_terraform() { terraform "$@" >"$apply_dir/diagnostics" 2>&1; }
           ci_run 'Initialize Terraform apply' 'Check backend and deployment role configuration in the approved workflow.' \
             private_terraform init -input=false -lockfile=readonly \
@@ -340,14 +364,6 @@ jobs:
           echo "website_url=$website_url" >> "$GITHUB_OUTPUT"
           state_etag=$(aws s3api head-object --bucket "$BUCKET" --key "$TARGET/terraform.tfstate" --query ETag --output text)
           echo "state_etag=$state_etag" >> "$GITHUB_OUTPUT"
-      - name: Upload encrypted apply diagnostics
-        if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: terraform-apply-diagnostics-${{ inputs.target }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/apply-diagnostics.enc
-          retention-days: 1
-          if-no-files-found: ignore
 
   acceptance:
     name: Live E2E acceptance

@@ -4,7 +4,14 @@ import hooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 export default ts.config(
   {
-    ignores: ["dist", "playwright-report", "test-results", "live-test-results"],
+    ignores: [
+      "dist",
+      "playwright-report",
+      "test-results",
+      "live-test-results",
+      // Keep third-party source byte-identical to the pinned upstream revision.
+      "src/components/liquid-glass",
+    ],
   },
   js.configs.recommended,
   ...ts.configs.recommended,
