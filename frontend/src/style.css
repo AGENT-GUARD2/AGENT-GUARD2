@@ -382,6 +382,16 @@ button[data-glass-host]:focus-visible {
 }
 .conversation-menu[data-glass-popup] {
   box-shadow: none;
+  transition: opacity 0.16s ease;
+}
+.conversation-menu[data-glass-popup][data-starting-style],
+.conversation-menu[data-glass-popup][data-ending-style] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-menu[data-glass-popup] {
+    transition: none;
+  }
 }
 .conversation-menu[data-glass-popup][data-glass-off] {
   box-shadow: var(--shadow);
@@ -403,7 +413,18 @@ button[data-glass-host]:focus-visible {
   outline: none;
 }
 .conversation-menu-item[data-highlighted] {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  font-weight: 600;
+}
+.conversation-menu-item[data-highlighted] svg {
+  color: var(--accent);
+}
+@media (forced-colors: active) {
+  .conversation-menu-item[data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .conversation-menu-item svg {
   width: 16px;

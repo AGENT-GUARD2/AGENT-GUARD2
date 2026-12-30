@@ -21,7 +21,11 @@ export function FloatingMenu({
   label,
   side = "bottom",
 }: Props) {
-  const popup = useGlassPopup({ opening: "grow", tempo: "quick" });
+  const popup = useGlassPopup({
+    opening: "grow",
+    tempo: "quick",
+    instant: true,
+  });
   const [activated, setActivated] = useState(false);
   return (
     <Menu.Root
