@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-30T21:29:07.458643Z",
+  "generatedAt": "2026-12-30T21:50:33.608499Z",
   "title": "Design System: Agent-Guard",
   "extensions": {
     "colorMeta": {
@@ -670,7 +670,7 @@
       "name": "Floating Action Menu Fallback",
       "kind": "custom",
       "refersTo": "menu",
-      "description": "Exact frosted CSS fallback preview for the account/history popup. The live menu composes unchanged pinned bilalgursen/liquid-glass popup building blocks with Base UI semantics, quick grow motion and first-open engine activation. This snippet contains no WebGL renderer. The production CSP permits only the two pinned stylesheet hashes and local SVG data images; arbitrary inline styles and scripts remain blocked.",
+      "description": "Exact frosted CSS fallback preview for the account/history popup. The live menu composes unchanged pinned bilalgursen/liquid-glass popup building blocks with Base UI semantics, quick grow motion and first-open engine activation. This snippet contains no WebGL renderer. The retained custom CSP, when enforced in the compatibility regression, permits the two pinned stylesheet hashes and local SVG data images while blocking arbitrary inline styles and scripts. The live distribution currently uses AWS Managed-SecurityHeadersPolicy without that custom CSP.",
       "html": "<div class=\"ds-menu\" role=\"menu\" aria-label=\"Conversation actions\"><button class=\"ds-menu-item\" role=\"menuitem\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><path d=\"m15 5 4 4M5 19l4-1L20 7a2.8 2.8 0 0 0-4-4L5 14v5Z\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>Rename</button></div>",
       "css": ".ds-menu{min-width:180px;padding:6px;border:1px solid rgb(0 0 0 / 10%);border-radius:12px;background:rgb(255 255 255 / 86%);color:var(--text,#24242b);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:var(--shadow,0 4px 12px rgb(25 25 40 / 8%),0 20px 56px rgb(25 25 40 / 14%))}.ds-menu-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;border-radius:6px;background:transparent;color:inherit;font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;text-align:start;cursor:pointer}.ds-menu-item svg{width:16px;height:16px;color:var(--secondary,#60606a)}.ds-menu-item:hover,.ds-menu-item:focus-visible{background:var(--hover,#e5e5e8);outline:none}.ds-menu-item:active{transform:scale(.97)}@media(prefers-color-scheme:dark){.ds-menu{background:rgb(32 32 37 / 94%);border-color:var(--line,#3b3b44);color:var(--text,#eeeef2);box-shadow:var(--shadow,0 4px 12px rgb(0 0 0 / 24%),0 20px 56px rgb(0 0 0 / 40%))}.ds-menu-item svg{color:var(--secondary,#b9b9c3)}.ds-menu-item:hover,.ds-menu-item:focus-visible{background:var(--hover,#2b2b32)}}@media(forced-colors:active){.ds-menu-item:focus-visible{outline:1px solid Highlight;outline-offset:-2px}}"
     }

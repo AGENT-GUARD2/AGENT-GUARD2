@@ -2,15 +2,17 @@ import { expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { test, login, send } from "./fixtures";
 
-test("the metallic star works under the deployed Content Security Policy", async ({
+test("metal and glass work under the retained custom Content Security Policy", async ({
   page,
   api,
 }) => {
   expect(api.messages).toEqual([]);
+  // The live distribution uses managed headers; also verify compatibility with the retained custom CSP.
   const policy = readFileSync("../infra/frontend.tf", "utf8")
     .match(/content_security_policy = "([^"]+)"/)?.[1]
     .replace("${var.region}", "eu-west-3");
-  if (!policy) throw new Error("Deployed Content Security Policy missing");
+  if (!policy)
+    throw new Error("Retained custom Content Security Policy missing");
   await page.addInitScript(() => {
     const state = window as Window & { policyViolations?: string[] };
     state.policyViolations = [];
