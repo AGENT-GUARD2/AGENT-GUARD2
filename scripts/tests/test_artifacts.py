@@ -1,11 +1,11 @@
 """Artifacts tests.
 
 Purpose:
-    Verify deployment artifact construction, integrity, and safe restoration.
+    Verify deployment build construction and package integrity.
 
 Responsibilities:
-    - Verify deterministic packaging and exact deployment bundle restoration.
-    - Reject tampering, unsafe archive members, and dependency collisions.
+    - Verify deterministic packaging and inspected container images.
+    - Reject incompatible images and dependency collisions.
 """
 
 import hashlib
@@ -23,48 +23,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build
-from artifacts import pack, restore
 from build import zip_tree
-
-
-# Verify deployment bundles round-trip and reject altered contents.
-def test_plan_roundtrip_and_tampering(tmp_path):
-    source = tmp_path / "source"
-    (source / "artifacts/frontend").mkdir(parents=True)
-    (source / "artifacts/frontend/index.html").write_text("approved")
-    plan = tmp_path / "plan"
-    plan.write_bytes(b"saved plan")
-    bundle = tmp_path / "bundle.tar"
-    pack(source, plan, bundle)
-    output = tmp_path / "output"
-    restored_plan = tmp_path / "restored-plan"
-    restore(bundle, output, restored_plan)
-    assert restored_plan.read_bytes() == b"saved plan"
-    assert (output / "artifacts/frontend/index.html").read_text() == "approved"
-    bad = tmp_path / "bad.tar"
-    with tarfile.open(bad, "w") as archive:
-        for name, content in {
-            "plan": b"tampered",
-            "hashes.json": json.dumps({"plan": "wrong"}).encode(),
-        }.items():
-            member = tarfile.TarInfo(name)
-            member.size = len(content)
-            archive.addfile(member, io.BytesIO(content))
-    with pytest.raises(ValueError, match="checksum"):
-        restore(bad, tmp_path / "rejected", restored_plan)
-    assert not (tmp_path / "rejected").exists()
-
-
-# Verify artifact restoration rejects unsafe archive members.
-@pytest.mark.parametrize(
-    "name", ["../outside", "/outside", "artifacts/../../outside", "unknown"]
-)
-def test_rejects_unsafe_members(tmp_path, name):
-    bundle = tmp_path / "bundle.tar"
-    with tarfile.open(bundle, "w") as archive:
-        archive.addfile(tarfile.TarInfo(name), io.BytesIO(b""))
-    with pytest.raises(ValueError, match="Unsafe"):
-        restore(bundle, tmp_path / "root", tmp_path / "plan")
 
 
 # Verify zip is deterministic and excludes caches.
@@ -233,7 +192,7 @@ def test_canary_sources_key_the_build_cache():
     assert "infra/canary" in build.BUILD_INPUTS
 
 
-# Verify packaging normalizes image/archive timestamps and preserves the inspected ARM image in its plan bundle.
+# Verify packaging normalizes timestamps and records the inspected ARM image digest.
 def test_container_package_round_trip(tmp_path, monkeypatch):
     from services import Service
 
@@ -284,20 +243,6 @@ def test_container_package_round_trip(tmp_path, monkeypatch):
             b"exact reviewed container archive"
         ).hexdigest(),
     }
-    plan = tmp_path / "plan"
-    plan.write_bytes(b"approved plan")
-    bundle = tmp_path / "bundle"
-    pack(output.parent, plan, bundle)
-    restore(bundle, tmp_path / "restored", tmp_path / "restored-plan")
-    assert (
-        tmp_path / "restored/artifacts/agentcore/chat/image.tar"
-    ).read_bytes() == b"exact reviewed container archive"
-    assert (
-        json.loads(
-            (tmp_path / "restored/artifacts/agentcore/chat/image.json").read_text()
-        )
-        == manifest
-    )
 
 
 # Verify an incompatible platform or mutable image reference is rejected before archival.

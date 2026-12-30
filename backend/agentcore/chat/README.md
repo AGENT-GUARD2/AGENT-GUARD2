@@ -62,7 +62,8 @@ The ordinary `bash .github/ci/build.sh` packages the container under
 `artifacts/agentcore/chat/`. `image.tar` is saved by its inspected immutable image
 ID, and `image.json` records that ID, the platform, and the archive SHA-256.
 Packaging refuses incompatible platforms and mutable image references. The
-existing encrypted plan bundle includes both files and verifies them on restore.
+standard deployment build artifact includes both files; apply verifies the full
+build digest before publication.
 Apply must use that saved image; it must not rebuild it.
 
 The Dockerfile pins Wolfi and uv images by digest and the patched Python 3.14.11

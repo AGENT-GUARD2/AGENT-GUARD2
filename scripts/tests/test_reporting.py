@@ -210,6 +210,9 @@ def test_apply_failure_preserves_status_and_removes_plaintext(
         f"#!/usr/bin/env bash\nif [[ $1 == {stage} ]]; then echo original-terraform-error >&2; exit {code}; fi\n"
     )
     tool.chmod(0o755)
+    aws = tmp_path / "aws"
+    aws.write_text("#!/usr/bin/env bash\nexit 0\n")
+    aws.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     for key, value in {
         "GITHUB_WORKSPACE": str(tmp_path),
@@ -217,6 +220,9 @@ def test_apply_failure_preserves_status_and_removes_plaintext(
         "BUCKET": "fixture",
         "TARGET": "dev",
         "AWS_REGION": "fixture",
+        "GITHUB_RUN_ID": "123",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "SHA": "fixture",
     }.items():
         monkeypatch.setenv(key, value)
     result = subprocess.run(
@@ -239,21 +245,21 @@ def test_apply_failure_preserves_status_and_removes_plaintext(
 
 # Verify plan failure cleans plaintext and retains published summary.
 @pytest.mark.parametrize(
-    "stage,code", [("init", 7), ("plan", 42), ("show", 7), ("summary", 7), ("pack", 42)]
+    "stage,code",
+    [("init", 7), ("plan", 42), ("show", 7), ("summary", 7), ("upload", 42)],
 )
 def test_plan_failure_cleans_plaintext_and_retains_published_summary(
     tmp_path, monkeypatch, stage, code
 ):
     (tmp_path / ".github/ci").mkdir(parents=True)
     shutil.copy2(ROOT / ".github/ci/report.sh", tmp_path / ".github/ci/report.sh")
-    (tmp_path / ".github/ci/deployment.sh").write_text('cp "$2" "$3"\n')
     (tmp_path / "run").mkdir()
     (tmp_path / "infra").mkdir()
     (tmp_path / "infra/main.tf").write_text('resource "aws_fixture" "test" {}\n')
     for name, script in {
         "terraform": f'if [[ $1 == {stage} ]]; then echo original-plan-error >&2; exit {code}; fi\nif [[ $1 == plan ]]; then touch "${{@: -1}}"; fi\nif [[ $1 == show && $2 == -json ]]; then echo \'{{"format_version":"1.2","resource_changes":[{{"type":"aws_fixture","change":{{"actions":["create"]}}}}]}}\'; elif [[ $1 == show ]]; then echo raw-plan-fixture; fi',
         "tf-summarize": f'cat >/dev/null; if [[ {stage} == summary ]]; then echo private-summary-error >&2; exit {code}; fi; echo "| add (1) | aws_fixture.test |"',
-        "python": f"echo bundle-error >&2; exit {code}",
+        "aws": f"if [[ {stage} == upload && $* != *diagnostics* ]]; then echo private-upload-error >&2; exit {code}; fi; echo fixture-version",
     }.items():
         tool = tmp_path / name
         tool.write_text("#!/usr/bin/env bash\n" + script + "\n")
@@ -275,7 +281,9 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
         "TARGET": "dev",
         "AWS_REGION": "fixture",
         "SHA": "fixture",
-        "TF_PLAN_PASSPHRASE": "fixture-passphrase",
+        "GITHUB_RUN_ID": "123",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_OUTPUT": str(tmp_path / "output"),
         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
     }.items():
         monkeypatch.setenv(key, value)
@@ -294,7 +302,7 @@ def test_plan_failure_cleans_plaintext_and_retains_published_summary(
     assert "private-summary-error" not in result.stdout + result.stderr
     report_file = tmp_path / "summary.md"
     report = report_file.read_text() if report_file.exists() else ""
-    assert ("aws_fixture" in report) == (stage == "pack")
+    assert "aws_fixture" not in report
     assert "Operation | Status" not in report
     assert "Exit code" not in report
 
@@ -432,23 +440,23 @@ if [[ $operation == {stage} ]]; then echo original-scan-error >&2; exit {code}; 
     ]
 
 
-# Verify bundle checksum read failure keeps native status.
-def test_bundle_checksum_read_failure_keeps_native_status(tmp_path, monkeypatch):
+# Verify failed checksum reads stop before saved-plan approval can be accepted.
+def test_plan_checksum_read_failure_keeps_native_status(tmp_path, monkeypatch):
     (tmp_path / ".github/ci").mkdir(parents=True)
     shutil.copy2(ROOT / ".github/ci/report.sh", tmp_path / ".github/ci/report.sh")
-    tool = tmp_path / "sha256sum"
-    tool.write_text("""#!/usr/bin/env bash
-if (( $# == 0 )); then cat >/dev/null; echo fixture-backend; else echo original-checksum-error >&2; exit 42; fi
-""")
-    tool.chmod(0o755)
+    for name, script in {
+        "aws": "exit 0",
+        "sha256sum": "echo original-checksum-error >&2; exit 42",
+    }.items():
+        tool = tmp_path / name
+        tool.write_text("#!/usr/bin/env bash\n" + script + "\n")
+        tool.chmod(0o755)
     for key, value in {
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "GITHUB_WORKSPACE": str(tmp_path),
         "RUNNER_TEMP": str(tmp_path),
         "BUCKET": "fixture",
-        "REGION": "fixture",
-        "TARGET": "dev",
-        "EXPECTED_BACKEND": "fixture-backend",
+        "PLAN_KEY": "plans/playground/123/1/fixture/plan.tfplan",
+        "PLAN_VERSION": "fixture-version",
         "CHECKSUM": "fixture-checksum",
     }.items():
         monkeypatch.setenv(key, value)
@@ -458,7 +466,7 @@ if (( $# == 0 )); then cat >/dev/null; echo fixture-backend; else echo original-
             "-euo",
             "pipefail",
             "-c",
-            terraform_step("Verify approved bundle and backend"),
+            terraform_step("Restore approved saved plan"),
         ],
         check=False,
         capture_output=True,
@@ -467,8 +475,8 @@ if (( $# == 0 )); then cat >/dev/null; echo fixture-backend; else echo original-
     )
     assert result.returncode == 42
     assert "original-checksum-error" in result.stderr
-    assert "Read encrypted bundle checksum failed (exit 42)" in result.stderr
-    assert "::group::Verify encrypted bundle checksum" not in result.stderr
+    assert "Read saved plan checksum failed (exit 42)" in result.stderr
+    assert "::group::Verify saved plan checksum" not in result.stderr
 
 
 # Verify test result summary preserves command status.
@@ -555,3 +563,100 @@ def test_backend_pytest_summary_is_written_after_failure(tmp_path, monkeypatch):
         services.validate(service)
     assert caught.value.returncode == 42
     assert (tmp_path / "summary.md").read_text() == "### api tests\n\n1 failed\n\n"
+
+
+# Verify saved build validation rejects modified files, future timestamps and expired approvals.
+@pytest.mark.parametrize("case", ["valid", "modified", "expired", "future", "backend"])
+def test_saved_build_validation_binds_identity_and_age(tmp_path, monkeypatch, case):
+    import hashlib
+    import time
+
+    (tmp_path / ".github/ci").mkdir(parents=True)
+    shutil.copy2(ROOT / ".github/ci/report.sh", tmp_path / ".github/ci/report.sh")
+    artifacts = tmp_path / "source/artifacts"
+    artifacts.mkdir(parents=True)
+    (artifacts / "api.zip").write_bytes(b"approved")
+    digest = subprocess.run(
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            "find artifacts -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum",
+        ],
+        cwd=artifacts.parent,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()[0]
+    if case == "modified":
+        (artifacts / "api.zip").write_bytes(b"changed")
+    now = int(time.time())
+    for key, value in {
+        "BUCKET": "fixture",
+        "REGION": "fixture",
+        "TARGET": "playground",
+        "EXPECTED_BACKEND": hashlib.sha256(
+            b"fixture\nfixture\nplayground\n"
+        ).hexdigest(),
+        "BUILD_DIGEST": digest,
+        "CREATED": str(now + {"expired": -86401, "future": 3600}.get(case, 0)),
+    }.items():
+        monkeypatch.setenv(
+            key, "wrong" if case == "backend" and key == "EXPECTED_BACKEND" else value
+        )
+    result = subprocess.run(
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            terraform_step("Verify approved build and backend"),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert (result.returncode == 0) == (case == "valid")
+
+
+# Verify the exact saved-plan version is requested and modified plan bytes are refused.
+@pytest.mark.parametrize("matches", [True, False])
+def test_saved_plan_is_versioned_and_verified(tmp_path, monkeypatch, matches):
+    import hashlib
+
+    (tmp_path / ".github/ci").mkdir(parents=True)
+    shutil.copy2(ROOT / ".github/ci/report.sh", tmp_path / ".github/ci/report.sh")
+    tool = tmp_path / "aws"
+    tool.write_text("""#!/usr/bin/env bash
+[[ $* == *'--version-id reviewed-version'* ]] || exit 44
+printf 'saved plan' > "${@: -1}"
+""")
+    tool.chmod(0o755)
+    for key, value in {
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(tmp_path),
+        "BUCKET": "fixture",
+        "PLAN_KEY": "plans/playground/123/1/sha/plan.tfplan",
+        "PLAN_VERSION": "reviewed-version",
+        "CHECKSUM": hashlib.sha256(
+            b"saved plan" if matches else b"other plan"
+        ).hexdigest(),
+    }.items():
+        monkeypatch.setenv(key, value)
+    result = subprocess.run(
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            terraform_step("Restore approved saved plan"),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+    )
+    assert (result.returncode == 0) == matches
+    assert (tmp_path / "approved.tfplan").exists() == matches
