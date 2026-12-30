@@ -23,6 +23,7 @@ const historyResponse = () => ({
 });
 beforeEach(() => {
   historyData = [];
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal(
     "matchMedia",
     vi.fn(() => ({
@@ -63,6 +64,7 @@ const service = (signedIn = true) =>
   }) as unknown as Auth;
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 it("shows login and initial password replacement", async () => {
@@ -105,6 +107,11 @@ it("generates the same account avatar for the same user", async () => {
     ).toBeTruthy(),
   );
   const avatar = screen.getByRole("button", { name: "Account menu" }).innerHTML;
+  expect(
+    screen
+      .getByRole("button", { name: "Account menu" })
+      .querySelector("svg [style]"),
+  ).toBeNull();
   first.unmount();
   render(<App auth={service()} />);
   await screen.findByRole("heading", { name: "Start with a question" });

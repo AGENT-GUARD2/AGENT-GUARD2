@@ -1,6 +1,6 @@
 ---
 name: Agent-Guard
-description: A neutral conversation workspace with silver metal and restrained color.
+description: A neutral conversation workspace with silver metal, layered depth and liquid-glass menus.
 colors:
   canvas: "#fafafa"
   sidebar: "#efefef"
@@ -81,6 +81,7 @@ rounded:
   menu: "12px"
   composer-mobile: "14px"
   composer: "16px"
+  auth-card: "20px"
 spacing:
   step-4: "4px"
   step-8: "8px"
@@ -138,8 +139,13 @@ components:
     padding: "4px 8px"
   metal-star:
     size: "56px"
-  menu:
+  auth-card:
     backgroundColor: "{colors.surface}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.auth-card}"
+    padding: "32px"
+    width: "404px"
+  menu:
     textColor: "{colors.text}"
     rounded: "{rounded.menu}"
     padding: "6px"
@@ -151,14 +157,15 @@ components:
 
 **Creative North Star: "Conversation first"**
 
-Conversation first is expressed through neutral white and grey or graphite surfaces, a softly differentiated history sidebar, and deep blue-to-purple action interiors. Reading has the strongest hierarchy; execution details stay alongside their response.
+Conversation first is expressed through neutral white and grey or graphite surfaces, a softly differentiated history sidebar, and deep blue-to-purple action interiors. Soft layered shadows lift the composer and authentication card, while refractive glass gives floating action menus their material character. Reading has the strongest hierarchy; execution details stay alongside their response.
 
 The same self-hosted typeface, spacing, controls and clear states serve chat and authentication. The interface follows the system theme. A hollow four-point silver star accompanies the understated mixed-case Agent-Guard wordmark and anchors the empty state. Metal and state changes carry visible, short motion while decorative supporting copy stays out of the reading space.
 
 **Key Characteristics:**
 
 - Neutral white/grey and graphite surfaces in both system themes.
-- Readable conversation with a stable single-row bottom composer.
+- Readable conversation with a stable single-row bottom composer and softly raised authentication card.
+- Liquid-glass action menus with a frosted fallback and short growing motion.
 - Indigo-to-midnight action gradients, sparse plum loading detail and an animated silver star.
 - Real session-only activity with a reopenable completion summary.
 
@@ -169,7 +176,7 @@ Neutral near-white, platinum and graphite carry the interface; blue/purple lives
 ### Primary
 
 - **Twilight indigo and midnight blue** (`indigo`, `midnight`): enabled send/stop and authentication action interiors use a linear gradient at (130deg). Their foreground stays white in both themes; the complete gradient lives in the sidecar component CSS because it is not a flat color token.
-- **Interaction accent** (`accent` / `dark-accent`): links, caret, focus outlines, activity states and small navigation icons. The dark role is pale lavender for legibility.
+- **Interaction accent** (`accent` / `dark-accent`): links, caret, inset keyboard-focus highlights, activity states and small navigation icons. The dark role is pale lavender for legibility.
 - **Raspberry plum** (`plum`): every third active activity-loader dot, alternating with indigo and midnight. In dark mode these dots mix with white at (30%) for plum and (50%) for each blue. Plum does not become a broad surface fill.
 - **Danger state** (`danger` / `dark-danger`): authentication errors, stream failures, message limits and activity requiring attention. `danger-surface` supplies the error background; this is a state role.
 
@@ -177,11 +184,11 @@ Neutral near-white, platinum and graphite carry the interface; blue/purple lives
 
 - **Canvas**: the workspace and authentication page background.
 - **Sidebar**: history navigation and Markdown code blocks, differentiated tonally from the canvas.
-- **Surface**: composer, authentication fields, new-chat action and menus.
+- **Surface**: composer, authentication card and fields, and new-chat action. Floating menus use transparent refractive glass; their fallback is a frosted themed panel.
 - **Hover**: highlighted history, hovered controls and highlighted menu items.
 - **User**: user messages, selected activity details, quiet notices and disabled send background.
 - **Text, secondary and muted**: main reading text, supporting text, then small captions and placeholders. Muted remains legible on the tinted surfaces where enabled text appears.
-- **Line**: silver composer and input borders, sidebar-footer divider, Markdown dividers and scrollbars in light mode; a graphite counterpart serves dark mode.
+- **Line**: authentication input borders, sidebar-footer divider, Markdown dividers and scrollbars in light mode; a graphite counterpart serves dark mode. The composer border is transparent at rest and becomes accent only when its textarea has keyboard-visible focus.
 - **Selection**: selected text background paired with the main text foreground.
 
 **The System Theme Rule.** Use the complete light or dark palette selected by the system; apply the corresponding semantic role to every surface and state.
@@ -210,17 +217,24 @@ Transcript and composer share a centered maximum outer width of (800px), includi
 
 At or below (900px), history becomes a dismissible drawer of width `min(300px, calc(100vw - 48px))`, with a scrim and an inert main workspace while open. Its controls trap keyboard focus; dismissal returns focus to the history opener. The header becomes (68px) high. At or below (600px), it becomes (60px), transcript gutters become (20px), composer gutters become (16px), the composer respects the bottom safe area, and user messages can occupy (92%).
 
-Authentication uses a column page with the wordmark at the top and a centered form bounded to (340px). Sign-in has no decorative subtitle or footer; password setup and recovery retain their functional instructions. Desktop page padding is (32px 40px 24px); small screens use (24px). Login, invitation password replacement, reset request and verification share this layout. Loading and configuration failure use centered full-height states.
+Authentication uses a column page with the wordmark at the top and a centered surface card bounded to (404px), including (32px) padding on each side and a (340px) inner form measure. Sign-in has no decorative subtitle or footer; password setup and recovery retain their functional instructions. Desktop page padding is (32px 40px 24px); small screens use (24px). Login, invitation password replacement, reset request and verification share this layout. Loading and configuration failure use centered full-height states.
 
 **The Reading Measure Rule.** Keep the transcript and composer on the same centered outer measure; the conversation scrolls independently above the composer.
 
 ## Elevation & Depth
 
-The workspace is flat and opaque. Tonal changes distinguish sidebar, canvas, user messages and controls; borders mark fields and the composer. Menus are the lifted surface, using `--shadow`: light (0 8px 32px rgb(25 25 40 / 10%)) and dark (0 8px 32px rgb(0 0 0 / 24%)). The mobile drawer scrim is black at (32%) opacity. There is no decorative background image or glass layer.
+The workspace combines tonal separation with soft, layered shadows. The opaque composer and authentication card use `--shadow-raised`; the sidebar, new-chat action, primary action and empty-state star have smaller supporting shadows. Conversation and account action menus use real refractive liquid glass with their upstream surface shadow, reserving `--shadow` for the frosted fallback. The mobile drawer scrim is black at (32%) opacity. No decorative background image is shipped.
+
+### Shadow Vocabulary
+
+- **Raised surface:** `--shadow-raised` combines a close contact shadow with a broad ambient shadow beneath the composer and authentication card. Light: (0 2px 6px rgb(25 25 40 / 4%), 0 16px 40px rgb(25 25 40 / 8%)); dark: (0 2px 6px rgb(0 0 0 / 16%), 0 16px 40px rgb(0 0 0 / 28%)).
+- **Floating fallback:** `--shadow` supports the frosted menu when WebGL is unavailable. Light: (0 4px 12px rgb(25 25 40 / 8%), 0 20px 56px rgb(25 25 40 / 14%)); dark: (0 4px 12px rgb(0 0 0 / 24%), 0 20px 56px rgb(0 0 0 / 40%)).
+- **Glass surface:** the pinned popup renderer supplies light (0 20px 48px oklch(0 0 0 / .105), 0 3px 10px oklch(0 0 0 / .045)) and dark (0 22px 55px oklch(0 0 0 / .34)) shadows. Avoid adding the fallback shadow on the active glass surface.
+- **Supporting lift:** the sidebar uses (4px 0 24px rgb(0 0 0 / 4%)), new chat (0 1px 3px rgb(0 0 0 / 6%)), and the empty-state star a drop shadow (0 3px 3px rgb(0 0 0 / 16%)). Primary authentication actions combine an inset highlight (inset 0 1px 0 rgb(255 255 255 / 18%)) with a contact shadow (0 2px 4px rgb(0 0 0 / 12%)).
 
 ## Shapes
 
-Use the modest, role-specific radius scale in the frontmatter. Icon controls and history rows use the control radius; send, account, new-chat and authentication controls use the action radius; menus and code blocks use the menu radius. The composer uses its larger radius, reducing to the mobile radius on small screens. User messages have an asymmetric silhouette (16px 16px 4px 16px). Borders are (1px), while visible focus uses an accent outline (2px) offset by (4px); the composer's focus-within outline is offset by (3px).
+Use the modest, role-specific radius scale in the frontmatter. Icon controls and history rows use the control radius; send, account, new-chat and authentication controls use the action radius; menus and code blocks use the menu radius. The composer uses its larger radius, reducing to the mobile radius on small screens. Authentication cards use the auth-card radius. User messages have an asymmetric silhouette (16px 16px 4px 16px). Field and fallback-panel borders are (1px). Keyboard-visible focus uses an inset accent highlight (2px), without an outer outline. The textarea suppresses that inset highlight; `:has(textarea:focus-visible)` changes only the composer border to accent while retaining its raised shadow. Forced-colors mode adds a (1px) Highlight outline offset inward by (2px).
 
 ## Components
 
@@ -232,17 +246,27 @@ Button and link color feedback lasts (160ms); press feedback scales to (0.97) ov
 
 Desktop history slides over (320ms), with opacity over (200ms). Its width changes at once while position-only Web Animations move the header, transcript and composer over (280ms), keeping text unstretched. Mobile history and scrim use (200ms). User messages enter over (240ms) from (10px) below at scale (0.98); assistant content enters over (200ms) from (8px) below. Empty-state and form entry take (280ms), with the empty heading delayed (60ms). Reduced motion removes CSS transitions/animations, skips the position animation and cancels an active position animation when the system preference changes.
 
+### Cards / Containers
+
+Authentication sits on an opaque surface card with its own raised shadow, auth-card radius and padding from the frontmatter. Its width remains bounded by the available page width. Headings, functional instructions, visible field labels and actions share the card across every authentication stage.
+
 ### Inputs / Fields
 
 Authentication fields are opaque surfaces with a line border, action radius, minimum height (48px) and padding (12px 14px). Labels remain visible above fields. Errors use the danger surface and foreground, while notices use the user surface and secondary foreground. Busy forms disable their controls. Password setup and verification retain their visible password requirements.
 
 ### Composer
 
-The composer is an opaque surface with a line border, padding (14px), a (12px) gap and its own focus-within outline. The textarea and send/stop action share one row, aligned at the bottom. The textarea grows until `min(240px, 30dvh)`, then scrolls. Enter sends; Shift + Enter inserts a line break. Keyboard hints and a permanent privacy caption are absent. Storage, stream and size feedback remain above the composer. Account-history disclosure is available inside the account menu.
+The composer is an opaque raised surface with a transparent border at rest, padding (14px) and a (12px) gap. Keyboard-visible textarea focus changes its border to accent; pointer focus leaves it transparent and button focus retains the button's inset highlight. The textarea and send/stop action share one row, aligned at the bottom. The textarea grows until `min(240px, 30dvh)`, then scrolls. Enter sends; Shift + Enter inserts a line break. Keyboard hints and a permanent privacy caption are absent. Storage, stream and size feedback remain above the composer. Account-history disclosure is available inside the account menu.
 
 ### Navigation
 
-History rows use a (40px) minimum height, single-line ellipsis and tonal hover/active backgrounds. Conversation actions appear on hover or focus on desktop and remain visible in drawer layouts. New chat uses an opaque surface with an accent SVG. Conversation and account menus use a minimum width of (180px), menu radius, (6px) padding and the menu shadow; items use (10px) padding and (16px) SVGs. Rename is an inline field. Account memory controls preserve their existing confirmation and feedback behavior. The account menu includes the account-history disclosure in a bounded (240px) text block, while the sidebar retains the history expiry note.
+History rows use a (40px) minimum height, single-line ellipsis and tonal hover/active backgrounds. Conversation actions appear on hover or focus on desktop and remain visible in drawer layouts. New chat uses an opaque surface with an accent SVG and a small contact shadow. Conversation and account menus use a minimum width of (180px), menu radius and (6px) padding; items use (10px) padding and (16px) SVGs. Rename is an inline field. Account memory controls preserve their existing confirmation and feedback behavior. The account menu includes the account-history disclosure in a bounded (240px) text block, while the sidebar retains the history expiry note.
+
+### Floating Action Menus
+
+Account and conversation actions compose the actual `GlassPopupAnchor`, `GlassPopupSurface` and `useGlassPopup` building blocks from the pinned MIT-licensed `bilalgursen/liquid-glass` revision recorded in `frontend/src/components/liquid-glass/README.md`. Keep those upstream sources verbatim. Base UI retains menu positioning, keyboard navigation, dismissal and focus return. The engine initializes only when a menu first opens, then uses the quick growing opening. The upstream quick menu spring periods are (0.4s) open and (0.27s) close; these describe spring timing rather than fixed animation durations.
+
+The glass card has (60%) tint, (10.25px) blur, frost mix (0.89), frost edge (1.15), saturation (1.5), bend curve (12) and bend depth (0.7). Without WebGL, the same menu remains usable on a frosted panel: light white at (86%) with a black (10%) border, dark surface at (94%) with the line border, and backdrop blur (16px). The sidecar previews this exact CSS fallback without simulating the refractive renderer. Production CSP permits only the two exact upstream stylesheet hashes and local data SVG images for refraction; arbitrary inline styles and scripts remain blocked. Review those hashes and the browser policy regression when updating upstream.
 
 ### Conversation
 
@@ -250,7 +274,7 @@ User prompts preserve whitespace in their tonal bubble. Assistant Markdown wraps
 
 ### Silver Star
 
-The hollow four-point outline is the pinned identity mark. Compact wordmarks use the static silver SVG at (22px), without an additional WebGL scene. The (56px) empty-state mark loads `metal-fx` lazily and uses the silver preset, an outline mask with a (4px) stroke in a (64px) view box, automatic theme, no glow and a transparent host. A static SVG with the same outline and five silver gradient stops remains underneath as the loading/unsupported-rendering fallback. The empty-state effect stays mounted when the greeting is hidden after a turn; it pauses while turns are present, for reduced motion or for a hidden page. Keeping that scene mounted avoids the library context teardown/recreation race. The sidecar previews the exact static SVG; it does not pretend to run the shader.
+The hollow four-point outline is the pinned identity mark. Compact wordmarks use the static silver SVG at (22px), without an additional WebGL scene. The (56px) empty-state mark loads `metal-fx` lazily and uses the silver preset, an outline mask with a (4px) stroke in a (64px) view box, automatic theme, no glow and a transparent host. A static SVG with the same outline and five silver gradient stops remains underneath as the loading/unsupported-rendering fallback. The empty-state mark carries the small drop shadow described above. The empty-state effect stays mounted when the greeting is hidden after a turn; it pauses while turns are present, for reduced motion or for a hidden page. Keeping that scene mounted avoids the library context teardown/recreation race. The sidecar previews the exact static SVG; it does not pretend to run the shader. The masked-star styles are bundled as scoped bundled CSS; entry metadata prevents the library from injecting its default stylesheet, and glow-mask image generation is disabled.
 
 ### Panel Control and Activity
 
@@ -263,7 +287,8 @@ The history toggle is an SVG panel with a filled sidebar segment; its opacity ch
 ### Do:
 
 - Do use the mixed-case Agent-Guard wordmark, hollow four-point silver star and self-hosted DM Sans.
-- Do preserve the light and dark semantic roles, visible focus, and reduced-motion behavior.
+- Do preserve the light and dark semantic roles, inset keyboard focus, forced-colors focus, and reduced-motion behavior.
+- Do keep raised composer/card shadows and the upstream liquid-glass menu material with its usable themed fallback.
 - Do keep the single-row composer at the bottom in both empty and active conversations.
 - Do keep activity inline with its response and retain stopped, failed, empty, and unavailable states.
 - Do keep account-data disclosure available on demand and retain functional authentication instructions.

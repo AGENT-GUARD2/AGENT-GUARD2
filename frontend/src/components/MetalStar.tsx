@@ -72,6 +72,8 @@ export default function MetalStar({
             theme="auto"
             mask={paintStar}
             disableGlow
+            glowGain={0}
+            glowMode="ring"
             normalizeHostStyles={false}
             paused={paused || reducedMotion || !visible}
             style={{ background: "transparent", boxShadow: "none" }}

@@ -29,7 +29,8 @@
   --danger: #a33e36;
   --danger-surface: #f9eeeb;
   --selection: #e1e1f1;
-  --shadow: 0 8px 32px rgb(25 25 40 / 10%);
+  --shadow: 0 4px 12px rgb(25 25 40 / 8%), 0 20px 56px rgb(25 25 40 / 14%);
+  --shadow-raised: 0 2px 6px rgb(25 25 40 / 4%), 0 16px 40px rgb(25 25 40 / 8%);
   --indigo: #2d386c;
   --midnight: #291a6a;
   --plum: #b63e8e;
@@ -52,7 +53,8 @@
     --danger: #efaaa0;
     --danger-surface: #392a26;
     --selection: #3d3a56;
-    --shadow: 0 8px 32px rgb(0 0 0 / 24%);
+    --shadow: 0 4px 12px rgb(0 0 0 / 24%), 0 20px 56px rgb(0 0 0 / 40%);
+    --shadow-raised: 0 2px 6px rgb(0 0 0 / 16%), 0 16px 40px rgb(0 0 0 / 28%);
   }
 }
 * {
@@ -60,6 +62,9 @@
 }
 body {
   margin: 0;
+}
+body:has(.workspace) {
+  overflow: clip;
 }
 button,
 input,
@@ -99,8 +104,8 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 ::selection {
   color: var(--text);
@@ -202,6 +207,7 @@ svg {
   flex-direction: column;
   padding: 20px 16px 16px;
   background: var(--sidebar);
+  box-shadow: 4px 0 24px rgb(0 0 0 / 4%);
 }
 .sidebar[data-open="false"] {
   transform: translateX(-100%);
@@ -231,6 +237,7 @@ svg {
   font-size: 14px;
   font-weight: 500;
   text-align: start;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 6%);
 }
 .new-chat svg {
   width: 18px;
@@ -359,15 +366,31 @@ svg {
   color: var(--text);
   border-radius: 12px;
   box-shadow: var(--shadow);
-  transform-origin: var(--transform-origin);
-  transition:
-    opacity 150ms var(--ease),
-    transform 150ms var(--ease);
 }
-.conversation-menu[data-starting-style],
-.conversation-menu[data-ending-style] {
-  opacity: 0;
-  transform: scale(0.97);
+.floating-menu-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+[data-glass-host] {
+  position: relative;
+  isolation: isolate;
+}
+button[data-glass-host]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent) !important;
+}
+.conversation-menu[data-glass-popup] {
+  box-shadow: none;
+}
+.conversation-menu[data-glass-popup][data-glass-off] {
+  box-shadow: var(--shadow);
+}
+@media (prefers-color-scheme: dark) {
+  .conversation-menu[data-glass-popup][data-glass-off] {
+    background: rgb(32 32 37 / 94%);
+    border-color: var(--line);
+  }
 }
 .conversation-menu-item {
   display: flex;
@@ -719,14 +742,14 @@ svg {
   display: flex;
   align-items: flex-end;
   gap: 12px;
-  border: 1px solid var(--line);
+  border: 1px solid transparent;
   border-radius: 16px;
   background: var(--surface);
   padding: 14px;
+  box-shadow: var(--shadow-raised);
 }
-.composer:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+.composer:has(textarea:focus-visible) {
+  border-color: var(--accent);
 }
 .composer textarea {
   flex: 1;
@@ -747,7 +770,14 @@ svg {
   scrollbar-color: var(--line) transparent;
 }
 .composer textarea:focus-visible {
-  outline: none;
+  box-shadow: none;
+}
+
+@media (forced-colors: active) {
+  :is(button, a, input, textarea):focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .composer-toolbar {
   margin-top: 0;
@@ -850,7 +880,11 @@ svg {
 }
 .login-form {
   width: 100%;
-  max-width: 340px;
+  max-width: 404px;
+  padding: 32px;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow-raised);
 }
 .login-form h1 {
   margin: 0 0 12px;
@@ -914,6 +948,9 @@ svg {
   border-radius: 10px;
   font-size: 14px;
   font-weight: 500;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 18%),
+    0 2px 4px rgb(0 0 0 / 12%);
 }
 .primary:hover:not(:disabled) {
   background: var(--text);
@@ -1083,6 +1120,21 @@ svg {
   width: var(--star-size);
   height: var(--star-size);
   border-radius: 0;
+  display: inline-flex;
+  isolation: isolate;
+  overflow: visible;
+}
+/* shortcut: these CSP-safe styles cover the masked star; revisit before adding other metal-fx variants. */
+.metal-star-effect .metal-fx-content {
+  position: relative;
+  display: inline-flex;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.metal-star-effect .metal-fx-canvas {
+  z-index: 0;
+  pointer-events: none;
 }
 .brand-mark {
   --star-size: 22px;
@@ -1090,6 +1142,7 @@ svg {
 }
 .empty-emblem {
   margin-bottom: 4px;
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / 16%));
 }
 .empty-copy .metal-star {
   animation: surface-enter 280ms var(--ease) both;

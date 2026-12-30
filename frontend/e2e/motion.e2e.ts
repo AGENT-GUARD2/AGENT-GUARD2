@@ -1,5 +1,64 @@
 import { expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
 import { test, login, send } from "./fixtures";
+
+test("the metallic star works under the deployed Content Security Policy", async ({
+  page,
+  api,
+}) => {
+  expect(api.messages).toEqual([]);
+  const policy = readFileSync("../infra/frontend.tf", "utf8")
+    .match(/content_security_policy = "([^"]+)"/)?.[1]
+    .replace("${var.region}", "eu-west-3");
+  if (!policy) throw new Error("Deployed Content Security Policy missing");
+  await page.addInitScript(() => {
+    const state = window as Window & { policyViolations?: string[] };
+    state.policyViolations = [];
+    document.addEventListener("securitypolicyviolation", (event) =>
+      state.policyViolations?.push(event.violatedDirective),
+    );
+  });
+  await page.route("http://127.0.0.1:4173/", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), "Content-Security-Policy": policy },
+    });
+  });
+  await login(page);
+  const canvas = page.locator(".empty-emblem canvas.metal-fx-canvas");
+  await expect(canvas).toBeVisible({ timeout: 15000 });
+  const first = await canvas.evaluate((element) =>
+    (element as HTMLCanvasElement).toDataURL(),
+  );
+  await expect
+    .poll(() =>
+      canvas.evaluate((element) => (element as HTMLCanvasElement).toDataURL()),
+    )
+    .not.toBe(first);
+  await page.getByRole("button", { name: "Account menu" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Log out" })).toBeVisible();
+  await expect(menu.locator(":scope > canvas")).toBeVisible({ timeout: 15000 });
+  await expect
+    .poll(
+      () => menu.evaluate((el) => el.style.getPropertyValue("--glass-out")),
+      { timeout: 15000 },
+    )
+    .toBe("1.000");
+  await expect(menu).not.toHaveAttribute("data-glass-off");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Account menu" }),
+  ).toBeFocused();
+  expect(
+    await page.evaluate(
+      () =>
+        (window as Window & { policyViolations?: string[] }).policyViolations,
+    ),
+  ).toEqual([]);
+});
 
 test("the silver star animates, then freezes for reduced motion", async ({
   page,
@@ -9,7 +68,7 @@ test("the silver star animates, then freezes for reduced motion", async ({
   await login(page);
   const star = page.locator(".empty-emblem .metal-fx-root");
   const canvas = star.locator("canvas.metal-fx-canvas");
-  await expect(canvas).toBeVisible();
+  await expect(canvas).toBeVisible({ timeout: 15000 });
   const frame = () =>
     canvas.evaluate((element) => (element as HTMLCanvasElement).toDataURL());
   const first = await frame();

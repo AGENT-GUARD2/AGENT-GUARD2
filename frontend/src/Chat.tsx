@@ -36,6 +36,7 @@ import ActivitySteps from "./ActivitySteps";
 import PanelIcon from "./components/PanelIcon";
 import MetalStar from "./components/MetalStar";
 import { Menu } from "@base-ui/react/menu";
+import { FloatingMenu } from "./components/FloatingMenu";
 import { usePanel } from "./usePanel";
 
 const greeting = "Start with a question";
@@ -106,9 +107,15 @@ export default function Chat({
   }
   const [historyReady, setHistoryReady] = useState(false);
   const [identity, setIdentity] = useState<string | null>(null);
+
+  // Use SVG presentation attributes so generated masks respect the CSP.
   const accountAvatar = useMemo(
     () =>
-      identity ? new Avatar(avatarStyle, { seed: identity }).toString() : null,
+      identity
+        ? new Avatar(avatarStyle, { seed: identity })
+            .toString()
+            .replaceAll('style="mask-type:alpha"', 'mask-type="alpha"')
+        : null,
     [identity],
   );
   const [storageNotice, setStorageNotice] = useState("");
@@ -641,66 +648,51 @@ export default function Chat({
                           >
                             <span>{entry.title}</span>
                           </button>
-                          <Menu.Root>
-                            <Menu.Trigger
-                              className="icon-button conversation-menu-trigger"
-                              aria-label={`Actions for ${entry.title}`}
-                              title="Conversation actions"
+                          <FloatingMenu
+                            trigger={<EllipsisHorizontalIcon />}
+                            triggerClassName="icon-button conversation-menu-trigger"
+                            label={`Actions for ${entry.title}`}
+                          >
+                            <Menu.Item
+                              className="conversation-menu-item rename-menu-item"
+                              onClick={() =>
+                                setRenaming({
+                                  id: entry.id,
+                                  title: entry.title,
+                                })
+                              }
                             >
-                              <EllipsisHorizontalIcon />
-                            </Menu.Trigger>
-                            <Menu.Portal>
-                              <Menu.Positioner
-                                className="conversation-menu-positioner"
-                                sideOffset={4}
-                                align="end"
-                              >
-                                <Menu.Popup className="conversation-menu">
-                                  <Menu.Item
-                                    className="conversation-menu-item rename-menu-item"
-                                    onClick={() =>
-                                      setRenaming({
-                                        id: entry.id,
-                                        title: entry.title,
-                                      })
-                                    }
-                                  >
-                                    <PencilSquareIcon />
-                                    Rename
-                                  </Menu.Item>
-                                  <Menu.Item
-                                    className="conversation-menu-item"
-                                    onClick={() => {
-                                      if (currentId === entry.id)
-                                        switchConversation(null);
-                                      void persist({
-                                        action: "delete",
-                                        id: entry.id,
-                                      }).then((saved) => {
-                                        if (!saved) return;
-                                        setTimelines((items) => {
-                                          const next = { ...items };
-                                          delete next[entry.id];
-                                          return next;
-                                        });
-                                        update((items) =>
-                                          items.filter(
-                                            (c) => c.id !== entry.id,
-                                          ),
-                                        );
-                                        setStorageNotice(
-                                          "Conversation deleted. Delayed memory extraction may require another cleanup. Shared facts and preferences remain until you forget learned memory.",
-                                        );
-                                      });
-                                    }}
-                                  >
-                                    <TrashIcon />
-                                    Delete
-                                  </Menu.Item>
-                                </Menu.Popup>
-                              </Menu.Positioner>
-                            </Menu.Portal>
-                          </Menu.Root>
+                              <PencilSquareIcon />
+                              Rename
+                            </Menu.Item>
+                            <Menu.Item
+                              className="conversation-menu-item"
+                              onClick={() => {
+                                if (currentId === entry.id)
+                                  switchConversation(null);
+                                void persist({
+                                  action: "delete",
+                                  id: entry.id,
+                                }).then((saved) => {
+                                  if (!saved) return;
+                                  setTimelines((items) => {
+                                    const next = { ...items };
+                                    delete next[entry.id];
+                                    return next;
+                                  });
+                                  update((items) =>
+                                    items.filter((c) => c.id !== entry.id),
+                                  );
+                                  setStorageNotice(
+                                    "Conversation deleted. Delayed memory extraction may require another cleanup. Shared facts and preferences remain until you forget learned memory.",
+                                  );
+                                });
+                              }}
+                            >
+                              <TrashIcon />
+                              Delete
+                            </Menu.Item>
+                          </FloatingMenu>
                         </>
                       )}
                     </div>
@@ -715,87 +707,72 @@ export default function Chat({
                 <span>
                   Workspace<small>History expires after 365 days</small>
                 </span>
-                <Menu.Root>
-                  <Menu.Trigger
-                    className="account-trigger"
-                    aria-label="Account menu"
-                    title="Account menu"
-                  >
-                    {accountAvatar ? (
+                <FloatingMenu
+                  label="Account menu"
+                  side="top"
+                  triggerClassName="account-trigger"
+                  trigger={
+                    accountAvatar ? (
                       <span
                         aria-hidden="true"
                         dangerouslySetInnerHTML={{ __html: accountAvatar }}
                       />
                     ) : (
                       <UserCircleIcon aria-hidden="true" />
-                    )}
-                  </Menu.Trigger>
-                  <Menu.Portal>
-                    <Menu.Positioner
-                      className="conversation-menu-positioner"
-                      side="top"
-                      align="end"
-                      sideOffset={8}
+                    )
+                  }
+                >
+                  <Menu.Group>
+                    <Menu.GroupLabel className="account-disclosure">
+                      History is saved to your account. Approved exchanges can
+                      inform future replies.
+                    </Menu.GroupLabel>
+                    <Menu.Item
+                      className="conversation-menu-item"
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            "Forget learned facts, preferences, summaries and short-term recall? Your conversation history will remain until it expires or you delete it.",
+                          )
+                        )
+                          return;
+                        stop();
+                        void persist({ action: "forget" }).then((saved) => {
+                          if (saved)
+                            setStorageNotice(
+                              "Learned memory reset. You can retry cleanup after delayed extraction finishes.",
+                            );
+                        });
+                      }}
                     >
-                      <Menu.Popup className="conversation-menu">
-                        <Menu.Group>
-                          <Menu.GroupLabel className="account-disclosure">
-                            History is saved to your account. Approved exchanges
-                            can inform future replies.
-                          </Menu.GroupLabel>
-                          <Menu.Item
-                            className="conversation-menu-item"
-                            onClick={() => {
-                              if (
-                                !window.confirm(
-                                  "Forget learned facts, preferences, summaries and short-term recall? Your conversation history will remain until it expires or you delete it.",
-                                )
-                              )
-                                return;
-                              stop();
-                              void persist({ action: "forget" }).then(
-                                (saved) => {
-                                  if (saved)
-                                    setStorageNotice(
-                                      "Learned memory reset. You can retry cleanup after delayed extraction finishes.",
-                                    );
-                                },
-                              );
-                            }}
-                          >
-                            <TrashIcon />
-                            Forget learned memory
-                          </Menu.Item>
-                          <Menu.Item
-                            className="conversation-menu-item"
-                            onClick={() => {
-                              void persist({ action: "cleanup" }).then(
-                                (saved) => {
-                                  if (saved)
-                                    setStorageNotice(
-                                      "Memory cleanup retried. Repeat after seven days if extraction was still pending.",
-                                    );
-                                },
-                              );
-                            }}
-                          >
-                            Retry memory cleanup
-                          </Menu.Item>
-                          <Menu.Item
-                            className="conversation-menu-item"
-                            onClick={() => {
-                              stop();
-                              onLogout();
-                            }}
-                          >
-                            <ArrowRightOnRectangleIcon />
-                            Log out
-                          </Menu.Item>
-                        </Menu.Group>
-                      </Menu.Popup>
-                    </Menu.Positioner>
-                  </Menu.Portal>
-                </Menu.Root>
+                      <TrashIcon />
+                      Forget learned memory
+                    </Menu.Item>
+                    <Menu.Item
+                      className="conversation-menu-item"
+                      onClick={() => {
+                        void persist({ action: "cleanup" }).then((saved) => {
+                          if (saved)
+                            setStorageNotice(
+                              "Memory cleanup retried. Repeat after seven days if extraction was still pending.",
+                            );
+                        });
+                      }}
+                    >
+                      Retry memory cleanup
+                    </Menu.Item>
+                    <Menu.Item
+                      className="conversation-menu-item"
+                      onClick={() => {
+                        stop();
+                        onLogout();
+                      }}
+                    >
+                      <ArrowRightOnRectangleIcon />
+                      Log out
+                    </Menu.Item>
+                  </Menu.Group>
+                </FloatingMenu>
               </div>
             </aside>
           </div>
