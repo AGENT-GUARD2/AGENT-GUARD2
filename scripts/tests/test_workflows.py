@@ -57,7 +57,6 @@ def test_mutation_report_is_separate_from_required_gate():
     [
         ("ci", "infra", "bash .github/ci/build.sh"),
         ("terraform", "plan", "bash .github/ci/build.sh"),
-        ("terraform", "apply", "python3 source/scripts/artifacts.py restore"),
     ],
 )
 def test_terraform_jobs_use_hosted_runner_tools(workflow, job, python_command):
@@ -80,42 +79,26 @@ def test_terraform_jobs_use_hosted_runner_tools(workflow, job, python_command):
     assert "path: .ci-cache/terraform-plugins" in steps
 
 
-# Verify both jobs receive the same repository bundle secret before setup.
-@pytest.mark.parametrize("target", ["playground"])
-def test_deployment_callers_pass_repository_encryption_secret(target):
+# Verify private saved plans replace passphrases while build outputs use standard artifacts.
+def test_deployment_uses_private_saved_plans_and_standard_build_artifacts():
     root = Path(__file__).resolve().parents[2] / ".github/workflows"
-    caller = (root / f"deploy-{target}.yml").read_text()
-    assert (
-        "    secrets:\n      PLAN_BUNDLE_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}"
-        in caller
-    )
+    caller = (root / "deploy-playground.yml").read_text()
     shared = (root / "terraform.yml").read_text()
-    assert (
-        "    secrets:\n      PLAN_BUNDLE_PASSPHRASE:\n        required: true" in shared
-    )
-    for job in ("plan", "apply"):
-        block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", shared)
-        assert block is not None
-        steps = block.group(1)
-        assert steps.index("Check plan encryption secret") < steps.index(
-            "actions/checkout"
-        )
-        assert "TF_PLAN_PASSPHRASE:?" in steps
-
-
-# Verify AWS owns the plan permissions and apply keeps its separate protected role.
-def test_separate_roles_preserve_read_only_planning():
-    root = Path(__file__).resolve().parents[2]
-    workflow = (root / ".github/workflows/terraform.yml").read_text()
-    for job in ("plan", "apply"):
-        block = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  \w+:\n|\Z)", workflow)
-        assert block is not None
-        steps = block.group(1)
-        role_var = "AWS_PLAN_ROLE_ARN" if job == "plan" else "AWS_ROLE_ARN"
-        assert f"role-to-assume: ${{{{ vars.{role_var} }}}}" in steps
-        assert ("environment: playground" in steps) == (job == "apply")
-        assert "managed-session-policies:" not in steps
-        assert "inline-session-policy:" not in steps
+    assert "PASSPHRASE" not in caller + shared
+    assert "openssl" not in shared
+    assert "scripts/artifacts.py" not in shared
+    plan, apply = shared.split("  apply:\n", 1)
+    assert "plans/$TARGET/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT/$SHA" in plan
+    assert 'put-object --bucket "$BUCKET"' in plan
+    assert "--server-side-encryption AES256" in plan
+    assert "source/artifacts/" in plan
+    assert "name: ${{ needs.plan.outputs.artifact }}" in apply
+    assert '--version-id "$PLAN_VERSION"' in apply
+    assert 'test "$CHECKSUM" = "${plan_digest%% *}"' in apply
+    assert 'test "$BUILD_DIGEST" = "$actual"' in apply
+    assert "age >= 0 && age < 86400" in apply
+    assert "approved.tfplan" in apply
+    assert "terraform plan" not in apply
 
 
 # Verify deployment build cache keys on every artifact source and allows a forced build.
@@ -185,10 +168,10 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
                 "actions/cache/restore@v4": 1,
                 "actions/cache/save@v4": 1,
                 "aws-actions/configure-aws-credentials@v4": 3,
-                "actions/upload-artifact@v4": 4,
+                "actions/upload-artifact@v4": 2,
                 "actions/download-artifact@v4": 1,
                 "actions/setup-node@v4": 2,
-                "actions/setup-python@v5": 2,
+                "actions/setup-python@v5": 1,
                 "astral-sh/setup-uv@v6": 1,
                 "hashicorp/setup-terraform@v3": 2,
                 "docker/setup-buildx-action@v3": 1,
@@ -268,7 +251,7 @@ def test_single_playground_deployment():
     )
 
 
-# Verify plan cannot be gated by an environment or shadowed by its old secret.
+# Verify plan remains automatic while exact-plan apply stays protected.
 def test_automatic_plan_keeps_apply_review_and_bundle_identity():
     root = Path(__file__).resolve().parents[2]
     workflow = (root / ".github/workflows/terraform.yml").read_text()
@@ -278,9 +261,6 @@ def test_automatic_plan_keeps_apply_review_and_bundle_identity():
     assert "environment: playground" in apply
     assert "needs: plan" in apply
     assert "Require manual deployment protection" in plan
-    for steps in (plan, apply):
-        assert "TF_PLAN_PASSPHRASE: ${{ secrets.PLAN_BUNDLE_PASSPHRASE }}" in steps
-        assert "secrets.TF_PLAN_PASSPHRASE" not in steps
     assert "private_terraform plan -input=false -lock=false" in plan
     assert "terraform apply" not in plan
 
@@ -363,4 +343,5 @@ def test_plan_uses_original_summary_table():
         in plan
     )
     assert "private_terraform plan -input=false -lock=false" in plan
-    assert '"$RUNNER_TEMP/plan-artifact/review.enc"' in plan
+    assert '"$prefix/review.txt"' in plan
+    assert 'review_checksum=$(sha256sum "$plan_dir/review"' in plan

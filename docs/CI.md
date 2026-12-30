@@ -4,33 +4,37 @@
 
 Use `main` as the integration branch and create short-lived `feature/<topic>` branches from it. Open PRs into `main` and require `CI gate` before merge. The existing migration PR branch may remain until it is merged; no historical branches are deleted automatically.
 
-There is one GitHub environment: `playground`. The `Deploy playground` workflow runs on a push to any branch or by manual dispatch on a selected branch. Planning runs automatically without an environment and uses a separate read-only IAM role. Only apply uses playground, its required reviewer and disabled administrator bypass. Review the completed plan before approving apply and the automatic bounded post-apply E2E suite. Deployment does not require promotion through develop/dev/prod.
+There is one GitHub environment: `playground`. The `Deploy playground` workflow runs on a push to any branch or by manual dispatch on a selected branch. Planning runs automatically without an environment and uses a separate IAM role with read-only infrastructure access and narrowly scoped private-plan writes. Only apply uses playground, its required reviewer and disabled administrator bypass. Review the completed plan before approving apply and the automatic bounded post-apply E2E suite. Deployment does not require promotion through develop/dev/prod.
 
 The shared workflow accepts only the `playground` target. Terraform uses `infra/environments/playground.tfvars`, resource prefix `agent-guard-playground`, and state key `playground/terraform.tfstate`. Existing dev/prod state keys and resources remain untouched. Legacy dev/prod Terraform fixtures are retained for regression checks; they are not deployment targets.
 
-Configure `AWS_PLAN_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` as repository variables for planning. Keep `AWS_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` as playground environment variables for apply. Store `PLAN_BUNDLE_PASSPHRASE` as a repository secret passed explicitly to both jobs; the runtime encryption helper still receives it through `TF_PLAN_PASSPHRASE`. The planning role trusts only this immutable repository identity with `ref:refs/heads/*`; the apply role retains its exact protected `playground` subject. Both require audience `sts.amazonaws.com`. The dedicated AWS planning role is the authoritative read-only permission boundary, including the scoped reads needed to refresh encrypted resources. Maintain its permissions in AWS; the workflow only selects the role through OIDC and does not duplicate its policies. Review the role's permissions when adding encrypted services or replacing their keys. The old environment encryption secret is retained for previously generated bundles and does not override the new secret name. Secrets and private backend details must never enter source files.
+Configure `AWS_PLAN_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` as repository variables for planning. Keep `AWS_ROLE_ARN`, `AWS_REGION` and `TF_STATE_BUCKET` as playground environment variables for apply. The planning role trusts this repository with `ref:refs/heads/*`; the apply role retains its protected `playground` subject. Both require audience `sts.amazonaws.com`. Maintain operational IAM policies directly in AWS with explicit approval; do not add them to application Terraform. Secrets and private backend details must never enter source files.
 
-Terraform plan and apply output can contain origin-header secrets. Public logs show the original `tf-summarize` Markdown table of resource addresses and actions, plus changed output names, without attribute or output values; they are not enough to approve a deployment. The plan job renders the exact saved plan used for the deployment bundle and encrypts the full review as `review.enc` in the same one-day artifact. Before approving, obtain the bundle passphrase through the authorized secret custodian, download the artifact from that run, and compare the file checksum with the value in the plan summary. Decrypt and review only on a private, trusted machine; the decrypted review may contain secrets. For example, using a private empty directory:
+The existing private state bucket stores saved plans, complete text reviews and failure diagnostics under `plans/playground/RUN_ID/ATTEMPT/COMMIT/`. It must have versioning, public access blocking and AWS-managed SSE-S3 encryption. The planning role needs only `s3:PutObject` on `arn:aws:s3:::<state-bucket>/plans/playground/*`, conditioned on `s3:x-amz-server-side-encryption = AES256`, in addition to its existing reads. Apply needs versioned reads on the same prefix; its existing operational role supplies them. The planning role gains no state-writing or application-mutation permission. Keep the bounded acceptance session policy unchanged.
+
+Configure lifecycle rules **only on `plans/playground/`** to expire current objects after one day, expire noncurrent versions after one day and remove expired delete markers. State objects and their versions must remain outside those rules. This operational bucket configuration requires separate approval. S3 lifecycle deletion is asynchronous; apply independently refuses plans older than 24 hours. Old passphrase secrets are no longer used and can be retired separately after any old runs have finished; this change does not delete remote secrets.
+
+Terraform output can contain origin-header secrets. Public logs contain only the pinned `tf-summarize` table of addresses/actions, the exact commit, private object keys/version IDs and SHA-256 digests. A resource-count summary is insufficient for approval. Before approving, download the **exact review version** shown in that run's plan summary using authorized read access to the private state bucket, compare its checksum, and read the complete review in a private local directory. For example:
 
 ```bash
-gh run download RUN_ID --name terraform-playground-ATTEMPT --dir .
-sha256sum review.enc
-read -rs -p 'Plan bundle passphrase: ' TF_PLAN_PASSPHRASE; echo
-export TF_PLAN_PASSPHRASE
 umask 077
-openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:TF_PLAN_PASSPHRASE -in review.enc -out review.txt
-unset TF_PLAN_PASSPHRASE
+aws s3api get-object --bucket "$TF_STATE_BUCKET" \
+  --key "plans/playground/RUN_ID/ATTEMPT/COMMIT/review.txt" \
+  --version-id REVIEW_VERSION review.txt >/dev/null
+sha256sum review.txt
 less review.txt
 rm -f review.txt
 ```
 
-Terraform failures publish encrypted diagnostics as a separate one-day artifact when available; decrypt those with the same procedure and protect the plaintext in the same way. A missing diagnostic artifact means the workflow could not capture or encrypt the output. Generate a fresh plan after correcting the failure.
+Compare the exact environment, source commit, builds, resource actions, data safety, security and expected cost before approving the existing protected apply gate. The one-day standard Actions build artifact contains build files only. Apply downloads its immutable artifact by the exact run/attempt-bound name and checks all file paths/content against the plan-job digest, checks backend identity and plan age, downloads the exact S3 plan version, verifies its checksum and applies that saved file on the runner. It never rebuilds or replans during apply. No custom archive or passphrase encryption remains.
+
+Failures save `plan-diagnostics.txt` or `apply-diagnostics.txt` under the same private prefix when available. They are never uploaded to public Actions artifacts or echoed into logs. Missing diagnostics mean their upload also failed. Correct the failure, then obtain separate approval for a workflow rerun or generate a fresh plan through an authorized source push.
 
 ## Checks and runners
 
 PR CI runs for `main`, selects component suites by changed paths, always scans secrets and evaluates the required `CI gate`. Fork PRs remain refused under the existing same-repository policy. PR jobs cannot request deployment OIDC credentials or secrets. Mutation reporting is separate from required gates.
 
-General checks use `ubuntu-24.04`; backend container checks, Terraform and native ARM packaging use `ubuntu-24.04-arm`. Setup actions pin Node 22.23.5, Python 3.14.10, uv 0.8.17 and Terraform 1.13.5. Architecture-specific caches, checksum verification, a deployment build cache keyed by `scripts/build.py --inputs-digest` over artifact sources only (backend `tests/`, `frontend/e2e/`, `frontend/local-preview/`, Playwright configs and `*.test.ts(x)` files are excluded, so test-only changes reuse the cached build), encrypted plan bundles, immutable build artifacts and one-day artifact retention remain in place. Apply restores the exact approved plan and artifacts and is serialized for playground. After a successful apply, the separate `acceptance` job depends explicitly on `apply` and runs in a four-runner matrix under the shared deployment workflow concurrency group. It verifies the applied state object ETag before sending any live traffic, so a newer deployment cannot receive acceptance credit for an older apply. Each shard uses the read-only planning role with a scoped OIDC session to retrieve its own two Terraform-generated synthetic account credentials from encrypted SSM parameters and clears AWS credentials before launching the browser. Stale/expired plans require a fresh plan and review. Prior custom runner infrastructure has not been retired.
+General checks use `ubuntu-24.04`; backend container checks, Terraform and native ARM packaging use `ubuntu-24.04-arm`. Setup actions pin Node 22.23.5, Python 3.14.10, uv 0.8.17 and Terraform 1.13.5. Architecture-specific caches, checksum verification, a deployment build cache keyed by `scripts/build.py --inputs-digest` over artifact sources only (backend `tests/`, `frontend/e2e/`, `frontend/local-preview/`, Playwright configs and `*.test.ts(x)` files are excluded, so test-only changes reuse the cached build), private versioned saved plans, immutable standard build artifacts and one-day build retention remain in place. Apply restores the exact approved plan and artifacts and is serialized for playground. After a successful apply, the separate `acceptance` job depends explicitly on `apply` and runs in a four-runner matrix under the shared deployment workflow concurrency group. It verifies the applied state object ETag before sending any live traffic, so a newer deployment cannot receive acceptance credit for an older apply. Each shard uses the read-only planning role with a scoped OIDC session to retrieve its own two Terraform-generated synthetic account credentials from encrypted SSM parameters and clears AWS credentials before launching the browser. Stale/expired plans require a fresh plan and review. Prior custom runner infrastructure has not been retired.
 
 ## Terraform organization
 
@@ -38,17 +42,17 @@ Root Terraform files group resources by purpose. These are navigation boundaries
 within the same module; resource addresses, dependencies and state ownership do
 not depend on the filenames.
 
-| File in `infra/` | Purpose |
-| --- | --- |
-| `frontend.tf` | Cognito authentication, REST API, frontend assets, CloudFront, origin policies and WAF |
+| File in `infra/`          | Purpose                                                                                                           |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `frontend.tf`             | Cognito authentication, REST API, frontend assets, CloudFront, origin policies and WAF                            |
 | `infrastructure-tests.tf` | Synthetic browser/canary accounts, encrypted credentials, canary network, artifacts and on-demand acceptance runs |
-| `lambda.tf` | Signed packages, application functions, cleanup queues, shared IAM and encryption policies, logs and alarms |
-| `agentcore.tf` | Runtime images and endpoint, Guardrails, memory, managed prompts and AppConfig rollout |
-| `tools.tf` | Gateway, Cedar policies, tool adapters, quotas, Code Interpreter and restricted browser networking |
-| `investigation.tf` | Synthetic corpus database, reports, Knowledge Base, access policies and loader |
-| `grafana.tf` | Workspace access, telemetry data sources, dashboards and provisioning |
-| `variables.tf` | Root-module inputs |
-| `versions.tf` | Terraform/provider requirements, backend, provider instances and shared naming |
+| `lambda.tf`               | Signed packages, application functions, cleanup queues, shared IAM and encryption policies, logs and alarms       |
+| `agentcore.tf`            | Runtime images and endpoint, Guardrails, memory, managed prompts and AppConfig rollout                            |
+| `tools.tf`                | Gateway, Cedar policies, tool adapters, quotas, Code Interpreter and restricted browser networking                |
+| `investigation.tf`        | Synthetic corpus database, reports, Knowledge Base, access policies and loader                                    |
+| `grafana.tf`              | Workspace access, telemetry data sources, dashboards and provisioning                                             |
+| `variables.tf`            | Root-module inputs                                                                                                |
+| `versions.tf`             | Terraform/provider requirements, backend, provider instances and shared naming                                    |
 
 Keep supporting assets in their existing directories: `environments/`, `policies/`,
 `prompts/`, `browser/`, `canary/`, `openapi/` and `tests/`. Group related additions
@@ -57,7 +61,7 @@ or IAM policy.
 
 ## Backend service convention
 
-Each Python service under `backend/lambdas/<name>` or `backend/agentcore/<name>` has `src/`, `tests/`, `pyproject.toml` and `uv.lock`; AgentCore services also have a Dockerfile. Python application coverage must reach 85% across its entire source. Node services have package manifests, lint/test/build scripts and explicit packaged files. Service discovery and packaging remain managed by `scripts/services.py` and `scripts/build.py`. AgentCore images are packaged as inspected ARM64 image archives with an image-ID/checksum manifest inside the encrypted plan bundle. The required infrastructure scan also runs Checkov Dockerfile policies over AgentCore services. See the [Runtime service guide](../backend/agentcore/chat/README.md) for its HTTP contract and remaining deployment prerequisites.
+Each Python service under `backend/lambdas/<name>` or `backend/agentcore/<name>` has `src/`, `tests/`, `pyproject.toml` and `uv.lock`; AgentCore services also have a Dockerfile. Python application coverage must reach 85% across its entire source. Node services have package manifests, lint/test/build scripts and explicit packaged files. Service discovery and packaging remain managed by `scripts/services.py` and `scripts/build.py`. AgentCore images are packaged as inspected ARM64 image archives with an image-ID/checksum manifest inside the standard deployment build artifact. The required infrastructure scan also runs Checkov Dockerfile policies over AgentCore services. See the [Runtime service guide](../backend/agentcore/chat/README.md) for its HTTP contract and remaining deployment prerequisites.
 
 ## Repeatable Runtime images
 
@@ -86,8 +90,8 @@ unpinned transitive OS packages.
 The first approved deployment of this fix replaces the previously non-normalized
 image once. Repeating the same inputs should then leave the image publication
 helper, Runtime and endpoint unchanged. Existing image/archive verification,
-immutable tags, encrypted plan bundles and manual apply protection remain in place.
-No Terraform change suppression or new artifact storage is introduced.
+immutable tags, private versioned plans and manual apply protection remain in place.
+No Terraform change suppression is introduced.
 
 ## Local validation
 
@@ -100,7 +104,6 @@ Run applicable checks before pushing:
 - Infrastructure: build artifacts with `bash .github/ci/build.sh`; Terraform fmt, backend-disabled init, validate, mocked tests, TFLint and Checkov. Never run infrastructure/state mutations locally.
 
 Hosted suite equivalence, ARM execution on the target and timing comparisons remain required before runner migration acceptance. Compare at least three comparable cold/warm runs where available, separate queue time and approval waits from execution, record cache outcomes, and investigate a repeatable median increase exceeding both 5% and 5 seconds. Local mocks do not prove cloud acceptance.
-
 
 The infrastructure job also evaluates the actual Cedar policy templates using the pinned development-only Cedar WASM evaluator. Run `npm ci --prefix infra/tests/cedar --ignore-scripts --no-audit` followed by `npm --prefix infra/tests/cedar test` from the repository root. Terraform mock tests bind the deployed statements to those templates. Native Gateway enforcement and target invocation evidence still require approved cloud verification.
 
