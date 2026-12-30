@@ -13,6 +13,6 @@
 # S3 for HR files
 ###################
 
-resource "aws_s3_bucket" "hr-files" {
+resource "aws_s3_bucket" "tf-hr-files" {
   bucket = "hr-files"
 }
