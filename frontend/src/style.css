@@ -768,6 +768,7 @@ button[data-glass-host]:focus-visible {
   background: var(--surface);
   padding: 14px;
   box-shadow: var(--shadow-raised);
+  cursor: text;
 }
 .composer:has(textarea:focus-visible) {
   border-color: var(--accent);
@@ -777,9 +778,9 @@ button[data-glass-host]:focus-visible {
   min-width: 0;
   display: block;
   width: 100%;
-  min-height: 28px;
+  min-height: 36px;
   max-height: min(240px, 30dvh);
-  padding: 0 4px;
+  padding: 5px 4px;
   resize: none;
   border: 0;
   outline: none;

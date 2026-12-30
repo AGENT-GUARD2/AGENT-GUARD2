@@ -14,6 +14,24 @@ import {
 
 const answer = "Synthetic answer";
 
+// Clicking the composer padding focuses the input, whose text is centered in the container.
+test("composer: the whole container focuses the input and the text is centered", async ({
+  page,
+  api,
+}) => {
+  expect(api.messages).toEqual([]);
+  await login(page);
+  const box = await page.locator(".composer").boundingBox();
+  if (!box) throw new Error("Composer missing");
+  await page.mouse.click(box.x + 6, box.y + box.height - 4);
+  await expect(page.locator("#message")).toBeFocused();
+  const field = await page.locator("#message").boundingBox();
+  if (!field) throw new Error("Message input missing");
+  expect(
+    Math.abs(field.y + field.height / 2 - (box.y + box.height / 2)),
+  ).toBeLessThanOrEqual(1);
+});
+
 test.afterEach(async ({ page }, info) => {
   if (info.status === "passed") {
     const path = info.outputPath("proof.png");

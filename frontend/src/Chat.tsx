@@ -875,7 +875,14 @@ export default function Chat({
               {excessBytes === 1 ? "byte" : "bytes"} to send your message.
             </p>
           )}
-          <form className="composer" onSubmit={send}>
+          <form
+            className="composer"
+            onSubmit={send}
+            onClick={(e) => {
+              if (!(e.target as Element).closest("button, textarea"))
+                composer.current?.focus();
+            }}
+          >
             <label className="sr-only" htmlFor="message">
               Your message
             </label>
