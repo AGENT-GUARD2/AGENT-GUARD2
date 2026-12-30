@@ -105,6 +105,8 @@ const TRIGGER_PAD = 16
 const SEAM_OVERLAP = 1
 /** How much further than its cut that canvas is drawn (px): the browser smooths the cut, and reads the pixels beside it where a canvas does not lie on whole ones. */
 const SEAM_ROOM = 4
+/** This app keeps the menus plain glass: a press lights nothing (the engine's LIGHT is off too). */
+const PRESS_LIGHT = false
 const PAD = 28
 const PAD_BOTTOM = 56
 const TUNE = GOOEY
@@ -236,7 +238,7 @@ type Page = {
 const newPage = (): Page => ({ canvas: document.createElement('canvas'), ctx: null, key: '', at: 0, stale: true, fill: '', size: '', left: 0, top: 0, sx: 0, sy: 0, pinned: [], rigid: false, notes: [], scrolled: false, timer: 0 })
 
 /** The shared physics and shape of one popup: the anchor's canvas and the surface's both draw it. */
-function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: GlassPopupFrom) {
+function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: GlassPopupFrom, instant: boolean) {
   /** Its own tempo (the `tempo` prop), if it has one; else the page's (see GlassTempo in engine.ts). */
   let tempo: GlassTempo | undefined
   const quick = () => tempoOf(tempo) === 'quick'
@@ -471,7 +473,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     // A choice in a list lights the list around itself (GLOW.select): a list that stretches or
     // morphs out does it here, where that light can leave with the surface; a growing one
     // (a menu) leaves it to the engine, as every other surface does.
-    if (!host || (grows && inList)) return
+    if (!PRESS_LIGHT || !host || (grows && inList)) return
     // A growing surface takes no more of this light than the press: it stays at its point and
     // fades, without widening with the surface.
     if (grows) wide = false
@@ -1330,7 +1332,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
       step: (dt, still) => {
         // Turned by a key: this one frame takes the still path, which puts everything where it ends.
         const now = isOpen()
-        const snap = still || (now !== wasOpen && byKey)
+        const snap = still || (now !== wasOpen && (byKey || instant))
         wasOpen = now
         // The popup first: the control's swell reads where it has got to.
         const morphing = advance(dt, snap)
@@ -1820,9 +1822,9 @@ export function GlassPopupText({ children, delay = 0, className }: { children: s
 /** A control's children, each plain text among them in GlassPopupText: its label comes back letter by letter. */
 export const spellLabel = (children: ReactNode) => Children.map(children, (child) => (typeof child === 'string' && child.trim() ? <GlassPopupText>{child}</GlassPopupText> : child))
 
-/** One gooey popup: hand the result to its GlassPopupAnchor and GlassPopupSurface. `matchWidth` keeps the surface as wide as the anchor; `opening` picks the motion (see GlassPopupOpening) and `from` the way a morphing surface comes in (see GlassPopupFrom). */
-export function useGlassPopup({ matchWidth = false, opening = 'stretch', from = 'top', tempo, surface }: { matchWidth?: boolean; opening?: GlassPopupOpening; from?: GlassPopupFrom; tempo?: GlassTempo; surface?: GlassSurface } = {}): GlassPopup {
-  const popup = useMemo(() => createMorph(matchWidth, opening, from), [matchWidth, opening, from])
+/** One gooey popup: hand the result to its GlassPopupAnchor and GlassPopupSurface. `instant` skips the opening and closing motion for pointers too (as a key does), so the page can fade the popup. `matchWidth` keeps the surface as wide as the anchor; `opening` picks the motion (see GlassPopupOpening) and `from` the way a morphing surface comes in (see GlassPopupFrom). */
+export function useGlassPopup({ matchWidth = false, opening = 'stretch', from = 'top', tempo, surface, instant = false }: { matchWidth?: boolean; opening?: GlassPopupOpening; from?: GlassPopupFrom; tempo?: GlassTempo; instant?: boolean; surface?: GlassSurface } = {}): GlassPopup {
+  const popup = useMemo(() => createMorph(matchWidth, opening, from, instant), [matchWidth, opening, from, instant])
   // (Read on every frame: a change takes effect at once, with nothing made again.)
   popup.setTempo(tempo)
   popup.setSurface(useGlassSurface(surface, DEFAULT_SURFACE))

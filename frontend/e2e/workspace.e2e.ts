@@ -14,6 +14,42 @@ import {
 
 const answer = "Synthetic answer";
 
+// Clicking the composer padding focuses the input, whose text is centered in the container.
+test("composer: the whole container focuses the input and the text is centered", async ({
+  page,
+  api,
+}) => {
+  expect(api.messages).toEqual([]);
+  await login(page);
+  const box = await page.locator(".composer").boundingBox();
+  if (!box) throw new Error("Composer missing");
+  await page.mouse.click(box.x + 6, box.y + box.height - 4);
+  await expect(page.locator("#message")).toBeFocused();
+  const field = await page.locator("#message").boundingBox();
+  if (!field) throw new Error("Message input missing");
+  expect(
+    Math.abs(field.y + field.height / 2 - (box.y + box.height / 2)),
+  ).toBeLessThanOrEqual(1);
+});
+
+// The conversation actions trigger hides again after a pointer closes its menu.
+test("conversation actions trigger does not stay visible after the menu closes", async ({
+  page,
+  api,
+}) => {
+  expect(api.messages).toEqual([]);
+  await login(page);
+  await send(page, "hello");
+  const row = page.locator(".history-row").first();
+  const trigger = row.locator(".conversation-menu-trigger");
+  await row.hover();
+  await trigger.click();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.mouse.click(700, 300);
+  await expect(page.getByRole("menu")).toBeHidden();
+  await expect(trigger).toHaveCSS("opacity", "0");
+});
+
 test.afterEach(async ({ page }, info) => {
   if (info.status === "passed") {
     const path = info.outputPath("proof.png");

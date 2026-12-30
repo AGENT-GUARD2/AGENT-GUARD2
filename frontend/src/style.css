@@ -294,14 +294,19 @@ svg {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.conversation-menu-trigger > canvas {
+  display: none;
+}
 .conversation-menu-trigger {
+  transform: none !important;
+  scale: none !important;
   width: 28px;
   height: 28px;
   margin-inline-end: 4px;
   opacity: 0;
 }
 .history-row:hover .conversation-menu-trigger,
-.history-row:focus-within .conversation-menu-trigger,
+.history-row:has(:focus-visible) .conversation-menu-trigger,
 .conversation-menu-trigger[data-popup-open] {
   opacity: 1;
 }
@@ -342,19 +347,38 @@ svg {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  padding: 4px;
+  padding: 0;
+  overflow: hidden;
   background: var(--user);
 }
 .account-trigger:hover {
   background: var(--hover);
 }
-.account-trigger svg {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-}
 .account-trigger > span {
   display: block;
+  width: 100%;
+  height: 100%;
+}
+.account-trigger > span > span {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* The menu fades in instead of growing out of the trigger, so the trigger's content stays. */
+[data-glass-anchor][data-glass-morphing] > .floating-menu-label {
+  filter: none !important;
+}
+[data-glass-anchor][data-glass-morphing] .floating-menu-label svg {
+  opacity: 1 !important;
+}
+.account-trigger svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.account-trigger > span > svg {
+  width: 20px;
+  height: 20px;
 }
 .conversation-menu-positioner {
   z-index: 20;
@@ -382,6 +406,16 @@ button[data-glass-host]:focus-visible {
 }
 .conversation-menu[data-glass-popup] {
   box-shadow: none;
+  transition: opacity 0.16s ease;
+}
+.conversation-menu[data-glass-popup][data-starting-style],
+.conversation-menu[data-glass-popup][data-ending-style] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-menu[data-glass-popup] {
+    transition: none;
+  }
 }
 .conversation-menu[data-glass-popup][data-glass-off] {
   box-shadow: var(--shadow);
@@ -403,7 +437,18 @@ button[data-glass-host]:focus-visible {
   outline: none;
 }
 .conversation-menu-item[data-highlighted] {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  font-weight: 600;
+}
+.conversation-menu-item[data-highlighted] svg {
+  color: var(--accent);
+}
+@media (forced-colors: active) {
+  .conversation-menu-item[data-highlighted] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }
 .conversation-menu-item svg {
   width: 16px;
@@ -747,6 +792,7 @@ button[data-glass-host]:focus-visible {
   background: var(--surface);
   padding: 14px;
   box-shadow: var(--shadow-raised);
+  cursor: text;
 }
 .composer:has(textarea:focus-visible) {
   border-color: var(--accent);
@@ -756,9 +802,9 @@ button[data-glass-host]:focus-visible {
   min-width: 0;
   display: block;
   width: 100%;
-  min-height: 28px;
+  min-height: 36px;
   max-height: min(240px, 30dvh);
-  padding: 0 4px;
+  padding: 5px 4px;
   resize: none;
   border: 0;
   outline: none;

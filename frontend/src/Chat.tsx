@@ -17,7 +17,7 @@ import {
   PlusIcon,
   StopIcon,
   TrashIcon,
-  UserCircleIcon,
+  UserIcon,
 } from "@heroicons/react/20/solid";
 import { Avatar, Style } from "@dicebear/core";
 import glyphs from "@dicebear/styles/glyphs.json";
@@ -718,7 +718,7 @@ export default function Chat({
                         dangerouslySetInnerHTML={{ __html: accountAvatar }}
                       />
                     ) : (
-                      <UserCircleIcon aria-hidden="true" />
+                      <UserIcon aria-hidden="true" />
                     )
                   }
                 >
@@ -875,7 +875,14 @@ export default function Chat({
               {excessBytes === 1 ? "byte" : "bytes"} to send your message.
             </p>
           )}
-          <form className="composer" onSubmit={send}>
+          <form
+            className="composer"
+            onSubmit={send}
+            onClick={(e) => {
+              if (!(e.target as Element).closest("button, textarea"))
+                composer.current?.focus();
+            }}
+          >
             <label className="sr-only" htmlFor="message">
               Your message
             </label>
