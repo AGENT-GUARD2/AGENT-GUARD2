@@ -1,40 +1,40 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-30T16:21:12.831497Z",
+  "generatedAt": "2026-12-30T16:55:32.689314Z",
   "title": "Design System: Agent-Guard",
   "extensions": {
     "colorMeta": {
       "canvas": {
         "role": "neutral",
-        "displayName": "Light Canvas",
+        "displayName": "Canvas",
         "tonalRamp": [
-          "oklch(15.0% 0.0012 84.6)",
-          "oklch(26.4% 0.0022 84.6)",
-          "oklch(37.9% 0.0029 84.6)",
-          "oklch(49.3% 0.0029 84.6)",
-          "oklch(60.7% 0.0029 84.6)",
-          "oklch(72.1% 0.0029 84.6)",
-          "oklch(83.6% 0.0019 84.6)",
-          "oklch(95.0% 0.0006 84.6)"
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
         ]
       },
       "sidebar": {
         "role": "neutral",
-        "displayName": "Light Sidebar",
+        "displayName": "Sidebar",
         "tonalRamp": [
-          "oklch(15.0% 0.0023 95.1)",
-          "oklch(26.4% 0.0041 95.1)",
-          "oklch(37.9% 0.0054 95.1)",
-          "oklch(49.3% 0.0054 95.1)",
-          "oklch(60.7% 0.0054 95.1)",
-          "oklch(72.1% 0.0054 95.1)",
-          "oklch(83.6% 0.0036 95.1)",
-          "oklch(95.0% 0.0011 95.1)"
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
         ]
       },
       "surface": {
         "role": "neutral",
-        "displayName": "Light Surface",
+        "displayName": "Surface",
         "tonalRamp": [
           "oklch(15.0% 0.0000 89.9)",
           "oklch(26.4% 0.0000 89.9)",
@@ -48,105 +48,105 @@
       },
       "hover": {
         "role": "neutral",
-        "displayName": "Light Hover",
+        "displayName": "Hover",
         "tonalRamp": [
-          "oklch(15.0% 0.0035 98.9)",
-          "oklch(26.4% 0.0061 98.9)",
-          "oklch(37.9% 0.0081 98.9)",
-          "oklch(49.3% 0.0081 98.9)",
-          "oklch(60.7% 0.0081 98.9)",
-          "oklch(72.1% 0.0081 98.9)",
-          "oklch(83.6% 0.0053 98.9)",
-          "oklch(95.0% 0.0016 98.9)"
+          "oklch(15.0% 0.0017 286.3)",
+          "oklch(26.4% 0.0030 286.3)",
+          "oklch(37.9% 0.0040 286.3)",
+          "oklch(49.3% 0.0040 286.3)",
+          "oklch(60.7% 0.0040 286.3)",
+          "oklch(72.1% 0.0040 286.3)",
+          "oklch(83.6% 0.0026 286.3)",
+          "oklch(95.0% 0.0008 286.3)"
         ]
       },
       "user": {
         "role": "neutral",
-        "displayName": "Light User",
+        "displayName": "User",
         "tonalRamp": [
-          "oklch(15.0% 0.0029 97.4)",
-          "oklch(26.4% 0.0051 97.4)",
-          "oklch(37.9% 0.0067 97.4)",
-          "oklch(49.3% 0.0067 97.4)",
-          "oklch(60.7% 0.0067 97.4)",
-          "oklch(72.1% 0.0067 97.4)",
-          "oklch(83.6% 0.0044 97.4)",
-          "oklch(95.0% 0.0013 97.4)"
+          "oklch(15.0% 0.0017 286.3)",
+          "oklch(26.4% 0.0030 286.3)",
+          "oklch(37.9% 0.0040 286.3)",
+          "oklch(49.3% 0.0040 286.3)",
+          "oklch(60.7% 0.0040 286.3)",
+          "oklch(72.1% 0.0040 286.3)",
+          "oklch(83.6% 0.0026 286.3)",
+          "oklch(95.0% 0.0008 286.3)"
         ]
       },
       "text": {
         "role": "neutral",
-        "displayName": "Light Text",
+        "displayName": "Text",
         "tonalRamp": [
-          "oklch(15.0% 0.0039 145.3)",
-          "oklch(26.4% 0.0069 145.3)",
-          "oklch(37.9% 0.0091 145.3)",
-          "oklch(49.3% 0.0091 145.3)",
-          "oklch(60.7% 0.0091 145.3)",
-          "oklch(72.1% 0.0091 145.3)",
-          "oklch(83.6% 0.0060 145.3)",
-          "oklch(95.0% 0.0018 145.3)"
+          "oklch(15.0% 0.0056 285.5)",
+          "oklch(26.4% 0.0098 285.5)",
+          "oklch(37.9% 0.0130 285.5)",
+          "oklch(49.3% 0.0130 285.5)",
+          "oklch(60.7% 0.0130 285.5)",
+          "oklch(72.1% 0.0130 285.5)",
+          "oklch(83.6% 0.0085 285.5)",
+          "oklch(95.0% 0.0026 285.5)"
         ]
       },
       "secondary": {
         "role": "neutral",
-        "displayName": "Light Secondary",
+        "displayName": "Secondary",
         "tonalRamp": [
-          "oklch(15.0% 0.0059 133.5)",
-          "oklch(26.4% 0.0105 133.5)",
-          "oklch(37.9% 0.0139 133.5)",
-          "oklch(49.3% 0.0139 133.5)",
-          "oklch(60.7% 0.0139 133.5)",
-          "oklch(72.1% 0.0139 133.5)",
-          "oklch(83.6% 0.0091 133.5)",
-          "oklch(95.0% 0.0028 133.5)"
+          "oklch(15.0% 0.0068 285.8)",
+          "oklch(26.4% 0.0119 285.8)",
+          "oklch(37.9% 0.0158 285.8)",
+          "oklch(49.3% 0.0158 285.8)",
+          "oklch(60.7% 0.0158 285.8)",
+          "oklch(72.1% 0.0158 285.8)",
+          "oklch(83.6% 0.0104 285.8)",
+          "oklch(95.0% 0.0032 285.8)"
         ]
       },
       "muted": {
         "role": "neutral",
-        "displayName": "Light Muted",
+        "displayName": "Muted",
         "tonalRamp": [
-          "oklch(15.0% 0.0073 132.6)",
-          "oklch(26.4% 0.0129 132.6)",
-          "oklch(37.9% 0.0171 132.6)",
-          "oklch(49.3% 0.0171 132.6)",
-          "oklch(60.7% 0.0171 132.6)",
-          "oklch(72.1% 0.0171 132.6)",
-          "oklch(83.6% 0.0112 132.6)",
-          "oklch(95.0% 0.0034 132.6)"
+          "oklch(15.0% 0.0067 285.8)",
+          "oklch(26.4% 0.0119 285.8)",
+          "oklch(37.9% 0.0157 285.8)",
+          "oklch(49.3% 0.0157 285.8)",
+          "oklch(60.7% 0.0157 285.8)",
+          "oklch(72.1% 0.0157 285.8)",
+          "oklch(83.6% 0.0103 285.8)",
+          "oklch(95.0% 0.0031 285.8)"
         ]
       },
       "line": {
         "role": "neutral",
-        "displayName": "Light Line",
+        "displayName": "Line",
         "tonalRamp": [
-          "oklch(15.0% 0.0046 112.4)",
-          "oklch(26.4% 0.0081 112.4)",
-          "oklch(37.9% 0.0108 112.4)",
-          "oklch(49.3% 0.0108 112.4)",
-          "oklch(60.7% 0.0108 112.4)",
-          "oklch(72.1% 0.0108 112.4)",
-          "oklch(83.6% 0.0071 112.4)",
-          "oklch(95.0% 0.0022 112.4)"
+          "oklch(15.0% 0.0000 89.9)",
+          "oklch(26.4% 0.0000 89.9)",
+          "oklch(37.9% 0.0000 89.9)",
+          "oklch(49.3% 0.0000 89.9)",
+          "oklch(60.7% 0.0000 89.9)",
+          "oklch(72.1% 0.0000 89.9)",
+          "oklch(83.6% 0.0000 89.9)",
+          "oklch(95.0% 0.0000 89.9)"
         ]
       },
       "accent": {
         "role": "primary",
-        "displayName": "Light Accent",
+        "displayName": "Accent",
         "tonalRamp": [
-          "oklch(15.0% 0.0159 153.2)",
-          "oklch(26.4% 0.0280 153.2)",
-          "oklch(37.9% 0.0372 153.2)",
-          "oklch(49.3% 0.0372 153.2)",
-          "oklch(60.7% 0.0372 153.2)",
-          "oklch(72.1% 0.0372 153.2)",
-          "oklch(83.6% 0.0244 153.2)",
-          "oklch(95.0% 0.0074 153.2)"
+          "oklch(15.0% 0.0388 272.1)",
+          "oklch(26.4% 0.0684 272.1)",
+          "oklch(37.9% 0.0906 272.1)",
+          "oklch(49.3% 0.0906 272.1)",
+          "oklch(60.7% 0.0906 272.1)",
+          "oklch(72.1% 0.0906 272.1)",
+          "oklch(83.6% 0.0594 272.1)",
+          "oklch(95.0% 0.0181 272.1)"
         ]
       },
       "on-accent": {
-        "role": "primary",
-        "displayName": "Light On Accent",
+        "role": "neutral",
+        "displayName": "On Accent",
         "tonalRamp": [
           "oklch(15.0% 0.0000 89.9)",
           "oklch(26.4% 0.0000 89.9)",
@@ -160,7 +160,7 @@
       },
       "danger": {
         "role": "neutral",
-        "displayName": "Light Danger",
+        "displayName": "Danger",
         "tonalRamp": [
           "oklch(15.0% 0.0581 27.5)",
           "oklch(26.4% 0.1023 27.5)",
@@ -174,7 +174,7 @@
       },
       "danger-surface": {
         "role": "neutral",
-        "displayName": "Light Danger Surface",
+        "displayName": "Danger Surface",
         "tonalRamp": [
           "oklch(15.0% 0.0054 35.7)",
           "oklch(26.4% 0.0095 35.7)",
@@ -188,170 +188,212 @@
       },
       "selection": {
         "role": "neutral",
-        "displayName": "Light Selection",
+        "displayName": "Selection",
         "tonalRamp": [
-          "oklch(15.0% 0.0085 135.8)",
-          "oklch(26.4% 0.0150 135.8)",
-          "oklch(37.9% 0.0199 135.8)",
-          "oklch(49.3% 0.0199 135.8)",
-          "oklch(60.7% 0.0199 135.8)",
-          "oklch(72.1% 0.0199 135.8)",
-          "oklch(83.6% 0.0130 135.8)",
-          "oklch(95.0% 0.0040 135.8)"
+          "oklch(15.0% 0.0093 286.0)",
+          "oklch(26.4% 0.0163 286.0)",
+          "oklch(37.9% 0.0216 286.0)",
+          "oklch(49.3% 0.0216 286.0)",
+          "oklch(60.7% 0.0216 286.0)",
+          "oklch(72.1% 0.0216 286.0)",
+          "oklch(83.6% 0.0142 286.0)",
+          "oklch(95.0% 0.0043 286.0)"
+        ]
+      },
+      "indigo": {
+        "role": "primary",
+        "displayName": "Indigo",
+        "tonalRamp": [
+          "oklch(15.0% 0.0388 272.1)",
+          "oklch(26.4% 0.0684 272.1)",
+          "oklch(37.9% 0.0906 272.1)",
+          "oklch(49.3% 0.0906 272.1)",
+          "oklch(60.7% 0.0906 272.1)",
+          "oklch(72.1% 0.0906 272.1)",
+          "oklch(83.6% 0.0594 272.1)",
+          "oklch(95.0% 0.0181 272.1)"
+        ]
+      },
+      "midnight": {
+        "role": "primary",
+        "displayName": "Midnight",
+        "tonalRamp": [
+          "oklch(15.0% 0.0561 283.6)",
+          "oklch(26.4% 0.0987 283.6)",
+          "oklch(37.9% 0.1308 283.6)",
+          "oklch(49.3% 0.1308 283.6)",
+          "oklch(60.7% 0.1308 283.6)",
+          "oklch(72.1% 0.1308 283.6)",
+          "oklch(83.6% 0.0858 283.6)",
+          "oklch(95.0% 0.0262 283.6)"
+        ]
+      },
+      "plum": {
+        "role": "primary",
+        "displayName": "Plum",
+        "tonalRamp": [
+          "oklch(15.0% 0.0758 343.5)",
+          "oklch(26.4% 0.1334 343.5)",
+          "oklch(37.9% 0.1768 343.5)",
+          "oklch(49.3% 0.1768 343.5)",
+          "oklch(60.7% 0.1768 343.5)",
+          "oklch(72.1% 0.1768 343.5)",
+          "oklch(83.6% 0.1160 343.5)",
+          "oklch(95.0% 0.0354 343.5)"
         ]
       },
       "dark-canvas": {
         "role": "neutral",
         "displayName": "Dark Canvas",
         "tonalRamp": [
-          "oklch(15.0% 0.0037 137.8)",
-          "oklch(26.4% 0.0065 137.8)",
-          "oklch(37.9% 0.0086 137.8)",
-          "oklch(49.3% 0.0086 137.8)",
-          "oklch(60.7% 0.0086 137.8)",
-          "oklch(72.1% 0.0086 137.8)",
-          "oklch(83.6% 0.0056 137.8)",
-          "oklch(95.0% 0.0017 137.8)"
+          "oklch(15.0% 0.0034 285.7)",
+          "oklch(26.4% 0.0059 285.7)",
+          "oklch(37.9% 0.0079 285.7)",
+          "oklch(49.3% 0.0079 285.7)",
+          "oklch(60.7% 0.0079 285.7)",
+          "oklch(72.1% 0.0079 285.7)",
+          "oklch(83.6% 0.0052 285.7)",
+          "oklch(95.0% 0.0016 285.7)"
         ]
       },
       "dark-sidebar": {
         "role": "neutral",
         "displayName": "Dark Sidebar",
         "tonalRamp": [
-          "oklch(15.0% 0.0038 137.8)",
-          "oklch(26.4% 0.0067 137.8)",
-          "oklch(37.9% 0.0088 137.8)",
-          "oklch(49.3% 0.0088 137.8)",
-          "oklch(60.7% 0.0088 137.8)",
-          "oklch(72.1% 0.0088 137.8)",
-          "oklch(83.6% 0.0058 137.8)",
-          "oklch(95.0% 0.0018 137.8)"
+          "oklch(15.0% 0.0026 285.8)",
+          "oklch(26.4% 0.0046 285.8)",
+          "oklch(37.9% 0.0061 285.8)",
+          "oklch(49.3% 0.0061 285.8)",
+          "oklch(60.7% 0.0061 285.8)",
+          "oklch(72.1% 0.0061 285.8)",
+          "oklch(83.6% 0.0040 285.8)",
+          "oklch(95.0% 0.0012 285.8)"
         ]
       },
       "dark-surface": {
         "role": "neutral",
         "displayName": "Dark Surface",
         "tonalRamp": [
-          "oklch(15.0% 0.0052 135.0)",
-          "oklch(26.4% 0.0091 135.0)",
-          "oklch(37.9% 0.0121 135.0)",
-          "oklch(49.3% 0.0121 135.0)",
-          "oklch(60.7% 0.0121 135.0)",
-          "oklch(72.1% 0.0121 135.0)",
-          "oklch(83.6% 0.0079 135.0)",
-          "oklch(95.0% 0.0024 135.0)"
+          "oklch(15.0% 0.0040 285.7)",
+          "oklch(26.4% 0.0071 285.7)",
+          "oklch(37.9% 0.0094 285.7)",
+          "oklch(49.3% 0.0094 285.7)",
+          "oklch(60.7% 0.0094 285.7)",
+          "oklch(72.1% 0.0094 285.7)",
+          "oklch(83.6% 0.0062 285.7)",
+          "oklch(95.0% 0.0019 285.7)"
         ]
       },
       "dark-hover": {
         "role": "neutral",
         "displayName": "Dark Hover",
         "tonalRamp": [
-          "oklch(15.0% 0.0081 132.8)",
-          "oklch(26.4% 0.0143 132.8)",
-          "oklch(37.9% 0.0189 132.8)",
-          "oklch(49.3% 0.0189 132.8)",
-          "oklch(60.7% 0.0189 132.8)",
-          "oklch(72.1% 0.0189 132.8)",
-          "oklch(83.6% 0.0124 132.8)",
-          "oklch(95.0% 0.0038 132.8)"
+          "oklch(15.0% 0.0054 285.6)",
+          "oklch(26.4% 0.0095 285.6)",
+          "oklch(37.9% 0.0126 285.6)",
+          "oklch(49.3% 0.0126 285.6)",
+          "oklch(60.7% 0.0126 285.6)",
+          "oklch(72.1% 0.0126 285.6)",
+          "oklch(83.6% 0.0083 285.6)",
+          "oklch(95.0% 0.0025 285.6)"
         ]
       },
       "dark-user": {
         "role": "neutral",
         "displayName": "Dark User",
         "tonalRamp": [
-          "oklch(15.0% 0.0066 133.6)",
-          "oklch(26.4% 0.0117 133.6)",
-          "oklch(37.9% 0.0155 133.6)",
-          "oklch(49.3% 0.0155 133.6)",
-          "oklch(60.7% 0.0155 133.6)",
-          "oklch(72.1% 0.0155 133.6)",
-          "oklch(83.6% 0.0102 133.6)",
-          "oklch(95.0% 0.0031 133.6)"
+          "oklch(15.0% 0.0055 285.5)",
+          "oklch(26.4% 0.0097 285.5)",
+          "oklch(37.9% 0.0128 285.5)",
+          "oklch(49.3% 0.0128 285.5)",
+          "oklch(60.7% 0.0128 285.5)",
+          "oklch(72.1% 0.0128 285.5)",
+          "oklch(83.6% 0.0084 285.5)",
+          "oklch(95.0% 0.0026 285.5)"
         ]
       },
       "dark-text": {
         "role": "neutral",
         "displayName": "Dark Text",
         "tonalRamp": [
-          "oklch(15.0% 0.0035 121.6)",
-          "oklch(26.4% 0.0062 121.6)",
-          "oklch(37.9% 0.0083 121.6)",
-          "oklch(49.3% 0.0083 121.6)",
-          "oklch(60.7% 0.0083 121.6)",
-          "oklch(72.1% 0.0083 121.6)",
-          "oklch(83.6% 0.0054 121.6)",
-          "oklch(95.0% 0.0017 121.6)"
+          "oklch(15.0% 0.0023 286.3)",
+          "oklch(26.4% 0.0040 286.3)",
+          "oklch(37.9% 0.0053 286.3)",
+          "oklch(49.3% 0.0053 286.3)",
+          "oklch(60.7% 0.0053 286.3)",
+          "oklch(72.1% 0.0053 286.3)",
+          "oklch(83.6% 0.0035 286.3)",
+          "oklch(95.0% 0.0011 286.3)"
         ]
       },
       "dark-secondary": {
         "role": "neutral",
         "displayName": "Dark Secondary",
         "tonalRamp": [
-          "oklch(15.0% 0.0084 130.2)",
-          "oklch(26.4% 0.0148 130.2)",
-          "oklch(37.9% 0.0196 130.2)",
-          "oklch(49.3% 0.0196 130.2)",
-          "oklch(60.7% 0.0196 130.2)",
-          "oklch(72.1% 0.0196 130.2)",
-          "oklch(83.6% 0.0129 130.2)",
-          "oklch(95.0% 0.0039 130.2)"
+          "oklch(15.0% 0.0060 286.1)",
+          "oklch(26.4% 0.0106 286.1)",
+          "oklch(37.9% 0.0140 286.1)",
+          "oklch(49.3% 0.0140 286.1)",
+          "oklch(60.7% 0.0140 286.1)",
+          "oklch(72.1% 0.0140 286.1)",
+          "oklch(83.6% 0.0092 286.1)",
+          "oklch(95.0% 0.0028 286.1)"
         ]
       },
       "dark-muted": {
         "role": "neutral",
         "displayName": "Dark Muted",
         "tonalRamp": [
-          "oklch(15.0% 0.0099 130.1)",
-          "oklch(26.4% 0.0174 130.1)",
-          "oklch(37.9% 0.0231 130.1)",
-          "oklch(49.3% 0.0231 130.1)",
-          "oklch(60.7% 0.0231 130.1)",
-          "oklch(72.1% 0.0231 130.1)",
-          "oklch(83.6% 0.0151 130.1)",
-          "oklch(95.0% 0.0046 130.1)"
+          "oklch(15.0% 0.0073 286.0)",
+          "oklch(26.4% 0.0129 286.0)",
+          "oklch(37.9% 0.0171 286.0)",
+          "oklch(49.3% 0.0171 286.0)",
+          "oklch(60.7% 0.0171 286.0)",
+          "oklch(72.1% 0.0171 286.0)",
+          "oklch(83.6% 0.0112 286.0)",
+          "oklch(95.0% 0.0034 286.0)"
         ]
       },
       "dark-line": {
         "role": "neutral",
         "displayName": "Dark Line",
         "tonalRamp": [
-          "oklch(15.0% 0.0095 132.2)",
-          "oklch(26.4% 0.0166 132.2)",
-          "oklch(37.9% 0.0221 132.2)",
-          "oklch(49.3% 0.0221 132.2)",
-          "oklch(60.7% 0.0221 132.2)",
-          "oklch(72.1% 0.0221 132.2)",
-          "oklch(83.6% 0.0145 132.2)",
-          "oklch(95.0% 0.0044 132.2)"
+          "oklch(15.0% 0.0066 285.6)",
+          "oklch(26.4% 0.0117 285.6)",
+          "oklch(37.9% 0.0155 285.6)",
+          "oklch(49.3% 0.0155 285.6)",
+          "oklch(60.7% 0.0155 285.6)",
+          "oklch(72.1% 0.0155 285.6)",
+          "oklch(83.6% 0.0101 285.6)",
+          "oklch(95.0% 0.0031 285.6)"
         ]
       },
       "dark-accent": {
         "role": "primary",
         "displayName": "Dark Accent",
         "tonalRamp": [
-          "oklch(15.0% 0.0170 133.3)",
-          "oklch(26.4% 0.0300 133.3)",
-          "oklch(37.9% 0.0397 133.3)",
-          "oklch(49.3% 0.0397 133.3)",
-          "oklch(60.7% 0.0397 133.3)",
-          "oklch(72.1% 0.0397 133.3)",
-          "oklch(83.6% 0.0260 133.3)",
-          "oklch(95.0% 0.0079 133.3)"
+          "oklch(15.0% 0.0135 287.7)",
+          "oklch(26.4% 0.0237 287.7)",
+          "oklch(37.9% 0.0315 287.7)",
+          "oklch(49.3% 0.0315 287.7)",
+          "oklch(60.7% 0.0315 287.7)",
+          "oklch(72.1% 0.0315 287.7)",
+          "oklch(83.6% 0.0206 287.7)",
+          "oklch(95.0% 0.0063 287.7)"
         ]
       },
       "dark-on-accent": {
-        "role": "primary",
+        "role": "neutral",
         "displayName": "Dark On Accent",
         "tonalRamp": [
-          "oklch(15.0% 0.0108 137.9)",
-          "oklch(26.4% 0.0190 137.9)",
-          "oklch(37.9% 0.0252 137.9)",
-          "oklch(49.3% 0.0252 137.9)",
-          "oklch(60.7% 0.0252 137.9)",
-          "oklch(72.1% 0.0252 137.9)",
-          "oklch(83.6% 0.0165 137.9)",
-          "oklch(95.0% 0.0050 137.9)"
+          "oklch(15.0% 0.0169 283.2)",
+          "oklch(26.4% 0.0297 283.2)",
+          "oklch(37.9% 0.0393 283.2)",
+          "oklch(49.3% 0.0393 283.2)",
+          "oklch(60.7% 0.0393 283.2)",
+          "oklch(72.1% 0.0393 283.2)",
+          "oklch(83.6% 0.0258 283.2)",
+          "oklch(95.0% 0.0079 283.2)"
         ]
       },
       "dark-danger": {
@@ -386,14 +428,14 @@
         "role": "neutral",
         "displayName": "Dark Selection",
         "tonalRamp": [
-          "oklch(15.0% 0.0167 132.8)",
-          "oklch(26.4% 0.0294 132.8)",
-          "oklch(37.9% 0.0390 132.8)",
-          "oklch(49.3% 0.0390 132.8)",
-          "oklch(60.7% 0.0390 132.8)",
-          "oklch(72.1% 0.0390 132.8)",
-          "oklch(83.6% 0.0256 132.8)",
-          "oklch(95.0% 0.0078 132.8)"
+          "oklch(15.0% 0.0205 288.7)",
+          "oklch(26.4% 0.0361 288.7)",
+          "oklch(37.9% 0.0479 288.7)",
+          "oklch(49.3% 0.0479 288.7)",
+          "oklch(60.7% 0.0479 288.7)",
+          "oklch(72.1% 0.0479 288.7)",
+          "oklch(83.6% 0.0314 288.7)",
+          "oklch(95.0% 0.0096 288.7)"
         ]
       }
     },
@@ -434,7 +476,7 @@
     "shadows": [
       {
         "name": "menu-light",
-        "value": "0 8px 32px rgb(34 40 31 / 10%)",
+        "value": "0 8px 32px rgb(25 25 40 / 10%)",
         "purpose": "Lifted menus in system light mode."
       },
       {
@@ -447,17 +489,17 @@
       {
         "name": "ease",
         "value": "cubic-bezier(0.23, 1, 0.32, 1)",
-        "purpose": "Shared interaction easing."
+        "purpose": "Shared CSS and position-animation easing."
       },
       {
         "name": "color-feedback",
         "value": "160ms",
-        "purpose": "Button, link and panel-icon color/opacity feedback."
+        "purpose": "Button/link and panel-icon feedback."
       },
       {
         "name": "press-feedback",
         "value": "120ms",
-        "purpose": "Button scale feedback."
+        "purpose": "Button scale feedback; send scales to .95."
       },
       {
         "name": "menu-feedback",
@@ -465,9 +507,39 @@
         "purpose": "Menu opacity and scale."
       },
       {
-        "name": "drawer-feedback",
+        "name": "desktop-history",
+        "value": "320ms",
+        "purpose": "Sidebar translation, paired with 200ms opacity."
+      },
+      {
+        "name": "content-position",
+        "value": "280ms",
+        "purpose": "Position-only WAAPI after desktop history width changes; skipped for reduced motion and cancelled if that preference becomes active."
+      },
+      {
+        "name": "mobile-history",
         "value": "200ms",
-        "purpose": "Mobile drawer translation and scrim opacity."
+        "purpose": "Mobile drawer and scrim."
+      },
+      {
+        "name": "activity-disclosure",
+        "value": "240ms",
+        "purpose": "Grid-row expansion/collapse, paired with 200ms opacity."
+      },
+      {
+        "name": "user-message-entry",
+        "value": "240ms",
+        "purpose": "Opacity, 10px translation and .98 scale into place."
+      },
+      {
+        "name": "surface-entry",
+        "value": "280ms",
+        "purpose": "Empty-state star and form, 8px translation; heading has 60ms delay."
+      },
+      {
+        "name": "assistant-entry",
+        "value": "200ms",
+        "purpose": "Assistant content enters from 8px below."
       }
     ],
     "breakpoints": [
@@ -486,9 +558,9 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Main authentication action; the same treatment serves sign-in, password setup and recovery.",
+      "description": "Indigo-to-midnight authentication action shared by sign-in, password setup and recovery.",
       "html": "<button class=\"ds-primary\">Sign in</button>",
-      "css": ".ds-primary{min-height:48px;padding:12px 20px;border:0;border-radius:10px;background:var(--accent, #485e4e);color:var(--on-accent, #fff);font:500 14px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-primary{min-height:48px;padding:12px 20px;border:0;border-radius:10px;background:var(--accent, #bacab0);color:var(--on-accent, #20291d);font:500 14px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-primary:hover:not(:disabled){background:var(--text, #292d29);color:var(--canvas, #fcfbf9);}@media(prefers-color-scheme:dark){.ds-primary:hover:not(:disabled){background:var(--text, #ebede7);color:var(--canvas, #20231f);}}.ds-primary:focus-visible{outline:2px solid var(--accent, #485e4e);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-primary:focus-visible{outline:2px solid var(--accent, #bacab0);outline-offset:4px;}}.ds-primary:active:not(:disabled){transform:scale(.97)}.ds-primary:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "css": ".ds-primary{min-height:48px;padding:12px 20px;border:0;border-radius:10px;background:linear-gradient(130deg,var(--indigo, #2d386c),var(--midnight, #291a6a));color:#fff;font:500 14px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-primary{min-height:48px;padding:12px 20px;border:0;border-radius:10px;background:linear-gradient(130deg,var(--indigo, #2d386c),var(--midnight, #291a6a));color:#fff;font:500 14px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-primary:hover:not(:disabled){background:var(--text, #24242b);color:var(--canvas, #fafafa);}@media(prefers-color-scheme:dark){.ds-primary:hover:not(:disabled){background:var(--text, #eeeef2);color:var(--canvas, #17171b);}}.ds-primary:focus-visible{outline:2px solid var(--accent, #2d386c);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-primary:focus-visible{outline:2px solid var(--accent, #d5d4eb);outline-offset:4px;}}.ds-primary:active:not(:disabled){transform:scale(.97)}.ds-primary:disabled{opacity:.45;cursor:default}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
     },
     {
       "name": "Panel Icon Button",
@@ -496,7 +568,7 @@
       "refersTo": "button-icon",
       "description": "Geometric history toggle, shown in its open state.",
       "html": "<button class=\"ds-icon\" aria-label=\"Close sidebar\"><svg viewBox=\"0 0 24 24\" fill=\"none\" aria-hidden=\"true\"><rect x=\"3\" y=\"4.5\" width=\"18\" height=\"15\" rx=\"4\" stroke=\"currentColor\" stroke-width=\"1.5\"/><path d=\"M9 5v14\" stroke=\"currentColor\" stroke-width=\"1.5\"/><rect x=\"4.5\" y=\"6\" width=\"3\" height=\"12\" rx=\"1.5\" fill=\"currentColor\" opacity=\".5\"/><path d=\"M12.5 9h5M12.5 12h3\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg></button>",
-      "css": ".ds-icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #62675f);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #b6bdb0);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-icon svg{width:20px;height:20px}.ds-icon:hover{background:var(--hover, #e8e7e1);color:var(--text, #292d29);}@media(prefers-color-scheme:dark){.ds-icon:hover{background:var(--hover, #343a30);color:var(--text, #ebede7);}}.ds-icon:focus-visible{outline:2px solid var(--accent, #485e4e);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-icon:focus-visible{outline:2px solid var(--accent, #bacab0);outline-offset:4px;}}.ds-icon:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "css": ".ds-icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #60606a);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-icon{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #b9b9c3);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-icon svg{width:20px;height:20px}.ds-icon:hover{background:var(--hover, #e5e5e8);color:var(--text, #24242b);}@media(prefers-color-scheme:dark){.ds-icon:hover{background:var(--hover, #2b2b32);color:var(--text, #eeeef2);}}.ds-icon:focus-visible{outline:2px solid var(--accent, #2d386c);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-icon:focus-visible{outline:2px solid var(--accent, #d5d4eb);outline-offset:4px;}}.ds-icon:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
     },
     {
       "name": "Text Button",
@@ -504,7 +576,7 @@
       "refersTo": "button-text",
       "description": "Quiet secondary action used for password recovery and return navigation.",
       "html": "<button class=\"ds-text\">Forgot password?</button>",
-      "css": ".ds-text{padding:4px 0;border:0;border-radius:4px;background:transparent;color:var(--secondary, #62675f);font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-text{padding:4px 0;border:0;border-radius:4px;background:transparent;color:var(--secondary, #b6bdb0);font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-text:hover{color:var(--text, #292d29);text-decoration:underline;text-underline-offset:4px;}@media(prefers-color-scheme:dark){.ds-text:hover{color:var(--text, #ebede7);text-decoration:underline;text-underline-offset:4px;}}.ds-text:focus-visible{outline:2px solid var(--accent, #485e4e);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-text:focus-visible{outline:2px solid var(--accent, #bacab0);outline-offset:4px;}}.ds-text:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "css": ".ds-text{padding:4px 0;border:0;border-radius:4px;background:transparent;color:var(--secondary, #60606a);font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-text{padding:4px 0;border:0;border-radius:4px;background:transparent;color:var(--secondary, #b9b9c3);font:400 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-text:hover{color:var(--text, #24242b);text-decoration:underline;text-underline-offset:4px;}@media(prefers-color-scheme:dark){.ds-text:hover{color:var(--text, #eeeef2);text-decoration:underline;text-underline-offset:4px;}}.ds-text:focus-visible{outline:2px solid var(--accent, #2d386c);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-text:focus-visible{outline:2px solid var(--accent, #d5d4eb);outline-offset:4px;}}.ds-text:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
     },
     {
       "name": "Authentication Field",
@@ -512,7 +584,7 @@
       "refersTo": "input-auth",
       "description": "Visible label and opaque field shared by every authentication stage.",
       "html": "<label class=\"ds-field\">Email address<input type=\"email\" placeholder=\"you@company.com\" autocomplete=\"username\"></label>",
-      "css": ".ds-field{display:flex;flex-direction:column;gap:8px;max-width:340px;color:var(--text, #292d29);font:500 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-field{display:flex;flex-direction:column;gap:8px;max-width:340px;color:var(--text, #ebede7);font:500 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}.ds-field input{min-height:48px;border:1px solid var(--line, #dedfd7);border-radius:10px;padding:12px 14px;background:var(--surface, #fff);color:var(--text, #292d29);font:400 15px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;caret-color:var(--accent, #485e4e);}@media(prefers-color-scheme:dark){.ds-field input{min-height:48px;border:1px solid var(--line, #3c4337);border-radius:10px;padding:12px 14px;background:var(--surface, #292d27);color:var(--text, #ebede7);font:400 15px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;caret-color:var(--accent, #bacab0);}}.ds-field input::placeholder{color:var(--muted, #656b61);opacity:1;}@media(prefers-color-scheme:dark){.ds-field input::placeholder{color:var(--muted, #a1a99a);opacity:1;}}.ds-field input:focus-visible{outline:2px solid var(--accent, #485e4e);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-field input:focus-visible{outline:2px solid var(--accent, #bacab0);outline-offset:4px;}}.ds-field input:disabled{opacity:.6}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "css": ".ds-field{display:flex;flex-direction:column;gap:8px;max-width:340px;color:var(--text, #24242b);font:500 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-field{display:flex;flex-direction:column;gap:8px;max-width:340px;color:var(--text, #eeeef2);font:500 13px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}.ds-field input{min-height:48px;border:1px solid var(--line, #cecece);border-radius:10px;padding:12px 14px;background:var(--surface, #fff);color:var(--text, #24242b);font:400 15px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;caret-color:var(--accent, #2d386c);}@media(prefers-color-scheme:dark){.ds-field input{min-height:48px;border:1px solid var(--line, #3b3b44);border-radius:10px;padding:12px 14px;background:var(--surface, #202025);color:var(--text, #eeeef2);font:400 15px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;caret-color:var(--accent, #d5d4eb);}}.ds-field input::placeholder{color:var(--muted, #62626c);opacity:1;}@media(prefers-color-scheme:dark){.ds-field input::placeholder{color:var(--muted, #a7a7b3);opacity:1;}}.ds-field input:focus-visible{outline:2px solid var(--accent, #2d386c);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-field input:focus-visible{outline:2px solid var(--accent, #d5d4eb);outline-offset:4px;}}.ds-field input:disabled{opacity:.6}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
     },
     {
       "name": "History Navigation",
@@ -520,15 +592,15 @@
       "refersTo": "history-row",
       "description": "Tonal current-conversation row with a single-line title.",
       "html": "<nav class=\"ds-history\" aria-label=\"Conversations\"><button class=\"ds-history-item\" aria-current=\"page\">New conversation</button></nav>",
-      "css": ".ds-history{width:228px;background:var(--sidebar, #f2f1ed);padding:12px;}@media(prefers-color-scheme:dark){.ds-history{width:228px;background:var(--sidebar, #1a1d19);padding:12px;}}.ds-history-item{display:block;width:100%;min-height:40px;padding:12px;border:0;border-radius:8px;background:transparent;color:var(--text, #292d29);text-align:start;font:400 13px/1.3 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-history-item{display:block;width:100%;min-height:40px;padding:12px;border:0;border-radius:8px;background:transparent;color:var(--text, #ebede7);text-align:start;font:400 13px/1.3 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-history-item:hover,.ds-history-item[aria-current=\"page\"]{background:var(--hover, #e8e7e1);}@media(prefers-color-scheme:dark){.ds-history-item:hover,.ds-history-item[aria-current=\"page\"]{background:var(--hover, #343a30);}}.ds-history-item:focus-visible{outline:2px solid var(--accent, #485e4e);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-history-item:focus-visible{outline:2px solid var(--accent, #bacab0);outline-offset:4px;}}.ds-history-item:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "css": ".ds-history{width:228px;background:var(--sidebar, #efefef);}@media(prefers-color-scheme:dark){.ds-history{width:228px;background:var(--sidebar, #121215);}}.ds-history-item{display:block;width:100%;min-height:40px;padding:12px;border:0;border-radius:8px;background:transparent;color:var(--text, #24242b);text-align:start;font:400 13px/1.3 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-history-item{display:block;width:100%;min-height:40px;padding:12px;border:0;border-radius:8px;background:transparent;color:var(--text, #eeeef2);text-align:start;font:400 13px/1.3 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-history-item:hover,.ds-history-item[aria-current=\"page\"]{background:var(--hover, #e5e5e8);}@media(prefers-color-scheme:dark){.ds-history-item:hover,.ds-history-item[aria-current=\"page\"]{background:var(--hover, #2b2b32);}}.ds-history-item:focus-visible{outline:2px solid var(--accent, #2d386c);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-history-item:focus-visible{outline:2px solid var(--accent, #d5d4eb);outline-offset:4px;}}.ds-history-item:active{transform:scale(.97)}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
     },
     {
       "name": "Composer",
       "kind": "input",
       "refersTo": "composer",
-      "description": "Bottom composer with growing textarea, keyboard hint and send action.",
-      "html": "<div class=\"ds-composer\"><textarea aria-label=\"Your message\" placeholder=\"Ask a question, explore an idea…\" rows=\"1\"></textarea><div class=\"ds-toolbar\"><span>Enter to send · Shift + Enter for a new line</span><button aria-label=\"Send message\"><svg viewBox=\"0 0 20 20\" fill=\"currentColor\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 17a.75.75 0 0 0 .75-.75V5.56l3.22 3.22a.75.75 0 1 0 1.06-1.06l-4.5-4.5a.75.75 0 0 0-1.06 0l-4.5 4.5a.75.75 0 0 0 1.06 1.06l3.22-3.22v10.69A.75.75 0 0 0 10 17Z\" clip-rule=\"evenodd\"/></svg></button></div></div>",
-      "css": ".ds-composer{max-width:736px;padding:18px 16px 12px;border:1px solid var(--line, #dedfd7);border-radius:16px;background:var(--surface, #fff);}@media(prefers-color-scheme:dark){.ds-composer{max-width:736px;padding:18px 16px 12px;border:1px solid var(--line, #3c4337);border-radius:16px;background:var(--surface, #292d27);}}.ds-composer:focus-within{outline:2px solid var(--accent, #485e4e);outline-offset:3px;}@media(prefers-color-scheme:dark){.ds-composer:focus-within{outline:2px solid var(--accent, #bacab0);outline-offset:3px;}}.ds-composer textarea{display:block;width:calc(100% - 8px);min-height:28px;max-height:min(240px,30dvh);padding:0 4px;resize:none;border:0;outline:none;background:transparent;color:var(--text, #292d29);caret-color:var(--accent, #485e4e);font:400 15px/1.7 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-composer textarea{display:block;width:calc(100% - 8px);min-height:28px;max-height:min(240px,30dvh);padding:0 4px;resize:none;border:0;outline:none;background:transparent;color:var(--text, #ebede7);caret-color:var(--accent, #bacab0);font:400 15px/1.7 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}.ds-composer textarea::placeholder{color:var(--muted, #656b61);opacity:1;}@media(prefers-color-scheme:dark){.ds-composer textarea::placeholder{color:var(--muted, #a1a99a);opacity:1;}}.ds-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;color:var(--muted, #656b61);font:400 11px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;color:var(--muted, #a1a99a);font:400 11px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}.ds-toolbar button{display:grid;place-items:center;flex-shrink:0;width:36px;height:36px;border:0;border-radius:10px;background:var(--accent, #485e4e);color:var(--on-accent, #fff);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-toolbar button{display:grid;place-items:center;flex-shrink:0;width:36px;height:36px;border:0;border-radius:10px;background:var(--accent, #bacab0);color:var(--on-accent, #20291d);cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-toolbar svg{width:18px;height:18px}.ds-toolbar button:hover{transform:translateY(-1px)}.ds-toolbar button:active{transform:scale(.97)}.ds-toolbar button:focus-visible{outline:2px solid var(--accent, #485e4e);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-toolbar button:focus-visible{outline:2px solid var(--accent, #bacab0);outline-offset:4px;}}@media(max-width:600px){.ds-composer{padding:14px 12px 10px;border-radius:14px}.ds-composer textarea{font-size:16px}}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "description": "Single-row bottom composer with growing textarea and gradient send action; no keyboard hint.",
+      "html": "<div class=\"ds-composer\"><textarea aria-label=\"Your message\" placeholder=\"Ask a question, explore an idea…\" rows=\"1\"></textarea><button class=\"ds-send\" aria-label=\"Send message\"><svg viewBox=\"0 0 20 20\" fill=\"currentColor\" aria-hidden=\"true\"><path fill-rule=\"evenodd\" d=\"M10 17a.75.75 0 0 0 .75-.75V5.56l3.22 3.22a.75.75 0 1 0 1.06-1.06l-4.5-4.5a.75.75 0 0 0-1.06 0l-4.5 4.5a.75.75 0 0 0 1.06 1.06l3.22-3.22v10.69A.75.75 0 0 0 10 17Z\" clip-rule=\"evenodd\"/></svg></button></div>",
+      "css": ".ds-composer{display:flex;align-items:flex-end;gap:12px;max-width:736px;padding:14px;border:1px solid var(--line,#cecece);border-radius:16px;background:var(--surface,#fff)}.ds-composer:focus-within{outline:2px solid var(--accent,#2d386c);outline-offset:3px}.ds-composer textarea{flex:1;min-width:0;width:100%;min-height:28px;max-height:min(240px,30dvh);padding:0 4px;resize:none;border:0;outline:none;background:transparent;color:var(--text,#24242b);caret-color:var(--accent,#2d386c);font:400 15px/1.7 \"DM Sans\",ui-sans-serif,system-ui,sans-serif}.ds-composer textarea::placeholder{color:var(--muted,#62626c);opacity:1}.ds-send{display:grid;place-items:center;flex-shrink:0;width:36px;height:36px;border:0;border-radius:10px;background:linear-gradient(130deg,var(--indigo,#2d386c),var(--midnight,#291a6a));color:#fff;cursor:pointer;transition:transform 120ms cubic-bezier(.23,1,.32,1)}.ds-send svg{width:18px;height:18px}.ds-send:hover:not(:disabled){transform:translateY(-1px)}.ds-send:active:not(:disabled){transform:scale(.95)}.ds-send:focus-visible{outline:2px solid var(--accent,#2d386c);outline-offset:4px}.ds-send:disabled{background:var(--user,#ededf0);color:var(--muted,#62626c);cursor:default}@media(prefers-color-scheme:dark){.ds-composer{background:var(--surface,#202025);border-color:var(--line,#3b3b44)}.ds-composer:focus-within,.ds-send:focus-visible{outline-color:var(--accent,#d5d4eb)}.ds-composer textarea{color:var(--text,#eeeef2);caret-color:var(--accent,#d5d4eb)}.ds-composer textarea::placeholder{color:var(--muted,#a7a7b3)}.ds-send:disabled{background:var(--user,#27272e);color:var(--muted,#a7a7b3)}}@media(max-width:600px){.ds-composer{padding:14px 12px 10px;border-radius:14px}.ds-composer textarea{font-size:16px}}@media(prefers-reduced-motion:reduce){.ds-send{transition:none}}"
     },
     {
       "name": "User Message",
@@ -536,7 +608,7 @@
       "refersTo": "user-message",
       "description": "Right-aligned prompt bubble with preserved whitespace.",
       "html": "<div class=\"ds-user\"><p>Start with a question</p></div>",
-      "css": ".ds-user{display:flex;justify-content:flex-end;color:var(--text, #292d29);}@media(prefers-color-scheme:dark){.ds-user{display:flex;justify-content:flex-end;color:var(--text, #ebede7);}}.ds-user p{max-width:85%;margin:0;padding:14px 20px;border-radius:16px 16px 4px 16px;background:var(--user, #efeee9);white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.65 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-user p{max-width:85%;margin:0;padding:14px 20px;border-radius:16px 16px 4px 16px;background:var(--user, #30352d);white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.65 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}@media(max-width:600px){.ds-user p{max-width:92%;padding:12px 16px}}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "css": ".ds-user{display:flex;justify-content:flex-end;color:var(--text, #24242b);}@media(prefers-color-scheme:dark){.ds-user{display:flex;justify-content:flex-end;color:var(--text, #eeeef2);}}.ds-user p{max-width:85%;margin:0;padding:14px 20px;border-radius:16px 16px 4px 16px;background:var(--user, #ededf0);white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.65 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}@media(prefers-color-scheme:dark){.ds-user p{max-width:85%;margin:0;padding:14px 20px;border-radius:16px 16px 4px 16px;background:var(--user, #27272e);white-space:pre-wrap;overflow-wrap:anywhere;font:400 15px/1.65 \"DM Sans\",ui-sans-serif,system-ui,sans-serif;}}@media(max-width:600px){.ds-user p{max-width:92%;padding:12px 16px}}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
     },
     {
       "name": "Activity Summary",
@@ -544,16 +616,24 @@
       "refersTo": "activity-summary",
       "description": "Completed execution folds to this reopenable summary; the live component supplies real events.",
       "html": "<button class=\"ds-activity\" aria-expanded=\"false\"><span class=\"ds-bars\" aria-hidden=\"true\"><i></i><i></i><i></i></span><span>3 steps · Complete</span><svg viewBox=\"0 0 16 16\" fill=\"none\" aria-hidden=\"true\"><path d=\"M4 8h8M8 4v8\" stroke=\"currentColor\" stroke-width=\"1.5\" stroke-linecap=\"round\"/></svg></button>",
-      "css": ".ds-activity{display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #62675f);text-align:start;font:400 12px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-activity{display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #b6bdb0);text-align:start;font:400 12px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-activity:hover{background:var(--user, #efeee9);}@media(prefers-color-scheme:dark){.ds-activity:hover{background:var(--user, #30352d);}}.ds-activity:focus-visible{outline:2px solid var(--accent, #485e4e);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-activity:focus-visible{outline:2px solid var(--accent, #bacab0);outline-offset:4px;}}.ds-activity:active{transform:scale(.97)}.ds-bars{display:flex;align-items:center;justify-content:center;gap:2px;width:20px;height:20px}.ds-bars i{width:3px;height:3px;border-radius:1px;background:currentColor}.ds-bars i:nth-child(2){height:9px}.ds-bars i:nth-child(3){height:6px}.ds-activity svg{width:14px;height:14px;margin-inline-start:4px;color:var(--muted, #656b61)}@media(prefers-color-scheme:dark){.ds-activity svg{color:var(--muted, #a1a99a)}}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+      "css": ".ds-activity{display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #60606a);text-align:start;font:400 12px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}@media(prefers-color-scheme:dark){.ds-activity{display:inline-flex;align-items:center;gap:10px;min-height:36px;padding:4px 8px;border:0;border-radius:8px;background:transparent;color:var(--secondary, #b9b9c3);text-align:start;font:400 12px \"DM Sans\",ui-sans-serif,system-ui,sans-serif;cursor:pointer;transition:background-color 160ms cubic-bezier(.23,1,.32,1),color 160ms cubic-bezier(.23,1,.32,1),transform 120ms cubic-bezier(.23,1,.32,1);}}.ds-activity:hover{background:var(--user, #ededf0);}@media(prefers-color-scheme:dark){.ds-activity:hover{background:var(--user, #27272e);}}.ds-activity:focus-visible{outline:2px solid var(--accent, #2d386c);outline-offset:4px;}@media(prefers-color-scheme:dark){.ds-activity:focus-visible{outline:2px solid var(--accent, #d5d4eb);outline-offset:4px;}}.ds-activity:active{transform:scale(.97)}.ds-bars{display:flex;align-items:center;justify-content:center;gap:2px;width:20px;height:20px}.ds-bars i{width:3px;height:3px;border-radius:1px;background:currentColor}.ds-bars i:nth-child(2){height:9px}.ds-bars i:nth-child(3){height:6px}.ds-activity svg{width:14px;height:14px;margin-inline-start:4px;color:var(--muted, #62626c)}@media(prefers-color-scheme:dark){.ds-activity svg{color:var(--muted, #a7a7b3)}}@media(prefers-reduced-motion:reduce){[class^=\"ds-\"]{transition:none!important;animation:none!important}}"
+    },
+    {
+      "name": "Silver Star Fallback",
+      "kind": "custom",
+      "refersTo": "metal-star",
+      "description": "Exact static silver SVG used by compact 22px wordmarks and beneath the 56px empty-state shader. The lazy-loaded metal-fx scene stays mounted across turns and pauses while hidden, while turns are present or for reduced motion. This 56px panel preview contains no shader runtime.",
+      "html": "<span class=\"ds-metal-star\" aria-hidden=\"true\"><svg viewBox=\"0 0 64 64\"><defs><linearGradient id=\"ds-metal-star-gradient\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\" gradientUnits=\"objectBoundingBox\"><stop offset=\"0\" stop-color=\"#fbfdff\"/><stop offset=\".28\" stop-color=\"#747c89\"/><stop offset=\".48\" stop-color=\"#e4e9f1\"/><stop offset=\".72\" stop-color=\"#69717e\"/><stop offset=\"1\" stop-color=\"#f3f5fa\"/></linearGradient></defs><path d=\"M32 4C35 23 41 29 60 32C41 35 35 41 32 60C29 41 23 35 4 32C23 29 29 23 32 4Z\" fill=\"none\" stroke=\"url(#ds-metal-star-gradient)\" stroke-width=\"4\" stroke-linejoin=\"round\"/></svg></span>",
+      "css": ".ds-metal-star{display:inline-flex;width:56px;height:56px;flex-shrink:0}.ds-metal-star svg{width:100%;height:100%}"
     }
   ],
   "narrative": {
     "northStar": "Conversation first",
-    "overview": "Conversation first is expressed through warm off-white or charcoal surfaces, a softly differentiated history sidebar, and restrained sage actions. Reading has the strongest hierarchy; execution details stay alongside their response.\n\nThe same self-hosted typeface, spacing, controls and clear states serve chat and authentication. The interface follows the system theme. Its mixed-case Agent-Guard wordmark is understated; the name does not introduce a security aesthetic.",
+    "overview": "Conversation first is expressed through neutral white and grey or graphite surfaces, a softly differentiated history sidebar, and deep blue-to-purple action interiors. Reading has the strongest hierarchy; execution details stay alongside their response.\n\nThe same self-hosted typeface, spacing, controls and clear states serve chat and authentication. The interface follows the system theme. A hollow four-point silver star accompanies the understated mixed-case Agent-Guard wordmark and anchors the empty state. Metal and state changes carry visible, short motion while decorative supporting copy stays out of the reading space.",
     "keyCharacteristics": [
-      "Warm neutral surfaces in both system themes.",
-      "Readable conversation with a stable bottom composer.",
-      "Restrained sage actions and expressive geometric controls.",
+      "Neutral white/grey and graphite surfaces in both system themes.",
+      "Readable conversation with a stable single-row bottom composer.",
+      "Indigo-to-midnight action gradients, sparse plum loading detail and an animated silver star.",
       "Real session-only activity with a reopenable completion summary."
     ],
     "rules": [
@@ -574,15 +654,17 @@
       }
     ],
     "dos": [
-      "Do use the mixed-case Agent-Guard wordmark and self-hosted DM Sans.",
+      "Do use the mixed-case Agent-Guard wordmark, hollow four-point silver star and self-hosted DM Sans.",
       "Do preserve the light and dark semantic roles, visible focus, and reduced-motion behavior.",
-      "Do keep the composer at the bottom in both empty and active conversations.",
-      "Do keep activity inline with its response and retain stopped, failed, empty, and unavailable states."
+      "Do keep the single-row composer at the bottom in both empty and active conversations.",
+      "Do keep activity inline with its response and retain stopped, failed, empty, and unavailable states.",
+      "Do keep account-data disclosure available on demand and retain functional authentication instructions."
     ],
     "donts": [
-      "Don't reintroduce ASCII branding, smoke, orbital imagery, red brand decoration, sparkle motifs, or ornamental glass.",
+      "Don't reintroduce sage, the three-stroke mark, ASCII branding, smoke, orbital imagery, or red brand decoration.",
       "Don't fabricate activity for restored conversations or let execution details dominate the conversation.",
-      "Don't use the danger palette as the brand accent or load remote fonts."
+      "Don't turn the sparse plum loading accent into a large pink surface or load remote fonts.",
+      "Don't restore decorative login/empty-state subtitles, login footers, or composer keyboard hints."
     ]
   }
 }

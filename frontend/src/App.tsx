@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Auth } from "./auth";
 import Chat from "./Chat";
+import MetalStar from "./components/MetalStar";
 import { Dotm3x3_6 } from "./components/ui/dotm-3x3-6";
 
 export function Brand() {
   return (
     <a className="brand" href="/" aria-label="Agent-Guard home">
+      <MetalStar className="brand-mark" static />
       Agent<span>-Guard</span>
     </a>
   );
@@ -121,11 +123,6 @@ function Login({
       <main className="login-main">
         <div className="login-form">
           <h1>{titles[mode]}</h1>
-          {mode === "login" && (
-            <p className="login-description">
-              Your thoughts. A fresh perspective.
-            </p>
-          )}
           {mode !== "login" && (
             <p className="muted">
               {mode === "password"
@@ -255,9 +252,6 @@ function Login({
           </form>
         </div>
       </main>
-      <footer className="login-footer">
-        A considered space for conversation<span>Access by invitation</span>
-      </footer>
     </div>
   );
 }

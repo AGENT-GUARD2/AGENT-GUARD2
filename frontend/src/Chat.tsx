@@ -34,6 +34,7 @@ import {
 } from "./history";
 import ActivitySteps from "./ActivitySteps";
 import PanelIcon from "./components/PanelIcon";
+import MetalStar from "./components/MetalStar";
 import { Menu } from "@base-ui/react/menu";
 import { usePanel } from "./usePanel";
 
@@ -256,6 +257,55 @@ export default function Chat({
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
   }, [compact, sidebar, closeSidebar]);
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const cancelMotion = () => {
+      if (!preference.matches) return;
+      transcript.current
+        ?.closest(".chat-main")
+        ?.querySelectorAll<HTMLElement>(
+          ".header-left, .conversation-content, .composer-area",
+        )
+        .forEach((element) =>
+          element.getAnimations?.().forEach((animation) => animation.cancel()),
+        );
+    };
+    preference.addEventListener("change", cancelMotion);
+    return () => preference.removeEventListener("change", cancelMotion);
+  }, []);
+  const previousPositions = useRef<number[]>([]);
+  useLayoutEffect(() => {
+    const main = transcript.current?.closest(".chat-main");
+    const elements = main?.querySelectorAll<HTMLElement>(
+      ".header-left, .conversation-content, .composer-area",
+    );
+    if (!elements) return;
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+    elements.forEach((element, index) => {
+      const transform = getComputedStyle(element).transform;
+      const translated =
+        !transform || transform === "none"
+          ? 0
+          : new DOMMatrixReadOnly(transform).m41;
+      const left = element.getBoundingClientRect().left - translated;
+      const previous = previousPositions.current[index];
+      previousPositions.current[index] = left;
+      element.getAnimations?.().forEach((animation) => animation.cancel());
+      if (compact || reduce || previous === undefined || !element.animate)
+        return;
+      const distance = previous - left + translated;
+      if (distance)
+        element.animate(
+          [
+            { transform: `translateX(${distance}px)` },
+            { transform: "translateX(0)" },
+          ],
+          { duration: 280, easing: "cubic-bezier(0.23, 1, 0.32, 1)" },
+        );
+    });
+  }, [sidebar, compact]);
   useLayoutEffect(() => {
     const viewport = transcript.current;
     if (!viewport) return;
@@ -527,6 +577,7 @@ export default function Chat({
                   className="sidebar-brand"
                   aria-label="Agent-Guard home"
                 >
+                  <MetalStar className="brand-mark" static />
                   Agent<span>-Guard</span>
                 </a>
                 <button
@@ -687,52 +738,60 @@ export default function Chat({
                       sideOffset={8}
                     >
                       <Menu.Popup className="conversation-menu">
-                        <Menu.Item
-                          className="conversation-menu-item"
-                          onClick={() => {
-                            if (
-                              !window.confirm(
-                                "Forget learned facts, preferences, summaries and short-term recall? Your conversation history will remain until it expires or you delete it.",
+                        <Menu.Group>
+                          <Menu.GroupLabel className="account-disclosure">
+                            History is saved to your account. Approved exchanges
+                            can inform future replies.
+                          </Menu.GroupLabel>
+                          <Menu.Item
+                            className="conversation-menu-item"
+                            onClick={() => {
+                              if (
+                                !window.confirm(
+                                  "Forget learned facts, preferences, summaries and short-term recall? Your conversation history will remain until it expires or you delete it.",
+                                )
                               )
-                            )
-                              return;
-                            stop();
-                            void persist({ action: "forget" }).then((saved) => {
-                              if (saved)
-                                setStorageNotice(
-                                  "Learned memory reset. You can retry cleanup after delayed extraction finishes.",
-                                );
-                            });
-                          }}
-                        >
-                          <TrashIcon />
-                          Forget learned memory
-                        </Menu.Item>
-                        <Menu.Item
-                          className="conversation-menu-item"
-                          onClick={() => {
-                            void persist({ action: "cleanup" }).then(
-                              (saved) => {
-                                if (saved)
-                                  setStorageNotice(
-                                    "Memory cleanup retried. Repeat after seven days if extraction was still pending.",
-                                  );
-                              },
-                            );
-                          }}
-                        >
-                          Retry memory cleanup
-                        </Menu.Item>
-                        <Menu.Item
-                          className="conversation-menu-item"
-                          onClick={() => {
-                            stop();
-                            onLogout();
-                          }}
-                        >
-                          <ArrowRightOnRectangleIcon />
-                          Log out
-                        </Menu.Item>
+                                return;
+                              stop();
+                              void persist({ action: "forget" }).then(
+                                (saved) => {
+                                  if (saved)
+                                    setStorageNotice(
+                                      "Learned memory reset. You can retry cleanup after delayed extraction finishes.",
+                                    );
+                                },
+                              );
+                            }}
+                          >
+                            <TrashIcon />
+                            Forget learned memory
+                          </Menu.Item>
+                          <Menu.Item
+                            className="conversation-menu-item"
+                            onClick={() => {
+                              void persist({ action: "cleanup" }).then(
+                                (saved) => {
+                                  if (saved)
+                                    setStorageNotice(
+                                      "Memory cleanup retried. Repeat after seven days if extraction was still pending.",
+                                    );
+                                },
+                              );
+                            }}
+                          >
+                            Retry memory cleanup
+                          </Menu.Item>
+                          <Menu.Item
+                            className="conversation-menu-item"
+                            onClick={() => {
+                              stop();
+                              onLogout();
+                            }}
+                          >
+                            <ArrowRightOnRectangleIcon />
+                            Log out
+                          </Menu.Item>
+                        </Menu.Group>
                       </Menu.Popup>
                     </Menu.Positioner>
                   </Menu.Portal>
@@ -780,46 +839,41 @@ export default function Chat({
           }}
         >
           <div className="conversation-content" ref={transcriptContent}>
-            {current?.turns.length ? (
-              current.turns.map((entry) => (
-                <div className="turn" key={entry.id}>
-                  <article className="message user">
-                    <h2>You</h2>
-                    <p>{entry.prompt}</p>
-                  </article>
-                  <article className="message assistant">
-                    <h2 className="response-label">Response</h2>
-                    <ActivitySteps
-                      activities={
-                        current ? timelines[current.id]?.[entry.id] : undefined
-                      }
-                      busy={busy && active.current?.turn === entry.id}
-                      visible={visible}
-                      state={entry.state}
-                    />
-                    {entry.reply ? (
-                      <AssistantReply text={entry.reply} />
-                    ) : !(busy && active.current?.turn === entry.id) ? (
-                      <p className="muted-reply">
-                        {entry.state === "stopped"
-                          ? "Generation stopped."
-                          : "No reply received."}
-                      </p>
-                    ) : null}
-                  </article>
-                </div>
-              ))
-            ) : (
-              <div className="empty-copy">
-                <div className="empty-emblem" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </div>
-                <h1>{greeting}</h1>
-                <p>Make room for a different perspective.</p>
+            <div className="empty-copy" hidden={Boolean(current?.turns.length)}>
+              <MetalStar
+                className="empty-emblem"
+                paused={Boolean(current?.turns.length)}
+              />
+              <h1>{greeting}</h1>
+            </div>
+            {current?.turns.map((entry) => (
+              <div className="turn" key={entry.id}>
+                <article className="message user">
+                  <h2>You</h2>
+                  <p>{entry.prompt}</p>
+                </article>
+                <article className="message assistant">
+                  <h2 className="response-label">Response</h2>
+                  <ActivitySteps
+                    activities={
+                      current ? timelines[current.id]?.[entry.id] : undefined
+                    }
+                    busy={busy && active.current?.turn === entry.id}
+                    visible={visible}
+                    state={entry.state}
+                  />
+                  {entry.reply ? (
+                    <AssistantReply text={entry.reply} />
+                  ) : !(busy && active.current?.turn === entry.id) ? (
+                    <p className="muted-reply">
+                      {entry.state === "stopped"
+                        ? "Generation stopped."
+                        : "No reply received."}
+                    </p>
+                  ) : null}
+                </article>
               </div>
-            )}
+            ))}
           </div>
         </section>
         <div className="composer-area">
@@ -870,13 +924,6 @@ export default function Chat({
             />
             <div className="composer-toolbar">
               <div className="composer-actions">
-                <span className="composer-caption">
-                  <kbd>Enter</kbd> to send
-                  <span className="line-break-hint">
-                    {" "}
-                    · <kbd>Shift + Enter</kbd> for a new line
-                  </span>
-                </span>
                 {busy ? (
                   <button
                     type="button"
@@ -900,10 +947,6 @@ export default function Chat({
               </div>
             </div>
           </form>
-          <p className="privacy-note">
-            History is saved to your account. Approved exchanges can inform
-            future replies.
-          </p>
         </div>
       </main>
     </div>

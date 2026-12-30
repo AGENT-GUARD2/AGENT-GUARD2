@@ -24,7 +24,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       page.getByRole("navigation", { name: "Conversations" }),
     ).toBeVisible();
     await expect(
-      page.locator("canvas, .ascii-wordmark, .watercolor-background"),
+      page.locator(".ascii-wordmark, .watercolor-background"),
     ).toHaveCount(0);
     const composer = page.locator(".composer-area");
     const before = await composer.boundingBox();

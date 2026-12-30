@@ -6,6 +6,7 @@ import {
   type Activity,
 } from "./activity";
 import type { RunState } from "./history";
+import { usePanel } from "./usePanel";
 import { Dotm3x3_6 } from "./components/ui/dotm-3x3-6";
 
 export default function ActivitySteps({
@@ -19,7 +20,7 @@ export default function ActivitySteps({
   visible: boolean;
   state: RunState;
 }) {
-  const [expanded, setExpanded] = useState(busy);
+  const [expanded, setExpanded, mounted] = usePanel(busy);
   const [selected, setSelected] = useState<string | null>(null);
   const summary = useRef<HTMLButtonElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -35,7 +36,7 @@ export default function ActivitySteps({
     if (!busy && content.current?.contains(document.activeElement))
       summary.current?.focus();
     setExpanded(busy);
-  }, [busy]);
+  }, [busy, setExpanded]);
 
   function depth(item: Activity) {
     let level = 0;
@@ -108,85 +109,94 @@ export default function ActivitySteps({
       <div
         id={id}
         ref={content}
-        className="activity-content"
-        hidden={!expanded}
+        className="activity-reveal"
+        data-open={expanded}
+        hidden={!mounted}
+        inert={!expanded}
+        aria-hidden={!expanded}
       >
-        {activities?.length ? (
-          <ol
-            className="activity-timeline"
-            aria-label="Agent activity timeline"
-          >
-            {activities.map((item) => (
-              <li
-                key={item.id}
-                data-activity-id={item.id}
-                data-parent-id={item.parentId}
-                style={{ paddingInlineStart: `${depth(item) * 12}px` }}
+        <div className="activity-content">
+          <div className="activity-body">
+            {activities?.length ? (
+              <ol
+                className="activity-timeline"
+                aria-label="Agent activity timeline"
               >
-                <button
-                  className="activity-step"
-                  data-state={item.state}
-                  aria-pressed={selected === item.id}
-                  onClick={() =>
-                    setSelected(selected === item.id ? null : item.id)
-                  }
-                >
-                  <span className="step-mark" aria-hidden="true">
-                    {item.state === "succeeded" ? (
-                      <svg viewBox="0 0 16 16" fill="none">
-                        <path
-                          d="m4 8 2.5 2.5L12 5"
-                          stroke="currentColor"
-                          strokeWidth="1.6"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        />
-                      </svg>
-                    ) : item.state === "running" ? (
-                      <i />
-                    ) : (
-                      <svg viewBox="0 0 16 16" fill="none">
-                        <path
-                          d="M8 3.5v5"
-                          stroke="currentColor"
-                          strokeWidth="1.5"
-                          strokeLinecap="round"
-                        />
-                        <circle cx="8" cy="12" r=".8" fill="currentColor" />
-                      </svg>
-                    )}
-                  </span>
-                  <span className="step-name">{activityLabel(item)}</span>
-                  <span className="step-state">{stateLabel[item.state]}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="activity-empty">
-            {activities === undefined ? (
-              <>
-                <strong>Activity unavailable</strong>
-                <span>
-                  Activity is available for messages sent in this session.
-                </span>
-              </>
-            ) : busy ? (
-              "The assistant is getting started."
+                {activities.map((item) => (
+                  <li
+                    key={item.id}
+                    data-activity-id={item.id}
+                    data-parent-id={item.parentId}
+                    style={{ paddingInlineStart: `${depth(item) * 12}px` }}
+                  >
+                    <button
+                      className="activity-step"
+                      data-state={item.state}
+                      aria-pressed={selected === item.id}
+                      onClick={() =>
+                        setSelected(selected === item.id ? null : item.id)
+                      }
+                    >
+                      <span className="step-mark" aria-hidden="true">
+                        {item.state === "succeeded" ? (
+                          <svg viewBox="0 0 16 16" fill="none">
+                            <path
+                              d="m4 8 2.5 2.5L12 5"
+                              stroke="currentColor"
+                              strokeWidth="1.6"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                            />
+                          </svg>
+                        ) : item.state === "running" ? (
+                          <i />
+                        ) : (
+                          <svg viewBox="0 0 16 16" fill="none">
+                            <path
+                              d="M8 3.5v5"
+                              stroke="currentColor"
+                              strokeWidth="1.5"
+                              strokeLinecap="round"
+                            />
+                            <circle cx="8" cy="12" r=".8" fill="currentColor" />
+                          </svg>
+                        )}
+                      </span>
+                      <span className="step-name">{activityLabel(item)}</span>
+                      <span className="step-state">
+                        {stateLabel[item.state]}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
             ) : (
-              "No activity received"
+              <p className="activity-empty">
+                {activities === undefined ? (
+                  <>
+                    <strong>Activity unavailable</strong>
+                    <span>
+                      Activity is available for messages sent in this session.
+                    </span>
+                  </>
+                ) : busy ? (
+                  "The assistant is getting started."
+                ) : (
+                  "No activity received"
+                )}
+              </p>
             )}
-          </p>
-        )}
-        {selectedActivity && (
-          <div className="step-detail">
-            <strong>{activityLabel(selectedActivity)}</strong>
-            <span>
-              {stateLabel[selectedActivity.state]} ·{" "}
-              {(selectedActivity.elapsedMs / 1000).toFixed(1)}s
-            </span>
+            {selectedActivity && (
+              <div className="step-detail">
+                <strong>{activityLabel(selectedActivity)}</strong>
+                <span>
+                  {stateLabel[selectedActivity.state]} ·{" "}
+                  {(selectedActivity.elapsedMs / 1000).toFixed(1)}s
+                </span>
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </div>
     </div>
   );
