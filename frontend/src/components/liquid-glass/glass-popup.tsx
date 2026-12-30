@@ -105,6 +105,8 @@ const TRIGGER_PAD = 16
 const SEAM_OVERLAP = 1
 /** How much further than its cut that canvas is drawn (px): the browser smooths the cut, and reads the pixels beside it where a canvas does not lie on whole ones. */
 const SEAM_ROOM = 4
+/** This app keeps the menus plain glass: a press lights nothing (the engine's LIGHT is off too). */
+const PRESS_LIGHT = false
 const PAD = 28
 const PAD_BOTTOM = 56
 const TUNE = GOOEY
@@ -471,7 +473,7 @@ function createMorph(matchWidth: boolean, opening: GlassPopupOpening, from: Glas
     // A choice in a list lights the list around itself (GLOW.select): a list that stretches or
     // morphs out does it here, where that light can leave with the surface; a growing one
     // (a menu) leaves it to the engine, as every other surface does.
-    if (!host || (grows && inList)) return
+    if (!PRESS_LIGHT || !host || (grows && inList)) return
     // A growing surface takes no more of this light than the press: it stays at its point and
     // fades, without widening with the surface.
     if (grows) wide = false

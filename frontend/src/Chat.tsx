@@ -17,7 +17,7 @@ import {
   PlusIcon,
   StopIcon,
   TrashIcon,
-  UserCircleIcon,
+  UserIcon,
 } from "@heroicons/react/20/solid";
 import { Avatar, Style } from "@dicebear/core";
 import glyphs from "@dicebear/styles/glyphs.json";
@@ -718,7 +718,7 @@ export default function Chat({
                         dangerouslySetInnerHTML={{ __html: accountAvatar }}
                       />
                     ) : (
-                      <UserCircleIcon aria-hidden="true" />
+                      <UserIcon aria-hidden="true" />
                     )
                   }
                 >
