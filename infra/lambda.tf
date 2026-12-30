@@ -1,13 +1,104 @@
 /*
- * API Lambda infrastructure.
+ * Signed application functions and shared service permissions.
  *
  * Purpose:
- *   Deploy and monitor the signed API Lambda runtime.
+ *   Package, deploy and monitor application Lambda functions with scoped service access.
  *
  * Responsibilities:
- *   - Configure function dependencies and scoped invocation permissions.
- *   - Encrypt logs, detect failures, and run memory cleanup.
+ *   - Store and sign immutable deployment packages and enforce trusted publishers.
+ *   - Configure application compute, invocation permissions and asynchronous memory cleanup.
+ *   - Define shared service trust, runtime access and encryption policies.
  */
+
+###############################
+# Package storage
+###############################
+
+# Store versioned unsigned and signed deployment packages privately.
+resource "aws_s3_bucket" "lambda_packages" {
+  bucket_prefix = substr("${local.name}-lambda-packages-", 0, 37)
+}
+
+resource "aws_s3_bucket_public_access_block" "lambda_packages" {
+  bucket                  = aws_s3_bucket.lambda_packages.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "lambda_packages" {
+  bucket = aws_s3_bucket.lambda_packages.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "lambda_packages" {
+  bucket = aws_s3_bucket.lambda_packages.id
+  rule {
+    id     = "retire-old-package-versions"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+    noncurrent_version_expiration { noncurrent_days = 90 }
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "lambda_packages" {
+  bucket = aws_s3_bucket.lambda_packages.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_object" "lambda_package" {
+  for_each    = local.functions
+  bucket      = aws_s3_bucket.lambda_packages.id
+  key         = "unsigned/${each.key}.zip"
+  source      = "${path.module}/../artifacts/${each.key}.zip"
+  source_hash = filebase64sha256("${path.module}/../artifacts/${each.key}.zip")
+  depends_on  = [aws_s3_bucket_versioning.lambda_packages]
+}
+
+###############################
+# Artifact signing
+###############################
+
+# Sign deployment packages and enforce trusted publishers.
+resource "aws_signer_signing_profile" "lambda" {
+  platform_id = "AWSLambda-SHA384-ECDSA"
+  name_prefix = "agent_guard_${var.environment}_"
+}
+
+resource "aws_signer_signing_job" "lambda" {
+  for_each     = local.functions
+  profile_name = aws_signer_signing_profile.lambda.name
+  source {
+    s3 {
+      bucket  = aws_s3_bucket.lambda_packages.id
+      key     = aws_s3_object.lambda_package[each.key].key
+      version = aws_s3_object.lambda_package[each.key].version_id
+    }
+  }
+  destination {
+    s3 {
+      bucket = aws_s3_bucket.lambda_packages.id
+      prefix = "signed/${each.key}/"
+    }
+  }
+}
+
+resource "aws_lambda_code_signing_config" "app" {
+  allowed_publishers {
+    signing_profile_version_arns = [aws_signer_signing_profile.lambda.version_arn]
+  }
+  policies {
+    untrusted_artifact_on_deployment = "Enforce"
+  }
+}
 
 ###############################
 # Runtime configuration
@@ -22,7 +113,7 @@ locals {
     }, var.environment == "playground" ? {
     evaluation = { runtime = "nodejs22.x", handler = "handler.handler", timeout = 180 }
   } : {})
-  # Playground also serves the 100-user load canary in synthetics.tf; elsewhere keep the tight caps.
+  # Playground also serves the 100-user load canary in infrastructure-tests.tf; elsewhere keep the tight caps.
   api_concurrency  = var.environment == "playground" ? 150 : 25
   mock_concurrency = var.environment == "playground" ? 25 : 5
 }
@@ -43,7 +134,7 @@ resource "aws_iam_role" "lambda" {
 # Bedrock inference
 ###############################
 
-# Serve every chat role with Amazon Nova 2 Lite, billed by Amazon instead of AWS Marketplace; policy.tf names its six EU model destinations literally for static scans.
+# Serve every chat role with Amazon Nova 2 Lite, billed by Amazon instead of AWS Marketplace; the inference policy names its six EU model destinations literally for static scans.
 locals {
   chat_model_profile = "eu.amazon.nova-2-lite-v1:0"
 }
@@ -278,4 +369,281 @@ resource "aws_lambda_function_event_invoke_config" "cleanup" {
   function_name                = aws_lambda_function.cleanup.function_name
   maximum_event_age_in_seconds = 3600
   maximum_retry_attempts       = 2
+}
+
+###############################
+# Service trust:
+# Allow AWS services to assume their execution roles.
+###############################
+
+data "aws_iam_policy_document" "lambda_trust" {
+  provider = aws.policy
+
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["lambda.amazonaws.com"]
+    }
+  }
+}
+
+data "aws_iam_policy_document" "gateway_trust" {
+  provider = aws.policy
+
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["apigateway.amazonaws.com"]
+    }
+  }
+}
+
+###############################
+# Runtime execution permissions:
+# Lambda logging, AgentCore model invocation and chat history access.
+###############################
+
+data "aws_iam_policy_document" "lambda_logs" {
+  provider = aws.policy
+  for_each = local.functions
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+    ]
+    resources = ["${aws_cloudwatch_log_group.lambda[each.key].arn}:*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "xray:PutTraceSegments",
+      "xray:PutTelemetryRecords",
+    ]
+
+    # X-Ray ingestion does not support resource-level permissions.
+    resources = ["*"]
+  }
+}
+
+# Bedrock streaming permissions scoped to the application profile.
+data "aws_iam_policy_document" "stream_bedrock" {
+  provider = aws.policy
+
+  statement {
+    effect    = "Allow"
+    actions   = ["bedrock:InvokeModelWithResponseStream"]
+    resources = [aws_bedrock_inference_profile.chat.arn]
+  }
+
+  statement {
+    effect  = "Allow"
+    actions = ["bedrock:InvokeModelWithResponseStream"]
+    resources = [
+      for region in ["eu-central-1", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-3"] :
+      "arn:${data.aws_partition.current.partition}:bedrock:${region}::foundation-model/amazon.nova-2-lite-v1:0"
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "bedrock:InferenceProfileArn"
+      values   = [aws_bedrock_inference_profile.chat.arn]
+    }
+  }
+}
+
+# Chat history storage and encryption permissions.
+data "aws_iam_policy_document" "stream_history" {
+  provider = aws.policy
+
+  statement {
+    actions   = ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"]
+    resources = [aws_sqs_queue.cleanup.arn]
+  }
+  # shortcut: old API invocations still use asynchronous dispatch, remove after the deployment drains.
+  statement {
+    actions   = ["lambda:InvokeFunction"]
+    resources = ["arn:${data.aws_partition.current.partition}:lambda:${var.region}:${data.aws_caller_identity.current.account_id}:function:${local.name}-cleanup"]
+  }
+  statement {
+    actions   = ["dynamodb:PutItem", "dynamodb:DeleteItem"]
+    resources = [aws_dynamodb_table.coordination.arn]
+    condition {
+      test     = "ForAllValues:StringLike"
+      variable = "dynamodb:LeadingKeys"
+      values   = ["cleanup#*", "quota#history#*"]
+    }
+  }
+  statement {
+    actions   = ["kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.coordination.arn]
+  }
+  statement {
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.cleanup_failed.arn]
+  }
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.cleanup.arn}:*"]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "bedrock-agentcore:ListSessions",
+      "bedrock-agentcore:ListEvents",
+      "bedrock-agentcore:CreateEvent",
+      "bedrock-agentcore:DeleteEvent",
+      "bedrock-agentcore:ListMemoryRecords",
+      "bedrock-agentcore:BatchCreateMemoryRecords",
+    ]
+    resources = [aws_bedrockagentcore_memory.archive.arn]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "bedrock-agentcore:ListSessions",
+      "bedrock-agentcore:ListEvents",
+      "bedrock-agentcore:DeleteEvent",
+    ]
+    resources = [aws_bedrockagentcore_memory.chat.arn, aws_bedrockagentcore_memory.long_term.arn]
+  }
+
+  statement {
+    actions   = ["bedrock-agentcore:ListMemoryRecords", "bedrock-agentcore:DeleteMemoryRecord"]
+    resources = [aws_bedrockagentcore_memory.long_term.arn]
+  }
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "kms:Decrypt",
+      "kms:DescribeKey",
+      "kms:GenerateDataKey",
+    ]
+    resources = [aws_kms_key.chat_memory.arn]
+  }
+}
+
+###############################
+# Encryption key access:
+# Chat history key administration.
+###############################
+
+data "aws_iam_policy_document" "chat_memory" {
+  provider = aws.policy
+
+  statement {
+    sid       = "AccountAdministration"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+}
+
+# Application log key administration and CloudWatch encryption.
+data "aws_iam_policy_document" "logs" {
+  provider = aws.policy
+
+  statement {
+    sid       = "AccountAdministration"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid    = "LogEncryption"
+    effect = "Allow"
+    actions = [
+      "kms:Encrypt",
+      "kms:Decrypt",
+      "kms:ReEncrypt*",
+      "kms:GenerateDataKey*",
+      "kms:DescribeKey",
+    ]
+    resources = ["*"]
+    principals {
+      type        = "Service"
+      identifiers = ["logs.${var.region}.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "kms:EncryptionContext:aws:logs:arn"
+      values = [
+        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:*${local.name}*",
+        "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/bedrock-agentcore/runtimes/${local.chat_runtime_name}-*",
+      ]
+    }
+  }
+}
+
+###############################
+# API Gateway log delivery
+###############################
+
+data "aws_iam_policy_document" "gateway_logs" {
+  provider = aws.policy
+
+  statement {
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:CreateLogStream",
+      "logs:DescribeLogStreams",
+      "logs:PutLogEvents",
+      "logs:GetLogEvents",
+      "logs:FilterLogEvents",
+    ]
+    resources = [
+      "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/agent-guard-*",
+      "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/welcome",
+      "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/apigateway/welcome:*",
+    ]
+  }
+  statement {
+    effect    = "Allow"
+    actions   = ["logs:DescribeLogGroups"]
+    resources = ["*"]
+  }
+}
+
+###############################
+# Policy attachments
+###############################
+
+# Attach runtime permissions to the existing execution roles.
+resource "aws_iam_role_policy" "lambda" {
+  for_each = local.functions
+  role     = aws_iam_role.lambda[each.key].id
+  policy   = data.aws_iam_policy_document.lambda_logs[each.key].json
+}
+
+resource "aws_iam_role_policy" "stream_bedrock" {
+  role   = aws_iam_role.chat_runtime.id
+  policy = data.aws_iam_policy_document.stream_bedrock.json
+}
+
+resource "aws_iam_role_policy" "stream_history" {
+  role   = aws_iam_role.lambda["api"].id
+  policy = data.aws_iam_policy_document.stream_history.json
+}
+
+resource "aws_iam_role_policy" "gateway_logs" {
+  role   = aws_iam_role.gateway_logs.id
+  policy = data.aws_iam_policy_document.gateway_logs.json
 }

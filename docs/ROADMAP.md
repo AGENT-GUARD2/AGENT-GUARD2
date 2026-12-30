@@ -949,7 +949,7 @@ explicit apply approval and bounded cloud verification approval.
 Implementation: `backend/agentcore/chat/src/orchestration.py` adds the orchestrator
 and the research and analysis specialists (agents as tools, executed sequentially
 at most once each). `src/prompts.py` resolves the AppConfig-selected published
-versions before any model call. `infra/prompts.tf` publishes the templates in
+versions before any model call. `infra/agentcore.tf` publishes the templates in
 `infra/prompts/` through `aws_bedrockagent_prompt` and `awscc_bedrock_prompt_version`
 (the AWS provider has no prompt-version resource). Details are in the
 [Runtime guide](../backend/agentcore/chat/README.md#multi-agent-orchestration).
@@ -1013,8 +1013,8 @@ Status / blocker / next action: Verification; review the runner plan, then obtai
 explicit apply approval and bounded cloud verification approval. O05 remains a
 dependency for dashboard evidence, not for the sandbox itself.
 
-Implementation: `infra/code-interpreter.tf` creates the `SANDBOX` interpreter. Only
-the signed `workbench` Gateway target (`backend/lambdas/workbench`, `infra/workbench.tf`)
+Implementation: `infra/tools.tf` creates the `SANDBOX` interpreter. Only
+the signed `workbench` Gateway target (`backend/lambdas/workbench`, `infra/tools.tf`)
 may start, invoke and stop its sessions, and Cedar permits `execute_python` to readers
 and evaluators. It is the analysis specialist's only tool. Details are in the
 [Runtime guide](../backend/agentcore/chat/README.md#analysis-code-sandbox-x02).

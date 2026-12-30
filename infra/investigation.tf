@@ -1,12 +1,13 @@
 /*
- * Investigation database.
+ * Shared synthetic investigation data.
  *
  * Purpose:
- *   Host the synthetic investigation corpus in an isolated Aurora database.
+ *   Serve one fictional investigation corpus through database and cited retrieval tools.
  *
  * Responsibilities:
- *   - Provision Aurora Serverless v2 with the Data API in an isolated network.
- *   - Encrypt database storage and protect its reader credential.
+ *   - Host the isolated Aurora database and encrypted read-only credentials.
+ *   - Store reports and configure their Bedrock Knowledge Base and vector index.
+ *   - Scope tool access and load the versioned corpus during approved deployment.
  */
 
 locals {
@@ -138,4 +139,347 @@ resource "aws_secretsmanager_secret" "investigation_reader" {
   name_prefix             = "${local.name}-investigation-reader-"
   kms_key_id              = aws_kms_key.investigation.arn
   recovery_window_in_days = 7
+}
+
+locals {
+  embedding_model_arn = "arn:${data.aws_partition.current.partition}:bedrock:${var.region}::foundation-model/amazon.titan-embed-text-v2:0"
+}
+
+###############################
+# Knowledge Base storage
+###############################
+
+# Hold one plain-text report per source ID for Knowledge Base ingestion.
+resource "aws_s3_bucket" "reports" {
+  bucket_prefix = substr("${local.name}-reports-", 0, 37)
+}
+
+resource "aws_s3_bucket_public_access_block" "reports" {
+  bucket                  = aws_s3_bucket.reports.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "reports" {
+  bucket = aws_s3_bucket.reports.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "reports" {
+  bucket = aws_s3_bucket.reports.id
+  rule {
+    id     = "retire-old-report-versions"
+    status = "Enabled"
+    filter {}
+    abort_incomplete_multipart_upload { days_after_initiation = 7 }
+    noncurrent_version_expiration { noncurrent_days = 30 }
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "reports" {
+  bucket = aws_s3_bucket.reports.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# Refuse unencrypted transport to the report bucket.
+data "aws_iam_policy_document" "reports_bucket" {
+  provider = aws.policy
+  statement {
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.reports.arn, "${aws_s3_bucket.reports.arn}/*"]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "reports" {
+  bucket     = aws_s3_bucket.reports.id
+  policy     = data.aws_iam_policy_document.reports_bucket.json
+  depends_on = [aws_s3_bucket_public_access_block.reports]
+}
+
+# Store report embeddings without a standing vector database cost.
+resource "aws_s3vectors_vector_bucket" "reports" {
+  vector_bucket_name = "${local.name}-reports"
+  encryption_configuration {
+    sse_type = "AES256"
+  }
+}
+
+# Match Titan Text Embeddings v2; Bedrock text and metadata stay non-filterable to fit the filter size limit.
+resource "aws_s3vectors_index" "reports" {
+  vector_bucket_name = aws_s3vectors_vector_bucket.reports.vector_bucket_name
+  index_name         = "reports"
+  data_type          = "float32"
+  dimension          = 1024
+  distance_metric    = "cosine"
+  metadata_configuration {
+    non_filterable_metadata_keys = ["AMAZON_BEDROCK_TEXT", "AMAZON_BEDROCK_METADATA"]
+  }
+}
+
+###############################
+# Knowledge Base
+###############################
+
+# Restrict role assumption to Knowledge Bases in this account.
+data "aws_iam_policy_document" "knowledge_base_trust" {
+  provider = aws.policy
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["bedrock.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:${data.aws_partition.current.partition}:bedrock:${var.region}:${data.aws_caller_identity.current.account_id}:knowledge-base/*"]
+    }
+  }
+}
+
+resource "aws_iam_role" "knowledge_base" {
+  name               = "${local.name}-knowledge-base"
+  assume_role_policy = data.aws_iam_policy_document.knowledge_base_trust.json
+}
+
+# Embed with the one model, read only the report prefix and write only the reports index.
+data "aws_iam_policy_document" "knowledge_base" {
+  provider = aws.policy
+  statement {
+    actions   = ["bedrock:InvokeModel"]
+    resources = [local.embedding_model_arn]
+  }
+  statement {
+    actions   = ["s3:ListBucket"]
+    resources = [aws_s3_bucket.reports.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["reports/*"]
+    }
+  }
+  statement {
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.reports.arn}/reports/*"]
+  }
+  statement {
+    actions   = ["s3vectors:GetIndex", "s3vectors:PutVectors", "s3vectors:GetVectors", "s3vectors:DeleteVectors", "s3vectors:QueryVectors"]
+    resources = [aws_s3vectors_index.reports.index_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "knowledge_base" {
+  role   = aws_iam_role.knowledge_base.id
+  policy = data.aws_iam_policy_document.knowledge_base.json
+}
+
+# Retrieve cited synthetic reports by meaning; Cedar decides who may search.
+resource "aws_bedrockagent_knowledge_base" "reports" {
+  name     = "${local.name}-reports"
+  role_arn = aws_iam_role.knowledge_base.arn
+  knowledge_base_configuration {
+    type = "VECTOR"
+    vector_knowledge_base_configuration {
+      embedding_model_arn = local.embedding_model_arn
+      embedding_model_configuration {
+        bedrock_embedding_model_configuration {
+          dimensions          = 1024
+          embedding_data_type = "FLOAT32"
+        }
+      }
+    }
+  }
+  storage_configuration {
+    type = "S3_VECTORS"
+    s3_vectors_configuration {
+      index_arn = aws_s3vectors_index.reports.index_arn
+    }
+  }
+  depends_on = [aws_iam_role_policy.knowledge_base]
+}
+
+# Each report is short, so it is embedded whole and cited as one passage.
+resource "aws_bedrockagent_data_source" "reports" {
+  name                 = "reports"
+  knowledge_base_id    = aws_bedrockagent_knowledge_base.reports.id
+  data_deletion_policy = "DELETE"
+  data_source_configuration {
+    type = "S3"
+    s3_configuration {
+      bucket_arn         = aws_s3_bucket.reports.arn
+      inclusion_prefixes = ["reports/"]
+    }
+  }
+  vector_ingestion_configuration {
+    chunking_configuration {
+      chunking_strategy = "NONE"
+    }
+  }
+}
+
+###############################
+# Tool target read access
+###############################
+
+# The tool target may search the Knowledge Base and query only as the reader role.
+data "aws_iam_policy_document" "investigation_reader" {
+  provider = aws.policy
+  statement {
+    actions   = ["bedrock:Retrieve"]
+    resources = [aws_bedrockagent_knowledge_base.reports.arn]
+  }
+  statement {
+    actions   = ["rds-data:ExecuteStatement"]
+    resources = [aws_rds_cluster.investigation.arn]
+  }
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_secretsmanager_secret.investigation_reader.arn]
+  }
+  statement {
+    actions   = ["kms:Decrypt"]
+    resources = [aws_kms_key.investigation.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.${var.region}.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "investigation_reader" {
+  role   = aws_iam_role.lambda["mock"].id
+  policy = data.aws_iam_policy_document.investigation_reader.json
+}
+
+###############################
+# Corpus loader:
+# A separate function and role reuse the signed tool artifact. Only the loader
+# holds the database administrator secret, report writes and ingestion.
+###############################
+
+resource "aws_iam_role" "investigation_loader" {
+  name               = "${local.name}-investigation-loader"
+  assume_role_policy = data.aws_iam_policy_document.lambda_trust.json
+}
+
+# Keep loader diagnostics encrypted; it logs no corpus content.
+resource "aws_cloudwatch_log_group" "investigation_loader" {
+  name              = "/aws/lambda/${local.name}-investigation-loader"
+  retention_in_days = 365
+  kms_key_id        = aws_kms_key.logs.arn
+}
+
+# Administer the database, publish the reader password, write reports and run ingestion.
+data "aws_iam_policy_document" "investigation_loader" {
+  provider = aws.policy
+  statement {
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.investigation_loader.arn}:*"]
+  }
+  # X-Ray ingestion does not support resource-level permissions.
+  statement {
+    actions   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+    resources = ["*"]
+  }
+  statement {
+    actions   = ["rds-data:ExecuteStatement", "rds-data:BatchExecuteStatement"]
+    resources = [aws_rds_cluster.investigation.arn]
+  }
+  statement {
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_rds_cluster.investigation.master_user_secret[0].secret_arn]
+  }
+  statement {
+    actions   = ["secretsmanager:PutSecretValue"]
+    resources = [aws_secretsmanager_secret.investigation_reader.arn]
+  }
+  statement {
+    actions   = ["kms:Decrypt", "kms:GenerateDataKey"]
+    resources = [aws_kms_key.investigation.arn]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["secretsmanager.${var.region}.amazonaws.com"]
+    }
+  }
+  statement {
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.reports.arn}/reports/*"]
+  }
+  statement {
+    actions   = ["bedrock:StartIngestionJob", "bedrock:GetIngestionJob"]
+    resources = [aws_bedrockagent_knowledge_base.reports.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "investigation_loader" {
+  role   = aws_iam_role.investigation_loader.id
+  policy = data.aws_iam_policy_document.investigation_loader.json
+}
+
+# Run one load at a time from the signed tool artifact.
+resource "aws_lambda_function" "investigation_loader" {
+  function_name                  = "${local.name}-investigation-loader"
+  role                           = aws_iam_role.investigation_loader.arn
+  runtime                        = local.functions.mock.runtime
+  handler                        = "loader.lambda_handler"
+  timeout                        = 900
+  memory_size                    = 256
+  architectures                  = ["arm64"]
+  reserved_concurrent_executions = 1
+  s3_bucket                      = aws_signer_signing_job.lambda["mock"].signed_object[0].s3[0].bucket
+  s3_key                         = aws_signer_signing_job.lambda["mock"].signed_object[0].s3[0].key
+  source_code_hash               = filebase64sha256("${path.module}/../artifacts/mock.zip")
+  code_signing_config_arn        = aws_lambda_code_signing_config.app.arn
+  kms_key_arn                    = aws_kms_key.logs.arn
+  tracing_config {
+    mode = "Active"
+  }
+  environment {
+    variables = {
+      DATABASE_CLUSTER_ARN = aws_rds_cluster.investigation.arn
+      DATABASE_NAME        = local.investigation_database
+      ADMIN_SECRET_ARN     = aws_rds_cluster.investigation.master_user_secret[0].secret_arn
+      DATABASE_SECRET_ARN  = aws_secretsmanager_secret.investigation_reader.arn
+      REPORTS_BUCKET       = aws_s3_bucket.reports.id
+      KNOWLEDGE_BASE_ID    = aws_bedrockagent_knowledge_base.reports.id
+      DATA_SOURCE_ID       = aws_bedrockagent_data_source.reports.data_source_id
+    }
+  }
+  depends_on = [aws_iam_role_policy.investigation_loader, aws_cloudwatch_log_group.investigation_loader]
+}
+
+# Reload both stores whenever the corpus or loader changes; a failed load fails the apply.
+resource "aws_lambda_invocation" "investigation_load" {
+  function_name = aws_lambda_function.investigation_loader.function_name
+  input         = jsonencode({ corpus = filesha256("${path.module}/../backend/lambdas/mock/src/corpus.py") })
+  triggers = {
+    corpus = filesha256("${path.module}/../backend/lambdas/mock/src/corpus.py")
+    loader = filesha256("${path.module}/../backend/lambdas/mock/src/loader.py")
+  }
+  depends_on = [aws_rds_cluster_instance.investigation]
 }

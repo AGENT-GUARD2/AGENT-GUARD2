@@ -567,7 +567,7 @@ still owns span correlation and per-call usage attribution.
 
 ### Analysis code sandbox (X02)
 
-The `workbench` Gateway target (`backend/lambdas/workbench`, `infra/workbench.tf`)
+The `workbench` Gateway target (`backend/lambdas/workbench`, `infra/tools.tf`)
 serves `execute_python` to the analysis specialist. Terraform creates a custom
 AgentCore Code Interpreter in `SANDBOX` network mode with no execution role, so
 code has no network path and no AWS credentials. Only the signed workbench
@@ -624,7 +624,7 @@ The NAT gateway costs about $0.05 per hour plus data processing in eu-west-3.
 
 ### Managed prompts (C11)
 
-Terraform (`infra/prompts.tf`) publishes each role's template from
+Terraform (`infra/agentcore.tf`) publishes each role's template from
 `infra/prompts/<role>.txt` with Bedrock Prompt Management. `releases.json` records
 each role's reviewed template hash, and the plan fails if a template changes
 without it. Each role has one published version, recording the template hash and
