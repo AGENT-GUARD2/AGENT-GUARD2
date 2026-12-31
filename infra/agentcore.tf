@@ -25,7 +25,6 @@ locals {
 # Agent image
 ###############################
 
-# Keep every published agent image under its own immutable tag.
 resource "aws_ecr_repository" "agent" {
   name                 = "${local.name}-agent"
   image_tag_mutability = "IMMUTABLE"
@@ -80,7 +79,6 @@ resource "aws_bedrock_inference_profile" "agent" {
 # Conversation memory
 ###############################
 
-# Keep each session's messages for 30 days so a conversation survives a runtime restart.
 resource "aws_bedrockagentcore_memory" "agent" {
   name                  = local.agent_runtime_name
   description           = "${local.name} agent conversations"
@@ -88,11 +86,9 @@ resource "aws_bedrockagentcore_memory" "agent" {
 }
 
 ###############################
-# Execution role:
-# Allow the runtime to pull its image, log, trace, remember conversations, and invoke its model.
+# Execution role
 ###############################
 
-# Only AgentCore in this account may assume the runtime role.
 data "aws_iam_policy_document" "agent_runtime_trust" {
   provider = aws.policy
 
@@ -116,7 +112,6 @@ data "aws_iam_policy_document" "agent_runtime_trust" {
   }
 }
 
-# Image, logging, tracing, metrics, and workload identity permissions.
 data "aws_iam_policy_document" "agent_runtime" {
   provider = aws.policy
 
@@ -174,7 +169,6 @@ data "aws_iam_policy_document" "agent_runtime" {
     }
   }
 
-  # The agent only appends to conversations and reads them back; it cannot delete them.
   statement {
     effect    = "Allow"
     actions   = ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents"]
@@ -220,7 +214,6 @@ data "aws_iam_policy_document" "agent_runtime_bedrock" {
   }
 }
 
-# Allow AgentCore to assume the runtime role.
 resource "aws_iam_role" "agent_runtime" {
   name               = "${local.name}-agent-runtime"
   assume_role_policy = data.aws_iam_policy_document.agent_runtime_trust.json
@@ -238,10 +231,9 @@ resource "aws_iam_role_policy" "agent_runtime_bedrock" {
 
 ###############################
 # Agent runtime:
-# The CLI calls the runtime with a Cognito JWT, which the agent forwards to Gateway.
+# The CLI calls the runtime directly with a Cognito JWT.
 ###############################
 
-# Run the agent image in an isolated AgentCore microVM.
 resource "aws_bedrockagentcore_agent_runtime" "agent" {
   agent_runtime_name = local.agent_runtime_name
   description        = "${local.name} Strands agent"

@@ -35,7 +35,6 @@ logger = logging.getLogger("bedrock_agentcore.app")
 logging.getLogger("bedrock_agentcore.memory").setLevel(logging.CRITICAL)
 
 
-# Load the AWS settings once: sharing them makes opening a session about ten times faster.
 @lru_cache
 def aws():
     # Use the model's region, because the AWS libraries otherwise fall back to a US one.
@@ -43,7 +42,6 @@ def aws():
     return boto3.Session(region_name=region)
 
 
-# Create the Bedrock connection once and share it between all agents.
 @lru_cache
 def model():
     # Ergo always reasons before replying, and its reasoning counts toward this limit.
@@ -55,12 +53,9 @@ def model():
     )
 
 
-# Return the agent of one user session, creating it on the first message.
-# AgentCore Runtime already routes each session ID to its own microVM. The user is part of
-# the key too, so knowing someone else's session ID never gives access to their conversation.
+# Key on the user too: a session ID alone must not give access to someone's conversation.
 @lru_cache
 def session_agent(user, session):
-    # A new manager reloads the earlier messages of this session from AgentCore Memory.
     memory = AgentCoreMemorySessionManager(
         AgentCoreMemoryConfig(
             memory_id=os.environ["AGENT_MEMORY_ID"],
@@ -73,11 +68,10 @@ def session_agent(user, session):
     # The default callback handler prints replies to the runtime logs.
     agent = Agent(model=model(), session_manager=memory, callback_handler=None)
 
-    # An agent handles one message at a time, so the lock makes the next one wait its turn.
+    # Strands rejects a message sent while the agent is still answering another.
     return agent, asyncio.Lock()
 
 
-# Read the user ID from the Cognito token.
 # AgentCore Runtime has already verified the token's signature before calling the agent.
 def caller(headers):
     try:
@@ -88,7 +82,6 @@ def caller(headers):
     return user if isinstance(user, str) else None
 
 
-# Accept only non-empty text within the size limit.
 def valid_message(value):
     if not isinstance(value, str) or not value.strip():
         return False
@@ -98,10 +91,8 @@ def valid_message(value):
         return False
 
 
-# Remove questions left without a reply by an earlier failure.
 # Bedrock requires a conversation to start with a user message and then alternate roles.
 def drop_unanswered(messages):
-    # Go backwards from the new user message and drop any message that repeats a role.
     next_role = "user"
     for index in reversed(range(len(messages))):
         if messages[index]["role"] == next_role:
@@ -114,7 +105,6 @@ def drop_unanswered(messages):
         del messages[0]
 
 
-# Send the reply piece by piece: "delta" for text, then "done" or "error".
 async def stream_reply(message, user, session):
     try:
         agent, lock = session_agent(user, session)
@@ -124,7 +114,6 @@ async def stream_reply(message, user, session):
                 if text := event.get("data"):
                     yield {"type": "delta", "text": text}
 
-                # Any other stop reason means the reply is incomplete.
                 if "result" in event and event["result"].stop_reason not in {
                     "end_turn",
                     "stop_sequence",
@@ -140,7 +129,6 @@ async def stream_reply(message, user, session):
         }
 
 
-# Handle each call to the runtime: check the input, then start the reply.
 @app.entrypoint
 async def invoke(payload, context):
     message = payload.get("message") if isinstance(payload, dict) else None
@@ -149,7 +137,6 @@ async def invoke(payload, context):
             {"error": "Message must be non-empty and at most 48 KiB"}, status_code=400
         )
 
-    # Without both values the conversation has no owner, so refuse instead of guessing.
     user = caller(context.request_headers)
     if not user or not context.session_id:
         return JSONResponse(

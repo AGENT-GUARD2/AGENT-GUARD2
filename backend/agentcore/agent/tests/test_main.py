@@ -85,7 +85,6 @@ def memory():
     return FakeMemory()
 
 
-# Replace the AWS clients with simulated ones.
 @pytest.fixture(autouse=True)
 def bedrock(monkeypatch, memory):
     monkeypatch.setenv("BEDROCK_INFERENCE_PROFILE_ARN", PROFILE)
@@ -119,7 +118,6 @@ def call(payload, user="user-1", session="session-1", headers=None):
     )
 
 
-# List the text of every message sent to the model in its latest call.
 def sent(bedrock):
     messages = bedrock.converse_stream.call_args.kwargs["messages"]
     return [
