@@ -14,6 +14,8 @@ import base64
 import json
 import logging
 import os
+import re
+from contextlib import aclosing
 from functools import lru_cache
 
 import boto3
@@ -25,8 +27,12 @@ from bedrock_agentcore.memory.integrations.strands.session_manager import (
 from starlette.responses import JSONResponse
 from strands import Agent, ModelRetryStrategy
 from strands.models import BedrockModel
+from strands.types.exceptions import ModelThrottledException
 
 MESSAGE_LIMIT = 48 * 1024
+
+# AgentCore Memory accepts fewer session IDs than AgentCore Runtime.
+SESSION_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}")
 
 app = BedrockAgentCoreApp()
 logger = logging.getLogger("bedrock_agentcore.app")
@@ -53,10 +59,16 @@ def model():
     )
 
 
+class ConversationMemory(AgentCoreMemorySessionManager):
+    # The default skips as many messages as were trimmed before, even once those have expired.
+    def list_messages(self, **query):
+        return super().list_messages(**{**query, "offset": 0})
+
+
 # Key on the user too: a session ID alone must not give access to someone's conversation.
 @lru_cache
 def session_agent(user, session):
-    memory = AgentCoreMemorySessionManager(
+    memory = ConversationMemory(
         AgentCoreMemoryConfig(
             memory_id=os.environ["AGENT_MEMORY_ID"],
             actor_id=user,
@@ -64,6 +76,17 @@ def session_agent(user, session):
         ),
         boto_session=aws(),
     )
+    failures = []
+    read = memory.memory_client.list_events
+
+    def list_events(**query):
+        try:
+            return read(**query)
+        except Exception as error:
+            failures.append(error)
+            raise
+
+    memory.memory_client.list_events = list_events
 
     # The default callback handler prints replies to the runtime logs.
     agent = Agent(
@@ -73,6 +96,11 @@ def session_agent(user, session):
         # The default waits about two minutes in silence when Bedrock is overloaded.
         retry_strategy=ModelRetryStrategy(max_attempts=3, initial_delay=1),
     )
+
+    # The library hides failed reads and would start again with an empty conversation.
+    if failures:
+        raise failures[0]
+    agent.conversation_manager.apply_management(agent)
 
     # Strands rejects a message sent while the agent is still answering another.
     return agent, asyncio.Lock()
@@ -114,17 +142,26 @@ def drop_unanswered(messages):
 async def stream_reply(message, user, session):
     try:
         agent, lock = session_agent(user, session)
+        seen = set()
         async with lock:
             drop_unanswered(agent.messages)
-            async for event in agent.stream_async(message):
-                if text := event.get("data"):
-                    yield {"type": "delta", "text": text}
 
-                if "result" in event and event["result"].stop_reason not in {
-                    "end_turn",
-                    "stop_sequence",
-                }:
-                    raise ValueError
+            # Close the stream before unlocking, or the next message finds the agent still busy.
+            async with aclosing(agent.stream_async(message)) as stream:
+                async for event in stream:
+                    seen.update(event)
+                    if text := event.get("data"):
+                        yield {"type": "delta", "text": text}
+
+                    # A retry restarts the reply, which would repeat the text already sent.
+                    if "data" in seen and "event_loop_throttled_delay" in event:
+                        raise ModelThrottledException
+
+                    if "result" in event and event["result"].stop_reason not in {
+                        "end_turn",
+                        "stop_sequence",
+                    }:
+                        raise ValueError
         yield {"type": "done"}
     except Exception as error:  # noqa: BLE001 - sanitize errors after streaming begins
         # Exception messages can quote the prompt, so log only the error type.
@@ -144,9 +181,14 @@ async def invoke(payload, context):
         )
 
     user = caller(context.request_headers)
-    if not user or not context.session_id:
+    if not user:
+        return JSONResponse({"error": "A signed-in user is required"}, status_code=400)
+    if not SESSION_ID.fullmatch(context.session_id or ""):
         return JSONResponse(
-            {"error": "A session ID and a signed-in user are required"}, status_code=400
+            {
+                "error": "A session ID of at most 100 letters, digits, hyphens, or underscores is required"
+            },
+            status_code=400,
         )
     return stream_reply(message, user, context.session_id)
 

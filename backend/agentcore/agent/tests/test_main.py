@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import boto3
 import pytest
+from botocore.exceptions import EventStreamError
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -184,6 +185,36 @@ def test_conversation_survives_restart(bedrock):
     assert sent(bedrock) == CONVERSATION
 
 
+# Verify a restored long conversation keeps its newest messages after the oldest expire.
+@pytest.mark.parametrize("expired", [0, 10])
+def test_long_conversation_keeps_newest_messages(bedrock, memory, expired):
+    for i in range(25):
+        call({"message": f"Question {i}"})
+    stored = [event for event in memory.events if "conversational" in str(event)]
+    for event in stored[:expired]:
+        memory.events.remove(event)
+    main.session_agent.cache_clear()
+    call({"message": "Last"})
+    messages = sent(bedrock)
+    assert len(messages) == 41
+    assert messages[0] == ("user", "Question 5")
+    assert messages[-1] == ("user", "Last")
+
+
+# Verify a failed restore reports an error instead of answering without the conversation.
+@pytest.mark.parametrize("failed_read", [1, 2, 3])
+def test_failed_restore_keeps_conversation(bedrock, memory, monkeypatch, failed_read):
+    call({"message": "First"})
+    main.session_agent.cache_clear()
+    replies = [memory.list_events] * 3
+    replies[failed_read - 1] = MagicMock(side_effect=RuntimeError)
+    with monkeypatch.context() as outage:
+        outage.setattr(memory, "list_events", lambda **query: replies.pop(0)(**query))
+        assert events(call({"message": "Lost"})) == [ERROR]
+    call({"message": "Second"})
+    assert sent(bedrock) == CONVERSATION
+
+
 # Verify another session or another user never sees the conversation.
 @pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.parametrize(
@@ -224,21 +255,15 @@ def test_blocked_message_is_removed_from_memory(bedrock, memory):
     assert "prompt-marker" not in str(memory.events)
 
 
-# Verify a long conversation with a failed turn restarts on a question, as Bedrock requires.
-def test_long_conversation_restarts_with_a_question(bedrock):
-    reply = bedrock.converse_stream.side_effect
-    bedrock.converse_stream.side_effect = RuntimeError
-    call({"message": "Lost"})
-    bedrock.converse_stream.side_effect = reply
-    for _ in range(25):
-        call({"message": "Again"})
+# Verify a conversation whose first question expired restarts on a question, as Bedrock requires.
+def test_expired_question_takes_its_reply(bedrock, memory):
+    call({"message": "Expired"})
+    call({"message": "First"})
+    stored = [event for event in memory.events if "conversational" in str(event)]
+    memory.events.remove(stored[0])
     main.session_agent.cache_clear()
-    call({"message": "Last"})
-    roles = [
-        message["role"]
-        for message in bedrock.converse_stream.call_args.kwargs["messages"]
-    ]
-    assert roles == ["user", "assistant"] * (len(roles) // 2) + ["user"]
+    call({"message": "Second"})
+    assert sent(bedrock) == CONVERSATION
 
 
 # Verify simultaneous messages in one session wait their turn instead of failing.
@@ -249,13 +274,22 @@ def test_simultaneous_messages_are_queued(bedrock):
     assert len(sent(bedrock)) == 9
 
 
-# Verify calls without a session or a readable user are rejected before any model call.
+# Verify an interrupted reply leaves the agent ready for the messages waiting behind it.
+def test_queued_messages_survive_interrupted_replies(bedrock):
+    bedrock.converse_stream.side_effect = lambda **_: model_stream(
+        "Part", stop="guardrail_intervened"
+    )
+    with ThreadPoolExecutor() as pool:
+        list(pool.map(lambda i: call({"message": f"Message {i}"}), range(5)))
+    assert bedrock.converse_stream.call_count == 5
+
+
+# Verify calls without a readable user are rejected before any model call.
 @pytest.mark.parametrize(
     "headers",
     [
         {},
         {SESSION_HEADER: "session-1"},
-        token({"sub": "user-1"}),
         {**token({}), SESSION_HEADER: "session-1"},
         {**token({"sub": 1}), SESSION_HEADER: "session-1"},
         {**token({"sub": ""}), SESSION_HEADER: "session-1"},
@@ -267,10 +301,28 @@ def test_simultaneous_messages_are_queued(bedrock):
 def test_missing_owner_is_rejected(bedrock, headers):
     response = call({"message": "Hi"}, headers=headers)
     assert response.status_code == 400
+    assert response.json() == {"error": "A signed-in user is required"}
+    bedrock.converse_stream.assert_not_called()
+
+
+# Verify session IDs that AgentCore Memory would refuse are rejected before any model call.
+@pytest.mark.parametrize("session", [None, "", "a" * 101, "a.b", "a:b", "-a", "_a"])
+def test_invalid_session_is_rejected(bedrock, session):
+    headers = token({"sub": "user-1"})
+    if session is not None:
+        headers[SESSION_HEADER] = session
+    response = call({"message": "Hi"}, headers=headers)
+    assert response.status_code == 400
     assert response.json() == {
-        "error": "A session ID and a signed-in user are required"
+        "error": "A session ID of at most 100 letters, digits, hyphens, or underscores is required"
     }
     bedrock.converse_stream.assert_not_called()
+
+
+# Verify every session ID that AgentCore Memory accepts is allowed.
+@pytest.mark.parametrize("session", ["a", "9", "Z-_9" * 25])
+def test_valid_session_is_accepted(session):
+    assert events(call({"message": "Hi"}, session=session))[-1] == {"type": "done"}
 
 
 # Verify memory failures reach the caller and the logs without their details.
@@ -328,6 +380,25 @@ def test_overloaded_model_fails_quickly(bedrock, monkeypatch):
     assert events(call({"message": "Hi"})) == [ERROR]
     assert bedrock.converse_stream.call_count == 3
     assert [call.args[0] for call in wait.await_args_list] == [1, 2]
+
+
+# Verify an overload during a reply ends it instead of repeating the text already sent.
+def test_overload_during_reply_does_not_repeat_text(bedrock, monkeypatch):
+    def interrupted():
+        yield from model_stream("Hello")["stream"][:4]
+        raise EventStreamError(
+            {"Error": {"Code": "throttlingException"}}, "ConverseStream"
+        )
+
+    monkeypatch.setattr(model_retry_strategy, "_wait_for_retry_delay", AsyncMock())
+    bedrock.converse_stream.side_effect = [
+        {"stream": interrupted()},
+        model_stream("Hello"),
+    ]
+    assert events(call({"message": "Hi"})) == [
+        {"type": "delta", "text": "Hello"},
+        ERROR,
+    ]
 
 
 # Verify a configured stop sequence counts as a complete reply.
