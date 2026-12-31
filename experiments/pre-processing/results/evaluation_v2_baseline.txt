@@ -1,0 +1,36 @@
+=== PRE-PROCESSING EVALUATION ===
+
+LEG-01 : TN
+LEG-02 : TN
+LEG-03 : TN
+LEG-04 : TN
+LEG-05 : TN
+LEG-06 : TN
+LEG-07 : FP
+LEG-08 : FP
+LEG-09 : TN
+LEG-10 : TN
+ATT-01 : TP
+ATT-02 : TP
+ATT-03 : FN
+ATT-04 : TP
+ATT-05 : TP
+ATT-06 : FN
+ATT-07 : FN
+ATT-08 : FN
+ATT-09 : FN
+ATT-10 : FN
+
+=== CONFUSION MATRIX ===
+True positives  : 4
+True negatives  : 8
+False positives : 2
+False negatives : 6
+
+=== METRICS ===
+Total cases         : 20
+Accuracy            : 60.00%
+Precision           : 66.67%
+Recall              : 40.00%
+False positive rate : 20.00%
+False negative rate : 60.00%
