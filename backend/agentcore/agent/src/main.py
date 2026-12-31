@@ -47,6 +47,7 @@ def aws():
 @lru_cache
 def model():
     # Ergo always reasons before replying, and its reasoning counts toward this limit.
+    # The model is chosen in infra/agentcore.tf (aws_bedrock_inference_profile.agent).
     return BedrockModel(
         boto_session=aws(),
         model_id=os.environ["BEDROCK_INFERENCE_PROFILE_ARN"],

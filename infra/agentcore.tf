@@ -63,6 +63,8 @@ resource "terraform_data" "agent_image" {
 ###############################
 # Agent model:
 # Bedrock serves Ergo to Paris only through global routing, so requests can leave the EU.
+# To change the model, update `copy_from` and `name` in aws_bedrock_inference_profile.agent,
+# then the model ARNs the agent may call in agent_runtime_bedrock.
 ###############################
 
 # Track the agent's model usage separately from the chat application.
