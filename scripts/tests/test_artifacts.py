@@ -4,10 +4,11 @@ Purpose:
     Verify deployment artifact construction, integrity, and safe restoration.
 
 Responsibilities:
-    - Verify deterministic packaging and exact deployment bundle restoration.
+    - Verify deterministic packaging, container images, and exact bundle restoration.
     - Reject tampering, unsafe archive members, and dependency collisions.
 """
 
+import hashlib
 import io
 import json
 import subprocess
@@ -15,6 +16,7 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -217,6 +219,106 @@ def test_build_discovers_multiple_lambdas(tmp_path, monkeypatch):
             assert archive.namelist() == ["main.py", "nested/module.py"]
 
 
+# Verify packaging normalizes timestamps and records the inspected ARM image digest.
+def test_container_package_round_trip(tmp_path, monkeypatch):
+    from services import Service
+
+    output = tmp_path / "source/artifacts"
+    output.mkdir(parents=True)
+    service = Service(tmp_path / "backend/agentcore/agent", "agentcore", "python", True)
+    image_id = "sha256:" + "a" * 64
+    calls = []
+
+    def run(*command, **kwargs):
+        calls.append(command)
+        if command[:3] == ("docker", "image", "inspect"):
+            return SimpleNamespace(
+                stdout=json.dumps(
+                    [{"Id": image_id, "Os": "linux", "Architecture": "arm64"}]
+                )
+            )
+        if command[:3] == ("docker", "buildx", "build"):
+            (output / "agentcore/agent/image.tar").write_bytes(
+                b"exact reviewed container archive"
+            )
+
+    monkeypatch.setattr(build, "run", run)
+    build.container_package(service, output)
+    assert calls == [
+        (
+            "docker",
+            "buildx",
+            "build",
+            "--platform",
+            "linux/arm64",
+            "--build-arg",
+            "SOURCE_DATE_EPOCH=0",
+            "--output",
+            f"type=docker,dest={output / 'agentcore/agent/image.tar'},rewrite-timestamp=true",
+            "-t",
+            "agent-guard-build-agent",
+            str(service.path),
+        ),
+        ("docker", "load", "--input", str(output / "agentcore/agent/image.tar")),
+        ("docker", "image", "inspect", "agent-guard-build-agent"),
+    ]
+    manifest = json.loads((output / "agentcore/agent/image.json").read_text())
+    assert manifest == {
+        "image_id": image_id,
+        "platform": "linux/arm64",
+        "archive_sha256": hashlib.sha256(
+            b"exact reviewed container archive"
+        ).hexdigest(),
+    }
+
+
+# Verify an incompatible platform or mutable image reference is rejected before archival.
+@pytest.mark.parametrize(
+    "field,value",
+    [("Architecture", "amd64"), ("Os", "windows"), ("Id", "mutable:latest")],
+)
+def test_container_package_rejects_invalid_image(tmp_path, monkeypatch, field, value):
+    from services import Service
+
+    metadata = {
+        "Id": "sha256:" + "a" * 64,
+        "Os": "linux",
+        "Architecture": "arm64",
+        field: value,
+    }
+    calls = []
+
+    def run(*command, **kwargs):
+        calls.append(command)
+        return SimpleNamespace(stdout=json.dumps([metadata]))
+
+    monkeypatch.setattr(build, "run", run)
+    with pytest.raises(ValueError, match="Invalid AgentCore image"):
+        build.container_package(
+            Service(tmp_path / "agent", "agentcore", "python", True),
+            tmp_path / "artifacts",
+        )
+    assert not list((tmp_path / "artifacts").rglob("image.json"))
+
+
+# Verify discovered AgentCore services enter deployment packaging rather than being silently skipped.
+def test_build_discovers_agentcore(tmp_path, monkeypatch):
+    from services import Service
+
+    monkeypatch.setattr(build, "ROOT", tmp_path)
+    service = Service(tmp_path / "backend/agentcore/agent", "agentcore", "python", True)
+    monkeypatch.setattr(build, "discover", lambda _: [service])
+    packaged = []
+    monkeypatch.setattr(build, "container_package", lambda *args: packaged.append(args))
+    (tmp_path / "frontend/dist").mkdir(parents=True)
+    (tmp_path / "frontend/dist/index.html").write_text("app")
+    (tmp_path / "infra/openapi").mkdir(parents=True)
+    (tmp_path / "infra/openapi/openapi.json.tftpl").write_text("{}")
+    build.prepare()
+    build.main()
+    assert packaged == [(service, tmp_path / "artifacts")]
+
+
 def runtime_archive():
     content = io.BytesIO()
     with tarfile.open(fileobj=content, mode="w:gz") as archive:
@@ -236,8 +338,6 @@ def runtime_archive():
 def test_custom_runtime_download_is_verified_and_excludes_packages(
     tmp_path, monkeypatch
 ):
-    import hashlib
-
     content = runtime_archive()
     monkeypatch.setattr(build, "urlopen", lambda *_args, **_kwargs: io.BytesIO(content))
     monkeypatch.setattr(

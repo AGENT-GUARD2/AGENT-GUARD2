@@ -144,6 +144,8 @@ jobs:
         with:
           path: .ci-cache/uv
           key: uv-0.8.17-${{ runner.os }}-${{ runner.arch }}-py314-${{ hashFiles('source/backend/**/uv.lock') }}
+      - uses: docker/setup-buildx-action@v3
+        if: steps.build_cache.outputs.cache-hit != 'true'
       - name: Build selected deployment source
         if: steps.build_cache.outputs.cache-hit != 'true'
         working-directory: source
@@ -160,6 +162,7 @@ jobs:
         run: |
           source "$GITHUB_WORKSPACE/.github/ci/report.sh"
           ci_run 'Check API artifact' 'From source: test -s artifacts/api.zip' test -s artifacts/api.zip
+          ci_run 'Check agent image artifact' 'From source: test -s artifacts/agentcore/agent/image.json' test -s artifacts/agentcore/agent/image.json
           ci_run 'Check frontend artifact' 'From source: test -s artifacts/frontend/index.html' test -s artifacts/frontend/index.html
           ci_run 'Check OpenAPI artifact' 'From source: test -s artifacts/openapi.json.tftpl' test -s artifacts/openapi.json.tftpl
       - uses: aws-actions/configure-aws-credentials@v4
