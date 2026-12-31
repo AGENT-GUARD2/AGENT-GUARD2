@@ -5,7 +5,7 @@
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
 | Pull request CI (`ci.yml`) | PR opened, updated, reopened, or edited, into any branch | Run checks for changed components and report `CI gate`. |
-| Deploy dev (`deploy-dev.yml`) | Push to any branch, including `main`; optional manual run | Plan dev, then wait for manual approval in the same run. |
+| Deploy dev (`deploy-dev.yml`) | Push to `develop` or `main`; optional manual run on those branches | Plan dev, then wait for manual approval in the same run. |
 | Deploy prod (`deploy-prod.yml`) | Push to `main`; optional manual run on `main` | Plan prod, then wait for manual approval in the same run. |
 | Terraform deployment (`terraform.yml`) | Called by either deployment workflow | Shared build, saved plan, and protected apply jobs. |
 
@@ -99,7 +99,7 @@ Post-change GitHub measurements are pending authorized workflow executions. Do n
 
 ## Review and apply in the same run
 
-1. Push a branch. Open its **Deploy dev** run; `main` also starts a separate **Deploy prod** run.
+1. Merge the pull request into `develop` or `main`. Open the resulting **Deploy dev** run; `main` also starts a separate **Deploy prod** run. Manual deployments are restricted to the same branches.
 2. Read the plan summary and Terraform plan output for the exact commit and environment.
 3. Choose **Review deployments**, select the intended environment, and approve it. The waiting apply job resumes in that run. No run ID or second dispatch is needed.
 

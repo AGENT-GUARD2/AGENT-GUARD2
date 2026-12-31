@@ -28,7 +28,7 @@ Terraform 1.13.5 manages separate dev/prod states, defaulting to Paris (`eu-west
 
 API Gateway has one CloudWatch role per account and region. The dev state owns that account setting, and its policy accepts both environments' access log groups. Provision dev before prod in a shared account; do not use this root alongside another owner of that account setting. Cognito deletion protection intentionally prevents accidental removal.
 
-Each branch push starts **Deploy dev**; `main` also starts **Deploy prod**. Both call the shared Terraform workflow, build the exact SHA, and wait for **Review deployments** before applying the saved plan in the same run. The encrypted deployment artifact contains the plan and exact build files; apply verifies the checksum and backend and restores those files without rebuilding. Configure the environment reviewers and encryption secrets described in [CI and deployment](CI.md) before rollout.
+Pushes to `develop` or `main` start **Deploy dev**; `main` also starts **Deploy prod**. Both call the shared Terraform workflow, build the exact SHA, and wait for **Review deployments** before applying the saved plan in the same run. The encrypted deployment artifact contains the plan and exact build files; apply verifies the checksum and backend and restores those files without rebuilding. Configure the environment reviewers and encryption secrets described in [CI and deployment](CI.md) before rollout.
 
 ## Observability and verification after deployment
 
