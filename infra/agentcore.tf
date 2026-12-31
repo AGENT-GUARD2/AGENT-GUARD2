@@ -9,6 +9,7 @@
  *   - Store each user session's conversation in AgentCore Memory.
  *   - Configure inbound JWT authentication and forward the caller's token to the agent.
  *   - Retain and encrypt the runtime's CloudWatch logs.
+ *   - Enable CloudWatch Transaction Search, which AgentCore needs to deliver traces.
  */
 
 ###############################
@@ -130,7 +131,7 @@ data "aws_iam_policy_document" "agent_runtime" {
 
   statement {
     effect    = "Allow"
-    actions   = ["logs:CreateLogGroup", "logs:DescribeLogStreams"]
+    actions   = ["logs:CreateLogGroup", "logs:DescribeLogStreams", "logs:PutResourcePolicy"]
     resources = ["arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/bedrock-agentcore/runtimes/${local.agent_runtime_name}-*"]
   }
 
@@ -272,9 +273,65 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
 # Prompts must stay out of logs and traces, so request-payload log delivery stays disabled.
 ###############################
 
-# Retain and encrypt the runtime log group before the first invocation creates it.
-resource "aws_cloudwatch_log_group" "agent_runtime" {
-  name              = "/aws/bedrock-agentcore/runtimes/${aws_bedrockagentcore_agent_runtime.agent.agent_runtime_id}-DEFAULT"
-  retention_in_days = 365
-  kms_key_id        = aws_kms_key.logs.arn
+# AgentCore creates this log group with the runtime, so Terraform can only configure it afterwards.
+resource "terraform_data" "agent_runtime_logs" {
+  triggers_replace = {
+    log_group      = "/aws/bedrock-agentcore/runtimes/${aws_bedrockagentcore_agent_runtime.agent.agent_runtime_id}-DEFAULT"
+    kms_key        = aws_kms_key.logs.arn
+    retention_days = 365
+    region         = var.region
+  }
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -e
+      aws logs associate-kms-key --log-group-name "$LOG_GROUP" --kms-key-id "$KMS_KEY"
+      aws logs put-retention-policy --log-group-name "$LOG_GROUP" --retention-in-days "$RETENTION_DAYS"
+    EOT
+    environment = {
+      AWS_REGION     = self.triggers_replace.region
+      LOG_GROUP      = self.triggers_replace.log_group
+      KMS_KEY        = self.triggers_replace.kms_key
+      RETENTION_DAYS = self.triggers_replace.retention_days
+    }
+  }
+}
+
+# Transaction Search is one setting per account and region; share this across dev/prod.
+data "aws_iam_policy_document" "transaction_search" {
+  provider = aws.policy
+
+  statement {
+    effect  = "Allow"
+    actions = ["logs:PutLogEvents"]
+    resources = [
+      "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:aws/spans:*",
+      "arn:${data.aws_partition.current.partition}:logs:${var.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/application-signals/data:*",
+    ]
+    principals {
+      type        = "Service"
+      identifiers = ["xray.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:${data.aws_partition.current.partition}:xray:${var.region}:${data.aws_caller_identity.current.account_id}:*"]
+    }
+  }
+}
+
+resource "aws_cloudwatch_log_resource_policy" "transaction_search" {
+  count           = var.environment == "dev" ? 1 : 0
+  policy_name     = "agent-guard-transaction-search"
+  policy_document = data.aws_iam_policy_document.transaction_search.json
+}
+
+resource "aws_xray_trace_segment_destination" "transaction_search" {
+  count       = var.environment == "dev" ? 1 : 0
+  destination = "CloudWatchLogs"
+  depends_on  = [aws_cloudwatch_log_resource_policy.transaction_search]
 }

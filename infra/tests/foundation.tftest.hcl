@@ -75,6 +75,11 @@ run "dev_security_boundaries" {
     values          = { arn = "arn:aws:lambda:eu-west-3:000000000000:code-signing-config:test" }
   }
   override_resource {
+    target          = aws_bedrockagentcore_agent_runtime.agent
+    override_during = plan
+    values          = { agent_runtime_id = "agent_guard_dev_agent-test" }
+  }
+  override_resource {
     target          = aws_bedrock_inference_profile.chat
     override_during = plan
     values          = { arn = "arn:aws:bedrock:eu-west-3:000000000000:application-inference-profile/test" }
@@ -131,7 +136,10 @@ run "dev_security_boundaries" {
   assert {
     condition = (
       jsondecode(data.aws_iam_policy_document.logs.json).Statement[1].Principal.Service == "logs.eu-west-3.amazonaws.com" &&
-      jsondecode(data.aws_iam_policy_document.logs.json).Statement[1].Condition.ArnLike["kms:EncryptionContext:aws:logs:arn"] == "arn:aws:logs:eu-west-3:000000000000:log-group:*agent-guard-dev*" &&
+      jsondecode(data.aws_iam_policy_document.logs.json).Statement[1].Condition.ArnLike["kms:EncryptionContext:aws:logs:arn"] == [
+        "arn:aws:logs:eu-west-3:000000000000:log-group:*agent-guard-dev*",
+        "arn:aws:logs:eu-west-3:000000000000:log-group:/aws/bedrock-agentcore/runtimes/agent_guard_dev_agent-*",
+      ] &&
       jsondecode(data.aws_iam_policy_document.chat_memory.json).Statement[0].Principal.AWS == "arn:aws:iam::000000000000:root"
     )
     error_message = "KMS policies must retain account administration and application-scoped log encryption."
@@ -392,10 +400,22 @@ run "dev_security_boundaries" {
       aws_ecr_repository.agent.name == "agent-guard-dev-agent" &&
       aws_ecr_repository.agent.image_tag_mutability == "IMMUTABLE" &&
       aws_bedrockagentcore_agent_runtime.agent.agent_runtime_artifact[0].container_configuration[0].container_uri == "${aws_ecr_repository.agent.repository_url}:${replace(local.agent_image.image_id, ":", "-")}" &&
-      aws_cloudwatch_log_group.agent_runtime.kms_key_id == aws_kms_key.logs.arn &&
-      aws_cloudwatch_log_group.agent_runtime.retention_in_days == 365
+      terraform_data.agent_runtime_logs.triggers_replace.log_group == "/aws/bedrock-agentcore/runtimes/agent_guard_dev_agent-test-DEFAULT" &&
+      terraform_data.agent_runtime_logs.triggers_replace.kms_key == aws_kms_key.logs.arn &&
+      terraform_data.agent_runtime_logs.triggers_replace.retention_days == 365
     )
     error_message = "The runtime must run the exact published image and keep encrypted, retained logs."
+  }
+
+  # Trace delivery.
+  assert {
+    condition = (
+      aws_xray_trace_segment_destination.transaction_search[0].destination == "CloudWatchLogs" &&
+      contains(data.aws_iam_policy_document.agent_runtime.statement[2].actions, "logs:PutResourcePolicy") &&
+      one(data.aws_iam_policy_document.transaction_search.statement[0].principals).identifiers == toset(["xray.amazonaws.com"]) &&
+      alltrue([for condition in data.aws_iam_policy_document.transaction_search.statement[0].condition : strcontains(one(condition.values), "000000000000")])
+    )
+    error_message = "Only X-Ray in this account may deliver traces to CloudWatch Logs."
   }
 }
 
@@ -413,8 +433,8 @@ run "prod_account_ownership" {
 
   # Shared account ownership.
   assert {
-    condition     = length(aws_api_gateway_account.logs) == 0
-    error_message = "Only dev may own the shared API Gateway account logging setting."
+    condition     = length(aws_api_gateway_account.logs) == 0 && length(aws_xray_trace_segment_destination.transaction_search) == 0 && length(aws_cloudwatch_log_resource_policy.transaction_search) == 0
+    error_message = "Only dev may own the shared API Gateway logging and Transaction Search settings."
   }
 
   # Production edge protection.
