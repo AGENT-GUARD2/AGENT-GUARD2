@@ -361,10 +361,10 @@ run "dev_security_boundaries" {
       aws_bedrockagentcore_memory.agent.name == "agent_guard_dev_agent" &&
       aws_bedrockagentcore_memory.agent.event_expiry_duration == 30 &&
       aws_bedrockagentcore_agent_runtime.agent.environment_variables.AGENT_MEMORY_ID == aws_bedrockagentcore_memory.agent.id &&
-      toset(data.aws_iam_policy_document.agent_runtime.statement[7].actions) == toset(["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents"]) &&
+      toset(data.aws_iam_policy_document.agent_runtime.statement[7].actions) == toset(["bedrock-agentcore:CreateEvent", "bedrock-agentcore:DeleteEvent", "bedrock-agentcore:ListEvents"]) &&
       toset(data.aws_iam_policy_document.agent_runtime.statement[7].resources) == toset([aws_bedrockagentcore_memory.agent.arn])
     )
-    error_message = "The agent must only append to and read its own expiring conversation memory."
+    error_message = "The agent must only access events in its own expiring conversation memory."
   }
 
   # Inbound authentication and token forwarding.

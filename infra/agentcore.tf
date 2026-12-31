@@ -169,9 +169,10 @@ data "aws_iam_policy_document" "agent_runtime" {
     }
   }
 
+  # Strands deletes a stored message when a guardrail blocks it.
   statement {
     effect    = "Allow"
-    actions   = ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents"]
+    actions   = ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:DeleteEvent", "bedrock-agentcore:ListEvents"]
     resources = [aws_bedrockagentcore_memory.agent.arn]
   }
 

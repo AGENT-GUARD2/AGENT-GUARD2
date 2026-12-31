@@ -12,6 +12,7 @@ Responsibilities:
 import base64
 import json
 import logging
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 
@@ -62,8 +63,11 @@ class FakeMemory:
         self.events = []
 
     def create_event(self, **event):
-        self.events.append({**event, "eventId": f"event-{len(self.events)}"})
+        self.events.append({**event, "eventId": str(uuid.uuid4())})
         return {"event": self.events[-1]}
+
+    def delete_event(self, *, eventId, **_):
+        self.events = [event for event in self.events if event["eventId"] != eventId]
 
     def list_events(self, *, actorId, sessionId, filter=None, **_):
         wanted = {
@@ -98,6 +102,8 @@ def bedrock(monkeypatch, memory):
             client if (name or kwargs["service_name"]) == "bedrock-runtime" else memory
         ),
     )
+    # mutmut forks this process and threads do not survive a fork, so start a new worker.
+    monkeypatch.setattr(main.app, "_worker_loop", None)
     for cached in (main.aws, main.model, main.session_agent):
         cached.cache_clear()
     yield client
@@ -197,10 +203,23 @@ def test_session_continues_after_failure(bedrock, restart):
     bedrock.converse_stream.side_effect = RuntimeError
     assert events(call({"message": "Lost"})) == [ERROR]
     bedrock.converse_stream.side_effect = reply
-    if restart:
-        main.session_agent.cache_clear()
-    assert events(call({"message": "Second"}))[-1] == {"type": "done"}
-    assert sent(bedrock) == CONVERSATION
+    longer = [*CONVERSATION, ("assistant", "Hello there"), ("user", "Third")]
+    for conversation in (CONVERSATION, longer):
+        if restart:
+            main.session_agent.cache_clear()
+        message = conversation[-1][1]
+        assert events(call({"message": message}))[-1] == {"type": "done"}
+        assert sent(bedrock) == conversation
+
+
+# Verify a message blocked by a guardrail does not stay in the stored conversation.
+def test_blocked_message_is_removed_from_memory(bedrock, memory):
+    bedrock.converse_stream.side_effect = lambda **_: model_stream(
+        "Blocked", stop="guardrail_intervened"
+    )
+    assert events(call({"message": "prompt-marker"}))[-1] == ERROR
+    assert memory.events
+    assert "prompt-marker" not in str(memory.events)
 
 
 # Verify a long conversation with a failed turn restarts on a question, as Bedrock requires.
