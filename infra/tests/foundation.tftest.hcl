@@ -79,6 +79,21 @@ run "dev_security_boundaries" {
     override_during = plan
     values          = { arn = "arn:aws:bedrock:eu-west-3:000000000000:application-inference-profile/test" }
   }
+  override_resource {
+    target          = aws_ecr_repository.agent
+    override_during = plan
+    values          = { arn = "arn:aws:ecr:eu-west-3:000000000000:repository/agent-guard-dev-agent", repository_url = "000000000000.dkr.ecr.eu-west-3.amazonaws.com/agent-guard-dev-agent" }
+  }
+  override_resource {
+    target          = aws_cognito_user_pool.users
+    override_during = plan
+    values          = { id = "eu-west-3_test" }
+  }
+  override_resource {
+    target          = aws_cognito_user_pool_client.web
+    override_during = plan
+    values          = { id = "testclient" }
+  }
   variables {
     environment = "dev"
   }
@@ -285,6 +300,68 @@ run "dev_security_boundaries" {
     )
     error_message = "Dev must use the intended rate limit and managed rule groups."
   }
+
+  ###############################
+  # Agent runtime
+  ###############################
+
+  # Runtime naming.
+  assert {
+    condition     = aws_bedrockagentcore_agent_runtime.agent.agent_runtime_name == "agent_guard_dev_agent" && can(regex("^[a-zA-Z][a-zA-Z0-9_]{0,47}$", aws_bedrockagentcore_agent_runtime.agent.agent_runtime_name)) && aws_iam_role.agent_runtime.name == "agent-guard-dev-agent-runtime"
+    error_message = "Runtime resources must use the environment name in a format AgentCore accepts."
+  }
+
+  # Only AgentCore in this account may assume the runtime role.
+  assert {
+    condition = (
+      jsondecode(aws_iam_role.agent_runtime.assume_role_policy).Statement[0].Principal.Service == "bedrock-agentcore.amazonaws.com" &&
+      jsondecode(aws_iam_role.agent_runtime.assume_role_policy).Statement[0].Condition.StringEquals["aws:SourceAccount"] == "000000000000" &&
+      jsondecode(aws_iam_role.agent_runtime.assume_role_policy).Statement[0].Condition.ArnLike["aws:SourceArn"] == "arn:aws:bedrock-agentcore:eu-west-3:000000000000:*"
+    )
+    error_message = "The runtime role must trust only AgentCore in this account."
+  }
+
+  # Runtime permissions stay scoped to this runtime and its image.
+  assert {
+    condition = (
+      one(data.aws_iam_policy_document.agent_runtime.statement[0].resources) == aws_ecr_repository.agent.arn &&
+      one(data.aws_iam_policy_document.agent_runtime.statement[2].resources) == "arn:aws:logs:eu-west-3:000000000000:log-group:/aws/bedrock-agentcore/runtimes/agent_guard_dev_agent-*" &&
+      one(data.aws_iam_policy_document.agent_runtime.statement[4].resources) == "arn:aws:logs:eu-west-3:000000000000:log-group:/aws/bedrock-agentcore/runtimes/agent_guard_dev_agent-*:log-stream:*" &&
+      toset(one(data.aws_iam_policy_document.agent_runtime.statement[6].condition).values) == toset(["bedrock-agentcore"])
+    )
+    error_message = "Runtime permissions must remain scoped to the agent's image, log groups, and metrics namespace."
+  }
+
+  # Inbound authentication and token forwarding.
+  assert {
+    condition = (
+      aws_bedrockagentcore_agent_runtime.agent.authorizer_configuration[0].custom_jwt_authorizer[0].discovery_url == "https://cognito-idp.eu-west-3.amazonaws.com/${aws_cognito_user_pool.users.id}/.well-known/openid-configuration" &&
+      toset(aws_bedrockagentcore_agent_runtime.agent.authorizer_configuration[0].custom_jwt_authorizer[0].allowed_clients) == toset([aws_cognito_user_pool_client.web.id]) &&
+      aws_bedrockagentcore_agent_runtime.agent.request_header_configuration[0].request_header_allowlist == toset(["Authorization"])
+    )
+    error_message = "The runtime must accept only this user pool's tokens and forward only the Authorization header."
+  }
+
+  # Prompt privacy.
+  assert {
+    condition = (
+      aws_bedrockagentcore_agent_runtime.agent.environment_variables.OTEL_SEMCONV_STABILITY_OPT_IN == "gen_ai_unredacted_attributes=" &&
+      aws_bedrockagentcore_agent_runtime.agent.environment_variables.OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT == "false"
+    )
+    error_message = "Agent traces must redact prompts and replies."
+  }
+
+  # Runtime image and observability.
+  assert {
+    condition = (
+      aws_ecr_repository.agent.name == "agent-guard-dev-agent" &&
+      aws_ecr_repository.agent.image_tag_mutability == "IMMUTABLE" &&
+      aws_bedrockagentcore_agent_runtime.agent.agent_runtime_artifact[0].container_configuration[0].container_uri == "${aws_ecr_repository.agent.repository_url}:${replace(local.agent_image.image_id, ":", "-")}" &&
+      aws_cloudwatch_log_group.agent_runtime.kms_key_id == aws_kms_key.logs.arn &&
+      aws_cloudwatch_log_group.agent_runtime.retention_in_days == 365
+    )
+    error_message = "The runtime must run the exact published image and keep encrypted, retained logs."
+  }
 }
 
 ###############################
@@ -309,5 +386,11 @@ run "prod_account_ownership" {
   assert {
     condition     = aws_cloudfront_distribution.web.web_acl_id == aws_wafv2_web_acl.web.arn && aws_pricingplanmanager_subscription.web.plan_tier == "FREE" && length(aws_wafv2_web_acl.web.rule) == 3
     error_message = "Production must use the same WAF and Free plan configuration as dev."
+  }
+
+  # Production runtime naming.
+  assert {
+    condition     = aws_bedrockagentcore_agent_runtime.agent.agent_runtime_name == "agent_guard_prod_agent" && aws_iam_role.agent_runtime.name == "agent-guard-prod-agent-runtime" && aws_ecr_repository.agent.name == "agent-guard-prod-agent"
+    error_message = "Production runtime resources must use the production environment name."
   }
 }

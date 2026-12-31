@@ -189,6 +189,7 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
             {
                 "actions/checkout@v4": 10,
                 "actions/cache@v4": 6,
+                "docker/setup-buildx-action@v3": 1,
                 "terraform-linters/setup-tflint@v6": 1,
                 "actions/setup-node@v4": 3,
                 "actions/setup-python@v5": 3,
@@ -204,6 +205,7 @@ def test_deployment_build_cache_has_complete_inputs_and_force_override():
                 "actions/cache@v4": 5,
                 "actions/cache/restore@v4": 1,
                 "actions/cache/save@v4": 1,
+                "docker/setup-buildx-action@v3": 1,
                 "aws-actions/configure-aws-credentials@v4": 2,
                 "actions/upload-artifact@v4": 1,
                 "actions/download-artifact@v4": 1,
