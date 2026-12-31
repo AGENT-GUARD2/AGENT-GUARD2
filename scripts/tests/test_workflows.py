@@ -70,6 +70,25 @@ def test_terraform_jobs_install_runner_tools(workflow, job, python_command):
     assert "path: .ci-cache/terraform-plugins" in steps
 
 
+# Verify deployment entry points restrict targets to integration branches.
+def test_deployment_branch_restrictions():
+    root = Path(__file__).resolve().parents[2] / ".github/workflows"
+    dev = (root / "deploy-dev.yml").read_text()
+    prod = (root / "deploy-prod.yml").read_text()
+    shared = (root / "terraform.yml").read_text()
+    assert "branches: [develop, main]" in dev
+    assert (
+        "(github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')" in dev
+    )
+    assert "branches: [main]" in prod
+    assert "github.ref == 'refs/heads/main'" in prod
+    assert (
+        "(inputs.target == 'dev' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'))"
+        in shared
+    )
+    assert "(inputs.target == 'prod' && github.ref == 'refs/heads/main')" in shared
+
+
 # Verify deployment callers pass environment encryption secret.
 @pytest.mark.parametrize("target", ["dev", "prod"])
 def test_deployment_callers_pass_environment_encryption_secret(target):
