@@ -23,7 +23,7 @@ from bedrock_agentcore.memory.integrations.strands.session_manager import (
     AgentCoreMemorySessionManager,
 )
 from starlette.responses import JSONResponse
-from strands import Agent
+from strands import Agent, ModelRetryStrategy
 from strands.models import BedrockModel
 
 MESSAGE_LIMIT = 48 * 1024
@@ -66,7 +66,13 @@ def session_agent(user, session):
     )
 
     # The default callback handler prints replies to the runtime logs.
-    agent = Agent(model=model(), session_manager=memory, callback_handler=None)
+    agent = Agent(
+        model=model(),
+        session_manager=memory,
+        callback_handler=None,
+        # The default waits about two minutes in silence when Bedrock is overloaded.
+        retry_strategy=ModelRetryStrategy(max_attempts=3, initial_delay=1),
+    )
 
     # Strands rejects a message sent while the agent is still answering another.
     return agent, asyncio.Lock()

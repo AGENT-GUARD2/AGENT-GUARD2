@@ -14,7 +14,7 @@ import json
 import logging
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import boto3
 import pytest
@@ -22,7 +22,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from starlette.testclient import TestClient
+from strands.retry import model_retry_strategy
 from strands.telemetry import tracer
+from strands.types.exceptions import ModelThrottledException
 
 import main
 
@@ -316,6 +318,16 @@ def test_model_failure_is_sanitized(bedrock, caplog):
     messages = [r.getMessage() for r in caplog.records if r.name == main.logger.name]
     assert "Agent reply failed: RuntimeError" in messages
     assert "secret-marker" not in caplog.text
+
+
+# Verify an overloaded model is retried briefly instead of leaving the user waiting.
+def test_overloaded_model_fails_quickly(bedrock, monkeypatch):
+    wait = AsyncMock()
+    monkeypatch.setattr(model_retry_strategy, "_wait_for_retry_delay", wait)
+    bedrock.converse_stream.side_effect = ModelThrottledException("prompt-marker")
+    assert events(call({"message": "Hi"})) == [ERROR]
+    assert bedrock.converse_stream.call_count == 3
+    assert [call.args[0] for call in wait.await_args_list] == [1, 2]
 
 
 # Verify a configured stop sequence counts as a complete reply.
