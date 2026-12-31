@@ -6,6 +6,7 @@
  *
  * Responsibilities:
  *   - Publish the agent container image and define the runtime execution role.
+ *   - Store each user session's conversation in AgentCore Memory.
  *   - Configure inbound JWT authentication and forward the caller's token to the agent.
  *   - Retain and encrypt the runtime's CloudWatch logs.
  */
@@ -60,8 +61,33 @@ resource "terraform_data" "agent_image" {
 }
 
 ###############################
+# Agent model:
+# Bedrock serves Ergo to Paris only through global routing, so requests can leave the EU.
+###############################
+
+# Track the agent's model usage separately from the chat application.
+resource "aws_bedrock_inference_profile" "agent" {
+  name        = "${local.name}-agent-ergo"
+  description = "Amazon Ergo usage for the agent"
+  model_source {
+    copy_from = "arn:${data.aws_partition.current.partition}:bedrock:${var.region}:${data.aws_caller_identity.current.account_id}:inference-profile/global.amazon.ergo-1.0"
+  }
+}
+
+###############################
+# Conversation memory
+###############################
+
+# Keep each session's messages for 30 days so a conversation survives a runtime restart.
+resource "aws_bedrockagentcore_memory" "agent" {
+  name                  = local.agent_runtime_name
+  description           = "${local.name} agent conversations"
+  event_expiry_duration = 30
+}
+
+###############################
 # Execution role:
-# Allow the runtime to pull its image, log, trace, and invoke the chat model.
+# Allow the runtime to pull its image, log, trace, remember conversations, and invoke its model.
 ###############################
 
 # Only AgentCore in this account may assume the runtime role.
@@ -146,6 +172,13 @@ data "aws_iam_policy_document" "agent_runtime" {
     }
   }
 
+  # The agent only appends to conversations and reads them back; it cannot delete them.
+  statement {
+    effect    = "Allow"
+    actions   = ["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents"]
+    resources = [aws_bedrockagentcore_memory.agent.arn]
+  }
+
   statement {
     effect = "Allow"
     actions = [
@@ -160,6 +193,31 @@ data "aws_iam_policy_document" "agent_runtime" {
   }
 }
 
+# Limit model calls to the agent's profile and the destinations global routing requires.
+data "aws_iam_policy_document" "agent_runtime_bedrock" {
+  provider = aws.policy
+
+  statement {
+    effect    = "Allow"
+    actions   = ["bedrock:InvokeModelWithResponseStream"]
+    resources = [aws_bedrock_inference_profile.agent.arn]
+  }
+
+  statement {
+    effect  = "Allow"
+    actions = ["bedrock:InvokeModelWithResponseStream"]
+    resources = [
+      "arn:${data.aws_partition.current.partition}:bedrock:${var.region}::foundation-model/amazon.ergo-1.0",
+      "arn:${data.aws_partition.current.partition}:bedrock:::foundation-model/amazon.ergo-1.0",
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "bedrock:InferenceProfileArn"
+      values   = [aws_bedrock_inference_profile.agent.arn]
+    }
+  }
+}
+
 # Allow AgentCore to assume the runtime role.
 resource "aws_iam_role" "agent_runtime" {
   name               = "${local.name}-agent-runtime"
@@ -171,10 +229,9 @@ resource "aws_iam_role_policy" "agent_runtime" {
   policy = data.aws_iam_policy_document.agent_runtime.json
 }
 
-# Reuse the chat model permissions scoped to the application inference profile.
 resource "aws_iam_role_policy" "agent_runtime_bedrock" {
   role   = aws_iam_role.agent_runtime.id
-  policy = data.aws_iam_policy_document.stream_bedrock.json
+  policy = data.aws_iam_policy_document.agent_runtime_bedrock.json
 }
 
 ###############################
@@ -205,7 +262,8 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
     request_header_allowlist = ["Authorization"]
   }
   environment_variables = {
-    BEDROCK_INFERENCE_PROFILE_ARN = aws_bedrock_inference_profile.chat.arn
+    AGENT_MEMORY_ID               = aws_bedrockagentcore_memory.agent.id
+    BEDROCK_INFERENCE_PROFILE_ARN = aws_bedrock_inference_profile.agent.arn
 
     # Strands and the AWS OpenTelemetry distribution record prompts and replies by default.
     OTEL_SEMCONV_STABILITY_OPT_IN                      = "gen_ai_unredacted_attributes="

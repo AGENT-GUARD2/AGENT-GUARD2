@@ -1,17 +1,21 @@
 """Agent entry point tests.
 
 Purpose:
-    Verify the runtime HTTP contract with a simulated Bedrock model.
+    Verify the runtime HTTP contract with simulated Bedrock and AgentCore Memory.
 
 Responsibilities:
     - Verify streamed replies, input validation, and sanitized failures.
+    - Verify conversations continue within a session and stay private to their user.
     - Verify prompts and replies stay out of logs and traces.
 """
 
+import base64
 import json
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import MagicMock
 
+import boto3
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -21,6 +25,8 @@ from strands.telemetry import tracer
 
 import main
 
+PROFILE = "arn:aws:bedrock:eu-west-3:000000000000:application-inference-profile/test"
+SESSION_HEADER = "X-Amzn-Bedrock-AgentCore-Runtime-Session-Id"
 ERROR = {"type": "error", "message": "Response interrupted. Please try again."}
 
 
@@ -28,6 +34,12 @@ def model_stream(*texts, stop="end_turn"):
     return {
         "stream": [
             {"messageStart": {"role": "assistant"}},
+            {
+                "contentBlockDelta": {
+                    "delta": {"reasoningContent": {"text": "reasoning-marker"}}
+                }
+            },
+            {"contentBlockStop": {}},
             *({"contentBlockDelta": {"delta": {"text": text}}} for text in texts),
             {"contentBlockStop": {}},
             {"messageStop": {"stopReason": stop}},
@@ -41,20 +53,81 @@ def model_stream(*texts, stop="end_turn"):
     }
 
 
+# Store events in memory and return the newest first, like the AgentCore Memory API.
+class FakeMemory:
+    # The SDK logs the client's region when it starts.
+    meta = MagicMock()
+
+    def __init__(self):
+        self.events = []
+
+    def create_event(self, **event):
+        self.events.append({**event, "eventId": f"event-{len(self.events)}"})
+        return {"event": self.events[-1]}
+
+    def list_events(self, *, actorId, sessionId, filter=None, **_):
+        wanted = {
+            condition["left"]["metadataKey"]: condition["right"]["metadataValue"]
+            for condition in (filter or {}).get("eventMetadata", [])
+        }
+        return {
+            "events": [
+                event
+                for event in reversed(self.events)
+                if (event["actorId"], event["sessionId"]) == (actorId, sessionId)
+                and wanted.items() <= event.get("metadata", {}).items()
+            ]
+        }
+
+
 @pytest.fixture
-def bedrock(monkeypatch):
-    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-3")
-    monkeypatch.setenv("BEDROCK_INFERENCE_PROFILE_ARN", "test-profile")
-    main.model.cache_clear()
+def memory():
+    return FakeMemory()
+
+
+# Replace the AWS clients with simulated ones.
+@pytest.fixture(autouse=True)
+def bedrock(monkeypatch, memory):
+    monkeypatch.setenv("BEDROCK_INFERENCE_PROFILE_ARN", PROFILE)
+    monkeypatch.setenv("AGENT_MEMORY_ID", "test-memory")
     client = MagicMock()
     client.converse_stream.side_effect = lambda **_: model_stream("Hello", " there")
-    monkeypatch.setattr(main.model(), "client", client)
+    monkeypatch.setattr(
+        boto3.Session,
+        "client",
+        lambda _, name=None, **kwargs: (
+            client if (name or kwargs["service_name"]) == "bedrock-runtime" else memory
+        ),
+    )
+    for cached in (main.aws, main.model, main.session_agent):
+        cached.cache_clear()
     yield client
-    main.model.cache_clear()
+    for cached in (main.aws, main.model, main.session_agent):
+        cached.cache_clear()
 
 
-def call(payload):
-    return TestClient(main.app).post("/invocations", content=json.dumps(payload))
+def token(claims):
+    body = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().rstrip("=")
+    return {"Authorization": f"Bearer header.{body}.signature"}
+
+
+def call(payload, user="user-1", session="session-1", headers=None):
+    if headers is None:
+        headers = {**token({"sub": user}), SESSION_HEADER: session}
+    return TestClient(main.app).post(
+        "/invocations", content=json.dumps(payload), headers=headers
+    )
+
+
+# List the text of every message sent to the model in its latest call.
+def sent(bedrock):
+    messages = bedrock.converse_stream.call_args.kwargs["messages"]
+    return [
+        (message["role"], block["text"])
+        for message in messages
+        for block in message["content"]
+        if "text" in block
+    ]
 
 
 def events(response):
@@ -65,7 +138,7 @@ def events(response):
     ]
 
 
-# Verify a valid message reaches the configured profile and streams its reply.
+# Verify a valid message reaches the configured profile and streams only its reply text.
 def test_valid_message_streams_reply(bedrock):
     response = call({"message": "Hi"})
     assert response.status_code == 200
@@ -76,16 +149,120 @@ def test_valid_message_streams_reply(bedrock):
         {"type": "done"},
     ]
     request = bedrock.converse_stream.call_args.kwargs
-    assert request["modelId"] == "test-profile"
-    assert request["inferenceConfig"]["maxTokens"] == 2048
+    assert request["modelId"] == PROFILE
+    assert request["inferenceConfig"]["maxTokens"] == 8192
     assert request["messages"] == [{"role": "user", "content": [{"text": "Hi"}]}]
 
 
-# Verify one invocation never sees the messages of another.
-def test_invocations_do_not_share_messages(bedrock):
+CONVERSATION = [("user", "First"), ("assistant", "Hello there"), ("user", "Second")]
+
+
+# Verify the AWS connections use the model's region.
+def test_aws_uses_model_region():
+    assert main.aws().region_name == "eu-west-3"
+
+
+# Verify a session keeps its conversation without rebuilding its agent.
+def test_session_remembers_earlier_messages(bedrock):
     call({"message": "First"})
     call({"message": "Second"})
-    assert "First" not in str(bedrock.converse_stream.call_args.kwargs["messages"])
+    assert sent(bedrock) == CONVERSATION
+    assert main.session_agent.cache_info().misses == 1
+
+
+# Verify a conversation continues from AgentCore Memory after a runtime restart.
+def test_conversation_survives_restart(bedrock):
+    call({"message": "First"})
+    main.session_agent.cache_clear()
+    call({"message": "Second"})
+    assert sent(bedrock) == CONVERSATION
+
+
+# Verify another session or another user never sees the conversation.
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize(
+    "other", [{"session": "session-2"}, {"user": "user-2"}], ids=["session", "user"]
+)
+def test_conversations_are_isolated(bedrock, other, restart):
+    call({"message": "First"})
+    if restart:
+        main.session_agent.cache_clear()
+    call({"message": "Second"}, **other)
+    assert sent(bedrock) == [("user", "Second")]
+
+
+# Verify a failed turn does not block or pollute the rest of the session.
+@pytest.mark.parametrize("restart", [False, True])
+def test_session_continues_after_failure(bedrock, restart):
+    reply = bedrock.converse_stream.side_effect
+    call({"message": "First"})
+    bedrock.converse_stream.side_effect = RuntimeError
+    assert events(call({"message": "Lost"})) == [ERROR]
+    bedrock.converse_stream.side_effect = reply
+    if restart:
+        main.session_agent.cache_clear()
+    assert events(call({"message": "Second"}))[-1] == {"type": "done"}
+    assert sent(bedrock) == CONVERSATION
+
+
+# Verify a long conversation with a failed turn restarts on a question, as Bedrock requires.
+def test_long_conversation_restarts_with_a_question(bedrock):
+    reply = bedrock.converse_stream.side_effect
+    bedrock.converse_stream.side_effect = RuntimeError
+    call({"message": "Lost"})
+    bedrock.converse_stream.side_effect = reply
+    for _ in range(25):
+        call({"message": "Again"})
+    main.session_agent.cache_clear()
+    call({"message": "Last"})
+    roles = [
+        message["role"]
+        for message in bedrock.converse_stream.call_args.kwargs["messages"]
+    ]
+    assert roles == ["user", "assistant"] * (len(roles) // 2) + ["user"]
+
+
+# Verify simultaneous messages in one session wait their turn instead of failing.
+def test_simultaneous_messages_are_queued(bedrock):
+    with ThreadPoolExecutor() as pool:
+        replies = list(pool.map(lambda i: call({"message": f"Message {i}"}), range(5)))
+    assert all(events(reply)[-1] == {"type": "done"} for reply in replies)
+    assert len(sent(bedrock)) == 9
+
+
+# Verify calls without a session or a readable user are rejected before any model call.
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {},
+        {SESSION_HEADER: "session-1"},
+        token({"sub": "user-1"}),
+        {**token({}), SESSION_HEADER: "session-1"},
+        {**token({"sub": 1}), SESSION_HEADER: "session-1"},
+        {**token({"sub": ""}), SESSION_HEADER: "session-1"},
+        {**token(["sub"]), SESSION_HEADER: "session-1"},
+        {"Authorization": "Bearer invalid", SESSION_HEADER: "session-1"},
+        {"Authorization": "Bearer a.!.c", SESSION_HEADER: "session-1"},
+    ],
+)
+def test_missing_owner_is_rejected(bedrock, headers):
+    response = call({"message": "Hi"}, headers=headers)
+    assert response.status_code == 400
+    assert response.json() == {
+        "error": "A session ID and a signed-in user are required"
+    }
+    bedrock.converse_stream.assert_not_called()
+
+
+# Verify memory failures reach the caller and the logs without their details.
+def test_memory_failure_is_sanitized(bedrock, memory, monkeypatch, caplog):
+    def fail(**_):
+        raise RuntimeError("prompt-marker")
+
+    call({"message": "First"})
+    monkeypatch.setattr(memory, "create_event", fail)
+    assert events(call({"message": "prompt-marker"})) == [ERROR]
+    assert "prompt-marker" not in caplog.text
 
 
 # Verify a message at the size limit is accepted.
@@ -141,7 +318,7 @@ def test_interrupted_reply_reports_error(bedrock, stop):
     assert {"type": "done"} not in result
 
 
-# Verify the deployed redaction setting keeps prompts and replies out of output.
+# Verify the deployed redaction setting keeps prompts, reasoning, and replies out of output.
 def test_prompts_and_replies_stay_out_of_traces_and_logs(
     bedrock, monkeypatch, capfd, caplog
 ):
@@ -159,4 +336,5 @@ def test_prompts_and_replies_stay_out_of_traces_and_logs(
     output = "".join(span.to_json() for span in spans) + caplog.text
     output += "".join(capfd.readouterr())
     assert "prompt-marker" not in output
+    assert "reasoning-marker" not in output
     assert "reply-marker" not in output

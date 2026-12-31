@@ -80,6 +80,16 @@ run "dev_security_boundaries" {
     values          = { arn = "arn:aws:bedrock:eu-west-3:000000000000:application-inference-profile/test" }
   }
   override_resource {
+    target          = aws_bedrock_inference_profile.agent
+    override_during = plan
+    values          = { arn = "arn:aws:bedrock:eu-west-3:000000000000:application-inference-profile/agent-test" }
+  }
+  override_resource {
+    target          = aws_bedrockagentcore_memory.agent
+    override_during = plan
+    values          = { id = "agent_guard_dev_agent-test", arn = "arn:aws:bedrock-agentcore:eu-west-3:000000000000:memory/agent_guard_dev_agent-test" }
+  }
+  override_resource {
     target          = aws_ecr_repository.agent
     override_during = plan
     values          = { arn = "arn:aws:ecr:eu-west-3:000000000000:repository/agent-guard-dev-agent", repository_url = "000000000000.dkr.ecr.eu-west-3.amazonaws.com/agent-guard-dev-agent" }
@@ -330,6 +340,31 @@ run "dev_security_boundaries" {
       toset(one(data.aws_iam_policy_document.agent_runtime.statement[6].condition).values) == toset(["bedrock-agentcore"])
     )
     error_message = "Runtime permissions must remain scoped to the agent's image, log groups, and metrics namespace."
+  }
+
+  # Agent model access.
+  assert {
+    condition = (
+      aws_bedrock_inference_profile.agent.model_source[0].copy_from == "arn:aws:bedrock:eu-west-3:000000000000:inference-profile/global.amazon.ergo-1.0" &&
+      aws_bedrockagentcore_agent_runtime.agent.environment_variables.BEDROCK_INFERENCE_PROFILE_ARN == aws_bedrock_inference_profile.agent.arn &&
+      alltrue([for statement in data.aws_iam_policy_document.agent_runtime_bedrock.statement : toset(statement.actions) == toset(["bedrock:InvokeModelWithResponseStream"])]) &&
+      toset(data.aws_iam_policy_document.agent_runtime_bedrock.statement[0].resources) == toset([aws_bedrock_inference_profile.agent.arn]) &&
+      toset(data.aws_iam_policy_document.agent_runtime_bedrock.statement[1].resources) == toset(["arn:aws:bedrock:eu-west-3::foundation-model/amazon.ergo-1.0", "arn:aws:bedrock:::foundation-model/amazon.ergo-1.0"]) &&
+      toset(one(data.aws_iam_policy_document.agent_runtime_bedrock.statement[1].condition).values) == toset([aws_bedrock_inference_profile.agent.arn])
+    )
+    error_message = "The agent must only stream from Amazon Ergo through its own inference profile."
+  }
+
+  # Conversation memory.
+  assert {
+    condition = (
+      aws_bedrockagentcore_memory.agent.name == "agent_guard_dev_agent" &&
+      aws_bedrockagentcore_memory.agent.event_expiry_duration == 30 &&
+      aws_bedrockagentcore_agent_runtime.agent.environment_variables.AGENT_MEMORY_ID == aws_bedrockagentcore_memory.agent.id &&
+      toset(data.aws_iam_policy_document.agent_runtime.statement[7].actions) == toset(["bedrock-agentcore:CreateEvent", "bedrock-agentcore:ListEvents"]) &&
+      toset(data.aws_iam_policy_document.agent_runtime.statement[7].resources) == toset([aws_bedrockagentcore_memory.agent.arn])
+    )
+    error_message = "The agent must only append to and read its own expiring conversation memory."
   }
 
   # Inbound authentication and token forwarding.
